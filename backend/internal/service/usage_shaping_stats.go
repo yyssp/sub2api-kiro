@@ -8,15 +8,27 @@ import (
 )
 
 type UsageShapingMetrics struct {
-	Requests           int64   `json:"requests"`
-	ComparableRequests int64   `json:"comparable_requests"`
-	BeforeTokens       int64   `json:"before_tokens"`
-	AfterTokens        int64   `json:"after_tokens"`
-	BeforeCost         float64 `json:"before_cost"`
-	AfterCost          float64 `json:"after_cost"`
+	BeforeCacheHitRequests int64   `json:"before_cache_hit_requests"`
+	AfterCacheHitRequests  int64   `json:"after_cache_hit_requests"`
+	BeforeCacheReadTokens  int64   `json:"before_cache_read_tokens"`
+	AfterCacheReadTokens   int64   `json:"after_cache_read_tokens"`
+	BeforeInputTokens      int64   `json:"before_input_tokens"`
+	AfterInputTokens       int64   `json:"after_input_tokens"`
+	Requests               int64   `json:"requests"`
+	ComparableRequests     int64   `json:"comparable_requests"`
+	BeforeTokens           int64   `json:"before_tokens"`
+	AfterTokens            int64   `json:"after_tokens"`
+	BeforeCost             float64 `json:"before_cost"`
+	AfterCost              float64 `json:"after_cost"`
 }
 
 func (m *UsageShapingMetrics) Add(other UsageShapingMetrics) {
+	m.BeforeCacheHitRequests += other.BeforeCacheHitRequests
+	m.AfterCacheHitRequests += other.AfterCacheHitRequests
+	m.BeforeCacheReadTokens += other.BeforeCacheReadTokens
+	m.AfterCacheReadTokens += other.AfterCacheReadTokens
+	m.BeforeInputTokens += other.BeforeInputTokens
+	m.AfterInputTokens += other.AfterInputTokens
 	m.Requests += other.Requests
 	m.ComparableRequests += other.ComparableRequests
 	m.BeforeTokens += other.BeforeTokens

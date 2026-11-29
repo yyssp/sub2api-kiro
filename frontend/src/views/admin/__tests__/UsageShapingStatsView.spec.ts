@@ -16,7 +16,7 @@ vi.mock('vue-chartjs', () => ({
 }))
 import UsageShapingStatsView from '../UsageShapingStatsView.vue'
 
-const point = (id: number, name: string, before: number, after: number) => ({id,name,requests:10,comparable_requests:8,before_cost:before,after_cost:after,before_tokens:1000,after_tokens:1200})
+const point = (id: number, name: string, before: number, after: number) => ({id,name,requests:10,comparable_requests:8,before_cost:before,after_cost:after,before_tokens:1000,after_tokens:1200,before_cache_hit_requests:2,after_cache_hit_requests:6,before_cache_read_tokens:100,after_cache_read_tokens:400,before_input_tokens:800,after_input_tokens:800})
 beforeEach(() => {
   const a=point(1,'Alpha',1,2),b=point(2,'Beta',3,2)
   mocks.getShapingStats.mockResolvedValue({summary:{},breakdown:[a,b],series:[{...a,bucket:'2026-11-27T00:00:00Z'},{...b,bucket:'2026-11-27T00:00:00Z'}],buckets:['2026-11-27T00:00:00Z'],granularity:'day'})
@@ -63,4 +63,16 @@ describe('Usage shaping aggregate page', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
     wrapper.unmount()
   })
+})
+
+it('shows cache comparisons and charts request hit rate with the same entity filters', async () => {
+ const w=mount(UsageShapingStatsView);await flushPromises()
+ expect(w.get('[data-test="cache-comparison"]').text()).toContain('25.0% → 75.0%')
+ const metric=w.findAll('button').find(b=>b.text()==='admin.usageShaping.cache_hit_rate')!;await metric.trigger('click')
+ const line=w.findComponent({name:'ShapingLine'})
+ expect(line.props('data').datasets.map((d: {data:number[]})=>d.data)).toEqual([[25],[75]])
+ await w.find('input[type="search"]').setValue('Alpha')
+ expect(w.findAll('tbody tr')).toHaveLength(1)
+ expect(w.get('[data-test="cache-comparison"]').text()).toContain('2 → 6')
+ w.unmount()
 })
