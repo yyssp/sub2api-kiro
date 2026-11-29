@@ -1,5 +1,14 @@
 export default {
   usageShaping: {
+    "beforeAfter": "整形前 → 后",
+    "cacheHitRequests": "缓存命中请求",
+    "cache_hit_rate": "缓存命中率",
+    "cache_read": "缓存读取 token",
+    "cacheShare": "输入缓存占比",
+    "percentagePoints": "个百分点",
+    "cacheHitHelp": "缓存读取 token 大于 0 计为一次命中；命中率 = 命中请求 / 可对比请求。整形前后使用同一批完整记录。",
+    "cacheShareHelp": "输入缓存占比 = 缓存读取 token /（输入 + 缓存读 + 缓存写）；不包含输出。整形后的命中是对客户端上报的结果。",
+
     "auto": "自动",
     "search": "搜索名称或 ID（联动全页）",
     "title": "Usage 整形统计",
@@ -16,7 +25,7 @@ export default {
     "comparable": "可对比请求",
     "unrecorded": "未参与对比",
     "change": "变化",
-    "coverage": "金额、token 对比使用同一批完整样本。缺少原始金额或非 token 计费的记录计入请求数，不参与对比。",
+    "coverage": "金额、token、缓存命中对比使用同一批完整样本。缺少原始金额或非 token 计费的记录计入请求数，不参与对比。",
     "unknown": "已删除或未知",
     "ungrouped": "未分组",
     "empty": "当前日期范围暂无使用记录",

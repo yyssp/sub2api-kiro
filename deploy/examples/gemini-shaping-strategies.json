@@ -1,0 +1,1815 @@
+[
+  {
+    "source_name": "Gemini · 原始用量",
+    "name": "Gemini · 轻量折扣 · 输入0.8x / 输出0.9x",
+    "description": "总输入上限128,000，输出上限8,192；模型和请求更低上限优先。直接倍率整形，不做时机判断；输入×0.8、输出×0.9、已有缓存读×0.8。Gemini生成usage不伪造缓存写；真实空回不收费，上游成本按原始usage。缓存命中和费用以统计实际结果为准。",
+    "enabled": true,
+    "config": {
+      "usage_multiplier": {
+        "input": {
+          "threshold_tokens": 0,
+          "multiplier": 0.8
+        },
+        "output": {
+          "threshold_tokens": 0,
+          "multiplier": 0.9
+        },
+        "cache_read": {
+          "threshold_tokens": 0,
+          "multiplier": 0.8
+        },
+        "cache_creation": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        }
+      },
+      "limits": {
+        "max_input_tokens": 128000,
+        "max_output_tokens": 8192
+      },
+      "protocol": "gemini",
+      "hit_shaping": {
+        "enabled": false,
+        "target_hit_ratio": 0.9,
+        "ratio_jitter": 0.04,
+        "min_cache_read_tokens": 1024,
+        "min_cache_creation_tokens": 0,
+        "min_cost_ratio": 1,
+        "max_read_multiplier": 0,
+        "min_creation_ratio": 0,
+        "read_aware_cost_floor": false,
+        "cost_floor_top_up_input": true
+      },
+      "cold_request_guard": true,
+      "state_ttl_seconds": 0,
+      "stable_segment": {
+        "min_total_input_tokens": 4096,
+        "min_segment_tokens": 1024,
+        "reported_input_min_tokens": 32,
+        "reported_input_max_tokens": 256,
+        "history_message_limit": 40,
+        "honor_explicit_cache_control": true,
+        "auto_cache_system": true,
+        "auto_cache_tools": true,
+        "auto_cache_history_message_ends": true
+      },
+      "tool_plus": {
+        "shaping": {
+          "input": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "output": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_read": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_creation": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cap_overflow_to_input": false,
+          "min_cost_ratio": 0
+        },
+        "non_stream": {
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "small_request": {
+          "enabled": false,
+          "max_input_tokens": 4096,
+          "disable_cache": false,
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "suppressed_creation_target": "input"
+      },
+      "kind": "usage_multiplier",
+      "ratio_mode": "independent",
+      "coverage_ratio": 1,
+      "usage_ratio": 1,
+      "read_ratio": 1,
+      "creation_ratio": 0,
+      "cache_system": true,
+      "cache_tools": true,
+      "cache_history": true,
+      "cache_tool_results": true,
+      "cache_current_user_stable_prefix": false,
+      "current_user_stable_prefix_max_tokens": 0,
+      "breakpoint_mode": "auto",
+      "allow_derived_session": true,
+      "dynamic_content_mode": "exclude",
+      "scope_mode": "group_session",
+      "max_coverage_tokens": 96000,
+      "max_new_creation_tokens_per_request": 64000,
+      "incremental_create_enabled": true,
+      "min_cacheable_tokens": 1024,
+      "reported_input_min_tokens": 0,
+      "reported_input_max_tokens": 128000,
+      "uncached_input_min_tokens": 0,
+      "uncached_input_max_tokens": 0,
+      "token_scale": 1,
+      "scale_min_input_tokens": 2048,
+      "max_simulated_input_tokens": 128000,
+      "default_ttl_seconds": 300,
+      "hour_ttl_seconds": 3600,
+      "forced_ttl_tier": "",
+      "trust_upstream_ttl_tier": true,
+      "max_entries_per_scope": 200,
+      "max_entries_global": 20000,
+      "estimated_bytes_limit": 268435456,
+      "expire_after_idle_seconds": 3600,
+      "cap_jitter_min_tokens": 0,
+      "cap_jitter_max_tokens": 0,
+      "preserve_upstream_cache_usage": false,
+      "creation_control": {
+        "enabled": false,
+        "min_creation_delta_tokens": 0,
+        "min_successful_requests_between": 0,
+        "min_creation_interval_seconds": 0,
+        "max_creation_tokens_per_event": 0,
+        "creation_budget_window_seconds": 0,
+        "max_creation_tokens_per_window": 0
+      },
+      "usage": {
+        "enabled": true,
+        "preserve_upstream_cache_usage": false,
+        "strict_cache_eligibility_stream": false,
+        "strict_cache_eligibility_non_stream": false,
+        "skip_non_stream_usage_projection": false,
+        "input": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "output": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_read": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_creation": {
+          "mode": "preserve",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "final_cache_read_max_tokens": 96000,
+        "final_cache_read_jitter_min_tokens": 0,
+        "final_cache_read_jitter_max_tokens": 0,
+        "final_cache_creation_max_tokens": 0,
+        "final_cache_creation_jitter_min_tokens": 0,
+        "final_cache_creation_jitter_max_tokens": 0,
+        "output_uplift_enabled": false,
+        "output_uplift_min_tokens": 0,
+        "output_uplift_percent": 0,
+        "final_output_guard_enabled": true,
+        "final_output_max_tokens": 8192,
+        "final_output_jitter_min_tokens": 0,
+        "final_output_jitter_max_tokens": 0
+      }
+    }
+  },
+  {
+    "source_name": "Gemini · 稳健前缀",
+    "name": "Gemini · 稳健前缀 · 输出1.1x",
+    "description": "总输入上限128,000，输出上限8,192；模型和请求更低上限优先。冷请求不虚构缓存命中；命中后候选输入×1.15，缓存覆盖系数0.65、缓存读比例系数0.8，输出×1.1。Gemini生成usage不伪造缓存写；真实空回不收费，上游成本按原始usage。缓存命中和费用以统计实际结果为准。",
+    "enabled": true,
+    "config": {
+      "usage_multiplier": {
+        "input": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "output": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_read": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_creation": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        }
+      },
+      "limits": {
+        "max_input_tokens": 128000,
+        "max_output_tokens": 8192
+      },
+      "protocol": "gemini",
+      "hit_shaping": {
+        "enabled": false,
+        "target_hit_ratio": 0.9,
+        "ratio_jitter": 0.04,
+        "min_cache_read_tokens": 1024,
+        "min_cache_creation_tokens": 0,
+        "min_cost_ratio": 1,
+        "max_read_multiplier": 0,
+        "min_creation_ratio": 0,
+        "read_aware_cost_floor": false,
+        "cost_floor_top_up_input": true
+      },
+      "cold_request_guard": true,
+      "state_ttl_seconds": 0,
+      "stable_segment": {
+        "min_total_input_tokens": 4096,
+        "min_segment_tokens": 1024,
+        "reported_input_min_tokens": 32,
+        "reported_input_max_tokens": 256,
+        "history_message_limit": 40,
+        "honor_explicit_cache_control": true,
+        "auto_cache_system": true,
+        "auto_cache_tools": true,
+        "auto_cache_history_message_ends": true
+      },
+      "tool_plus": {
+        "shaping": {
+          "input": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "output": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_read": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_creation": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cap_overflow_to_input": false,
+          "min_cost_ratio": 0
+        },
+        "non_stream": {
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "small_request": {
+          "enabled": false,
+          "max_input_tokens": 4096,
+          "disable_cache": false,
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "suppressed_creation_target": "input"
+      },
+      "kind": "prefix",
+      "ratio_mode": "independent",
+      "coverage_ratio": 0.65,
+      "usage_ratio": 1,
+      "read_ratio": 0.8,
+      "creation_ratio": 0,
+      "cache_system": true,
+      "cache_tools": true,
+      "cache_history": true,
+      "cache_tool_results": true,
+      "cache_current_user_stable_prefix": false,
+      "current_user_stable_prefix_max_tokens": 0,
+      "breakpoint_mode": "auto",
+      "allow_derived_session": true,
+      "dynamic_content_mode": "exclude",
+      "scope_mode": "group_session",
+      "max_coverage_tokens": 96000,
+      "max_new_creation_tokens_per_request": 64000,
+      "incremental_create_enabled": true,
+      "min_cacheable_tokens": 1024,
+      "reported_input_min_tokens": 0,
+      "reported_input_max_tokens": 128000,
+      "uncached_input_min_tokens": 32,
+      "uncached_input_max_tokens": 256,
+      "token_scale": 1.15,
+      "scale_min_input_tokens": 2048,
+      "max_simulated_input_tokens": 128000,
+      "default_ttl_seconds": 300,
+      "hour_ttl_seconds": 3600,
+      "forced_ttl_tier": "",
+      "trust_upstream_ttl_tier": true,
+      "max_entries_per_scope": 200,
+      "max_entries_global": 20000,
+      "estimated_bytes_limit": 268435456,
+      "expire_after_idle_seconds": 3600,
+      "cap_jitter_min_tokens": 0,
+      "cap_jitter_max_tokens": 0,
+      "preserve_upstream_cache_usage": false,
+      "creation_control": {
+        "enabled": false,
+        "min_creation_delta_tokens": 0,
+        "min_successful_requests_between": 0,
+        "min_creation_interval_seconds": 0,
+        "max_creation_tokens_per_event": 0,
+        "creation_budget_window_seconds": 0,
+        "max_creation_tokens_per_window": 0
+      },
+      "usage": {
+        "enabled": true,
+        "preserve_upstream_cache_usage": false,
+        "strict_cache_eligibility_stream": false,
+        "strict_cache_eligibility_non_stream": false,
+        "skip_non_stream_usage_projection": false,
+        "input": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "output": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_read": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_creation": {
+          "mode": "preserve",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "final_cache_read_max_tokens": 96000,
+        "final_cache_read_jitter_min_tokens": 1000,
+        "final_cache_read_jitter_max_tokens": 5000,
+        "final_cache_creation_max_tokens": 0,
+        "final_cache_creation_jitter_min_tokens": 0,
+        "final_cache_creation_jitter_max_tokens": 0,
+        "output_uplift_enabled": true,
+        "output_uplift_min_tokens": 0,
+        "output_uplift_percent": 10,
+        "final_output_guard_enabled": true,
+        "final_output_max_tokens": 8192,
+        "final_output_jitter_min_tokens": 0,
+        "final_output_jitter_max_tokens": 0
+      }
+    }
+  },
+  {
+    "source_name": "Gemini · 工具会话",
+    "name": "Gemini · 工具会话 · 输出1.2x",
+    "description": "总输入上限192,000，输出上限16,384；模型和请求更低上限优先。冷请求不虚构缓存命中；命中后候选输入×1.35，缓存覆盖系数0.8、缓存读比例系数0.9，输出×1.2。Gemini生成usage不伪造缓存写；真实空回不收费，上游成本按原始usage。缓存命中和费用以统计实际结果为准。",
+    "enabled": true,
+    "config": {
+      "usage_multiplier": {
+        "input": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "output": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_read": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_creation": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        }
+      },
+      "limits": {
+        "max_input_tokens": 192000,
+        "max_output_tokens": 16384
+      },
+      "protocol": "gemini",
+      "hit_shaping": {
+        "enabled": false,
+        "target_hit_ratio": 0.9,
+        "ratio_jitter": 0.04,
+        "min_cache_read_tokens": 1024,
+        "min_cache_creation_tokens": 0,
+        "min_cost_ratio": 1,
+        "max_read_multiplier": 0,
+        "min_creation_ratio": 0,
+        "read_aware_cost_floor": false,
+        "cost_floor_top_up_input": true
+      },
+      "cold_request_guard": true,
+      "state_ttl_seconds": 0,
+      "stable_segment": {
+        "min_total_input_tokens": 4096,
+        "min_segment_tokens": 1024,
+        "reported_input_min_tokens": 32,
+        "reported_input_max_tokens": 256,
+        "history_message_limit": 40,
+        "honor_explicit_cache_control": true,
+        "auto_cache_system": true,
+        "auto_cache_tools": true,
+        "auto_cache_history_message_ends": true
+      },
+      "tool_plus": {
+        "shaping": {
+          "input": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "output": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_read": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_creation": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cap_overflow_to_input": false,
+          "min_cost_ratio": 0
+        },
+        "non_stream": {
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "small_request": {
+          "enabled": false,
+          "max_input_tokens": 4096,
+          "disable_cache": false,
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "suppressed_creation_target": "input"
+      },
+      "kind": "tool_aware",
+      "ratio_mode": "independent",
+      "coverage_ratio": 0.8,
+      "usage_ratio": 1,
+      "read_ratio": 0.9,
+      "creation_ratio": 0,
+      "cache_system": true,
+      "cache_tools": true,
+      "cache_history": true,
+      "cache_tool_results": true,
+      "cache_current_user_stable_prefix": false,
+      "current_user_stable_prefix_max_tokens": 0,
+      "breakpoint_mode": "auto",
+      "allow_derived_session": true,
+      "dynamic_content_mode": "exclude",
+      "scope_mode": "group_session",
+      "max_coverage_tokens": 144000,
+      "max_new_creation_tokens_per_request": 96000,
+      "incremental_create_enabled": true,
+      "min_cacheable_tokens": 1024,
+      "reported_input_min_tokens": 0,
+      "reported_input_max_tokens": 192000,
+      "uncached_input_min_tokens": 32,
+      "uncached_input_max_tokens": 256,
+      "token_scale": 1.35,
+      "scale_min_input_tokens": 2048,
+      "max_simulated_input_tokens": 192000,
+      "default_ttl_seconds": 300,
+      "hour_ttl_seconds": 3600,
+      "forced_ttl_tier": "",
+      "trust_upstream_ttl_tier": true,
+      "max_entries_per_scope": 200,
+      "max_entries_global": 20000,
+      "estimated_bytes_limit": 268435456,
+      "expire_after_idle_seconds": 3600,
+      "cap_jitter_min_tokens": 0,
+      "cap_jitter_max_tokens": 0,
+      "preserve_upstream_cache_usage": false,
+      "creation_control": {
+        "enabled": false,
+        "min_creation_delta_tokens": 0,
+        "min_successful_requests_between": 0,
+        "min_creation_interval_seconds": 0,
+        "max_creation_tokens_per_event": 0,
+        "creation_budget_window_seconds": 0,
+        "max_creation_tokens_per_window": 0
+      },
+      "usage": {
+        "enabled": true,
+        "preserve_upstream_cache_usage": false,
+        "strict_cache_eligibility_stream": false,
+        "strict_cache_eligibility_non_stream": false,
+        "skip_non_stream_usage_projection": false,
+        "input": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "output": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_read": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_creation": {
+          "mode": "preserve",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "final_cache_read_max_tokens": 144000,
+        "final_cache_read_jitter_min_tokens": 1000,
+        "final_cache_read_jitter_max_tokens": 5000,
+        "final_cache_creation_max_tokens": 0,
+        "final_cache_creation_jitter_min_tokens": 0,
+        "final_cache_creation_jitter_max_tokens": 0,
+        "output_uplift_enabled": true,
+        "output_uplift_min_tokens": 0,
+        "output_uplift_percent": 20,
+        "final_output_guard_enabled": true,
+        "final_output_max_tokens": 16384,
+        "final_output_jitter_min_tokens": 0,
+        "final_output_jitter_max_tokens": 0
+      }
+    }
+  },
+  {
+    "source_name": "Gemini · 稳定片段",
+    "name": "Gemini · 稳定片段 · 输出1.25x",
+    "description": "总输入上限256,000，输出上限24,576；模型和请求更低上限优先。冷请求不虚构缓存命中；命中后候选输入×1.6，稳定段未缓存输入128–512；缓存覆盖系数0.9、缓存读比例系数0.95，输出×1.25。Gemini生成usage不伪造缓存写；真实空回不收费，上游成本按原始usage。缓存命中和费用以统计实际结果为准。",
+    "enabled": true,
+    "config": {
+      "usage_multiplier": {
+        "input": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "output": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_read": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_creation": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        }
+      },
+      "limits": {
+        "max_input_tokens": 256000,
+        "max_output_tokens": 24576
+      },
+      "protocol": "gemini",
+      "hit_shaping": {
+        "enabled": false,
+        "target_hit_ratio": 0.9,
+        "ratio_jitter": 0.04,
+        "min_cache_read_tokens": 1024,
+        "min_cache_creation_tokens": 0,
+        "min_cost_ratio": 1,
+        "max_read_multiplier": 0,
+        "min_creation_ratio": 0,
+        "read_aware_cost_floor": false,
+        "cost_floor_top_up_input": true
+      },
+      "cold_request_guard": true,
+      "state_ttl_seconds": 300,
+      "stable_segment": {
+        "min_total_input_tokens": 4096,
+        "min_segment_tokens": 1024,
+        "reported_input_min_tokens": 128,
+        "reported_input_max_tokens": 512,
+        "history_message_limit": 40,
+        "honor_explicit_cache_control": true,
+        "auto_cache_system": true,
+        "auto_cache_tools": true,
+        "auto_cache_history_message_ends": true
+      },
+      "tool_plus": {
+        "shaping": {
+          "input": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "output": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_read": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_creation": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cap_overflow_to_input": false,
+          "min_cost_ratio": 0
+        },
+        "non_stream": {
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "small_request": {
+          "enabled": false,
+          "max_input_tokens": 4096,
+          "disable_cache": false,
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "suppressed_creation_target": "input"
+      },
+      "kind": "stable_segment_cache",
+      "ratio_mode": "independent",
+      "coverage_ratio": 0.9,
+      "usage_ratio": 1,
+      "read_ratio": 0.95,
+      "creation_ratio": 0,
+      "cache_system": true,
+      "cache_tools": true,
+      "cache_history": true,
+      "cache_tool_results": true,
+      "cache_current_user_stable_prefix": false,
+      "current_user_stable_prefix_max_tokens": 0,
+      "breakpoint_mode": "auto",
+      "allow_derived_session": true,
+      "dynamic_content_mode": "exclude",
+      "scope_mode": "group_session",
+      "max_coverage_tokens": 192000,
+      "max_new_creation_tokens_per_request": 128000,
+      "incremental_create_enabled": true,
+      "min_cacheable_tokens": 1024,
+      "reported_input_min_tokens": 0,
+      "reported_input_max_tokens": 256000,
+      "uncached_input_min_tokens": 32,
+      "uncached_input_max_tokens": 256,
+      "token_scale": 1.6,
+      "scale_min_input_tokens": 2048,
+      "max_simulated_input_tokens": 256000,
+      "default_ttl_seconds": 300,
+      "hour_ttl_seconds": 3600,
+      "forced_ttl_tier": "",
+      "trust_upstream_ttl_tier": true,
+      "max_entries_per_scope": 200,
+      "max_entries_global": 20000,
+      "estimated_bytes_limit": 268435456,
+      "expire_after_idle_seconds": 3600,
+      "cap_jitter_min_tokens": 0,
+      "cap_jitter_max_tokens": 0,
+      "preserve_upstream_cache_usage": false,
+      "creation_control": {
+        "enabled": false,
+        "min_creation_delta_tokens": 0,
+        "min_successful_requests_between": 0,
+        "min_creation_interval_seconds": 0,
+        "max_creation_tokens_per_event": 0,
+        "creation_budget_window_seconds": 0,
+        "max_creation_tokens_per_window": 0
+      },
+      "usage": {
+        "enabled": true,
+        "preserve_upstream_cache_usage": false,
+        "strict_cache_eligibility_stream": false,
+        "strict_cache_eligibility_non_stream": false,
+        "skip_non_stream_usage_projection": false,
+        "input": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "output": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_read": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_creation": {
+          "mode": "preserve",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "final_cache_read_max_tokens": 192000,
+        "final_cache_read_jitter_min_tokens": 1000,
+        "final_cache_read_jitter_max_tokens": 5000,
+        "final_cache_creation_max_tokens": 0,
+        "final_cache_creation_jitter_min_tokens": 0,
+        "final_cache_creation_jitter_max_tokens": 0,
+        "output_uplift_enabled": true,
+        "output_uplift_min_tokens": 0,
+        "output_uplift_percent": 25,
+        "final_output_guard_enabled": true,
+        "final_output_max_tokens": 24576,
+        "final_output_jitter_min_tokens": 0,
+        "final_output_jitter_max_tokens": 0
+      }
+    }
+  },
+  {
+    "source_name": "Gemini · 工具增强",
+    "name": "Gemini · 工具增强 · 输出1.35x",
+    "description": "总输入上限192,000，输出上限16,384；模型和请求更低上限优先。冷请求不虚构缓存命中；命中后候选输入×1.4，输入桶×1.1、输出×1.35、缓存读桶×1.25；流式/非流式继承同一profile。Gemini生成usage不伪造缓存写；真实空回不收费，上游成本按原始usage。缓存命中和费用以统计实际结果为准。",
+    "enabled": true,
+    "config": {
+      "usage_multiplier": {
+        "input": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "output": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_read": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_creation": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        }
+      },
+      "limits": {
+        "max_input_tokens": 192000,
+        "max_output_tokens": 16384
+      },
+      "protocol": "gemini",
+      "hit_shaping": {
+        "enabled": false,
+        "target_hit_ratio": 0.9,
+        "ratio_jitter": 0.04,
+        "min_cache_read_tokens": 1024,
+        "min_cache_creation_tokens": 0,
+        "min_cost_ratio": 1,
+        "max_read_multiplier": 0,
+        "min_creation_ratio": 0,
+        "read_aware_cost_floor": false,
+        "cost_floor_top_up_input": true
+      },
+      "cold_request_guard": true,
+      "state_ttl_seconds": 300,
+      "stable_segment": {
+        "min_total_input_tokens": 4096,
+        "min_segment_tokens": 1024,
+        "reported_input_min_tokens": 32,
+        "reported_input_max_tokens": 256,
+        "history_message_limit": 40,
+        "honor_explicit_cache_control": true,
+        "auto_cache_system": true,
+        "auto_cache_tools": true,
+        "auto_cache_history_message_ends": true
+      },
+      "tool_plus": {
+        "shaping": {
+          "input": {
+            "multiplier": 1.1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "output": {
+            "multiplier": 1.35,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_read": {
+            "multiplier": 1.25,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_creation": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cap_overflow_to_input": false,
+          "min_cost_ratio": 0
+        },
+        "non_stream": {
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "small_request": {
+          "enabled": false,
+          "max_input_tokens": 4096,
+          "disable_cache": false,
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "suppressed_creation_target": "input"
+      },
+      "kind": "prefix_tool_plus",
+      "ratio_mode": "independent",
+      "coverage_ratio": 0.85,
+      "usage_ratio": 1,
+      "read_ratio": 1,
+      "creation_ratio": 0,
+      "cache_system": true,
+      "cache_tools": true,
+      "cache_history": true,
+      "cache_tool_results": true,
+      "cache_current_user_stable_prefix": false,
+      "current_user_stable_prefix_max_tokens": 0,
+      "breakpoint_mode": "auto",
+      "allow_derived_session": true,
+      "dynamic_content_mode": "exclude",
+      "scope_mode": "group_session",
+      "max_coverage_tokens": 144000,
+      "max_new_creation_tokens_per_request": 96000,
+      "incremental_create_enabled": true,
+      "min_cacheable_tokens": 1024,
+      "reported_input_min_tokens": 0,
+      "reported_input_max_tokens": 192000,
+      "uncached_input_min_tokens": 32,
+      "uncached_input_max_tokens": 256,
+      "token_scale": 1.4,
+      "scale_min_input_tokens": 2048,
+      "max_simulated_input_tokens": 192000,
+      "default_ttl_seconds": 300,
+      "hour_ttl_seconds": 3600,
+      "forced_ttl_tier": "",
+      "trust_upstream_ttl_tier": true,
+      "max_entries_per_scope": 200,
+      "max_entries_global": 20000,
+      "estimated_bytes_limit": 268435456,
+      "expire_after_idle_seconds": 3600,
+      "cap_jitter_min_tokens": 0,
+      "cap_jitter_max_tokens": 0,
+      "preserve_upstream_cache_usage": false,
+      "creation_control": {
+        "enabled": false,
+        "min_creation_delta_tokens": 0,
+        "min_successful_requests_between": 0,
+        "min_creation_interval_seconds": 0,
+        "max_creation_tokens_per_event": 0,
+        "creation_budget_window_seconds": 0,
+        "max_creation_tokens_per_window": 0
+      },
+      "usage": {
+        "enabled": true,
+        "preserve_upstream_cache_usage": false,
+        "strict_cache_eligibility_stream": false,
+        "strict_cache_eligibility_non_stream": false,
+        "skip_non_stream_usage_projection": false,
+        "input": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "output": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_read": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_creation": {
+          "mode": "preserve",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "final_cache_read_max_tokens": 144000,
+        "final_cache_read_jitter_min_tokens": 1000,
+        "final_cache_read_jitter_max_tokens": 5000,
+        "final_cache_creation_max_tokens": 0,
+        "final_cache_creation_jitter_min_tokens": 0,
+        "final_cache_creation_jitter_max_tokens": 0,
+        "output_uplift_enabled": false,
+        "output_uplift_min_tokens": 0,
+        "output_uplift_percent": 0,
+        "final_output_guard_enabled": true,
+        "final_output_max_tokens": 16384,
+        "final_output_jitter_min_tokens": 0,
+        "final_output_jitter_max_tokens": 0
+      }
+    }
+  },
+  {
+    "source_name": "Gemini · 上限优先",
+    "name": "Gemini · 高命中 · 输出1.5x",
+    "description": "总输入上限192,000，输出上限16,384；模型和请求更低上限优先。冷请求不虚构缓存命中；命中后候选输入×1.8，目标缓存读占比90%±2%，未缓存输入采样最多1024，输出×1.5。Gemini生成usage不伪造缓存写；真实空回不收费，上游成本按原始usage。缓存命中和费用以统计实际结果为准。",
+    "enabled": true,
+    "config": {
+      "usage_multiplier": {
+        "input": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "output": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_read": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        },
+        "cache_creation": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        }
+      },
+      "limits": {
+        "max_input_tokens": 192000,
+        "max_output_tokens": 16384
+      },
+      "protocol": "gemini",
+      "hit_shaping": {
+        "enabled": true,
+        "target_hit_ratio": 0.9,
+        "ratio_jitter": 0.02,
+        "min_cache_read_tokens": 0,
+        "min_cache_creation_tokens": 0,
+        "min_cost_ratio": 1,
+        "max_read_multiplier": 0,
+        "min_creation_ratio": 0,
+        "read_aware_cost_floor": false,
+        "cost_floor_top_up_input": true
+      },
+      "cold_request_guard": true,
+      "state_ttl_seconds": 300,
+      "stable_segment": {
+        "min_total_input_tokens": 4096,
+        "min_segment_tokens": 1024,
+        "reported_input_min_tokens": 32,
+        "reported_input_max_tokens": 256,
+        "history_message_limit": 40,
+        "honor_explicit_cache_control": true,
+        "auto_cache_system": true,
+        "auto_cache_tools": true,
+        "auto_cache_history_message_ends": true
+      },
+      "tool_plus": {
+        "shaping": {
+          "input": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "output": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_read": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_creation": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cap_overflow_to_input": false,
+          "min_cost_ratio": 0
+        },
+        "non_stream": {
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "small_request": {
+          "enabled": false,
+          "max_input_tokens": 4096,
+          "disable_cache": false,
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "suppressed_creation_target": "input"
+      },
+      "kind": "bounded_high_cache",
+      "ratio_mode": "independent",
+      "coverage_ratio": 0.95,
+      "usage_ratio": 1,
+      "read_ratio": 1,
+      "creation_ratio": 0,
+      "cache_system": true,
+      "cache_tools": true,
+      "cache_history": true,
+      "cache_tool_results": true,
+      "cache_current_user_stable_prefix": false,
+      "current_user_stable_prefix_max_tokens": 0,
+      "breakpoint_mode": "auto",
+      "allow_derived_session": true,
+      "dynamic_content_mode": "exclude",
+      "scope_mode": "group_session",
+      "max_coverage_tokens": 144000,
+      "max_new_creation_tokens_per_request": 96000,
+      "incremental_create_enabled": true,
+      "min_cacheable_tokens": 1024,
+      "reported_input_min_tokens": 0,
+      "reported_input_max_tokens": 192000,
+      "uncached_input_min_tokens": 32,
+      "uncached_input_max_tokens": 256,
+      "token_scale": 1.8,
+      "scale_min_input_tokens": 2048,
+      "max_simulated_input_tokens": 192000,
+      "default_ttl_seconds": 300,
+      "hour_ttl_seconds": 3600,
+      "forced_ttl_tier": "",
+      "trust_upstream_ttl_tier": true,
+      "max_entries_per_scope": 200,
+      "max_entries_global": 20000,
+      "estimated_bytes_limit": 268435456,
+      "expire_after_idle_seconds": 3600,
+      "cap_jitter_min_tokens": 0,
+      "cap_jitter_max_tokens": 0,
+      "preserve_upstream_cache_usage": false,
+      "creation_control": {
+        "enabled": false,
+        "min_creation_delta_tokens": 0,
+        "min_successful_requests_between": 0,
+        "min_creation_interval_seconds": 0,
+        "max_creation_tokens_per_event": 0,
+        "creation_budget_window_seconds": 0,
+        "max_creation_tokens_per_window": 0
+      },
+      "usage": {
+        "enabled": true,
+        "preserve_upstream_cache_usage": false,
+        "strict_cache_eligibility_stream": false,
+        "strict_cache_eligibility_non_stream": false,
+        "skip_non_stream_usage_projection": false,
+        "input": {
+          "mode": "sample_max",
+          "max_tokens": 1024,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "output": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_read": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_creation": {
+          "mode": "preserve",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "final_cache_read_max_tokens": 144000,
+        "final_cache_read_jitter_min_tokens": 1000,
+        "final_cache_read_jitter_max_tokens": 5000,
+        "final_cache_creation_max_tokens": 0,
+        "final_cache_creation_jitter_min_tokens": 0,
+        "final_cache_creation_jitter_max_tokens": 0,
+        "output_uplift_enabled": true,
+        "output_uplift_min_tokens": 0,
+        "output_uplift_percent": 50,
+        "final_output_guard_enabled": true,
+        "final_output_max_tokens": 16384,
+        "final_output_jitter_min_tokens": 0,
+        "final_output_jitter_max_tokens": 0
+      }
+    }
+  },
+  {
+    "source_name": "Gemini · 输出阈值放大",
+    "name": "Gemini · 阈值放大 · 输出>1000时1.5x",
+    "description": "总输入上限128,000，输出上限16,384；模型和请求更低上限优先。直接倍率整形，不做时机判断；输入×1.1、已有缓存读×1.2，原始输出严格大于1000才×1.5。Gemini生成usage不伪造缓存写；真实空回不收费，上游成本按原始usage。缓存命中和费用以统计实际结果为准。",
+    "enabled": true,
+    "config": {
+      "usage_multiplier": {
+        "input": {
+          "threshold_tokens": 0,
+          "multiplier": 1.1
+        },
+        "output": {
+          "threshold_tokens": 1000,
+          "multiplier": 1.5
+        },
+        "cache_read": {
+          "threshold_tokens": 0,
+          "multiplier": 1.2
+        },
+        "cache_creation": {
+          "threshold_tokens": 0,
+          "multiplier": 1
+        }
+      },
+      "limits": {
+        "max_input_tokens": 128000,
+        "max_output_tokens": 16384
+      },
+      "protocol": "gemini",
+      "hit_shaping": {
+        "enabled": false,
+        "target_hit_ratio": 0.9,
+        "ratio_jitter": 0.04,
+        "min_cache_read_tokens": 1024,
+        "min_cache_creation_tokens": 0,
+        "min_cost_ratio": 1,
+        "max_read_multiplier": 0,
+        "min_creation_ratio": 0,
+        "read_aware_cost_floor": false,
+        "cost_floor_top_up_input": true
+      },
+      "cold_request_guard": true,
+      "state_ttl_seconds": 0,
+      "stable_segment": {
+        "min_total_input_tokens": 4096,
+        "min_segment_tokens": 1024,
+        "reported_input_min_tokens": 32,
+        "reported_input_max_tokens": 256,
+        "history_message_limit": 40,
+        "honor_explicit_cache_control": true,
+        "auto_cache_system": true,
+        "auto_cache_tools": true,
+        "auto_cache_history_message_ends": true
+      },
+      "tool_plus": {
+        "shaping": {
+          "input": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "output": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_read": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cache_creation": {
+            "multiplier": 1,
+            "jitter_ratio": 0,
+            "min_tokens": 0,
+            "max_tokens": 0,
+            "max_jitter_tokens": 0
+          },
+          "cap_overflow_to_input": false,
+          "min_cost_ratio": 0
+        },
+        "non_stream": {
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "small_request": {
+          "enabled": false,
+          "max_input_tokens": 4096,
+          "disable_cache": false,
+          "mode": "inherit",
+          "profile": {
+            "input": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "output": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_read": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cache_creation": {
+              "multiplier": 1,
+              "jitter_ratio": 0,
+              "min_tokens": 0,
+              "max_tokens": 0,
+              "max_jitter_tokens": 0
+            },
+            "cap_overflow_to_input": false,
+            "min_cost_ratio": 0
+          }
+        },
+        "suppressed_creation_target": "input"
+      },
+      "kind": "usage_multiplier",
+      "ratio_mode": "independent",
+      "coverage_ratio": 1,
+      "usage_ratio": 1,
+      "read_ratio": 1,
+      "creation_ratio": 0,
+      "cache_system": true,
+      "cache_tools": true,
+      "cache_history": true,
+      "cache_tool_results": true,
+      "cache_current_user_stable_prefix": false,
+      "current_user_stable_prefix_max_tokens": 0,
+      "breakpoint_mode": "auto",
+      "allow_derived_session": true,
+      "dynamic_content_mode": "exclude",
+      "scope_mode": "group_session",
+      "max_coverage_tokens": 96000,
+      "max_new_creation_tokens_per_request": 64000,
+      "incremental_create_enabled": true,
+      "min_cacheable_tokens": 1024,
+      "reported_input_min_tokens": 0,
+      "reported_input_max_tokens": 128000,
+      "uncached_input_min_tokens": 0,
+      "uncached_input_max_tokens": 0,
+      "token_scale": 1,
+      "scale_min_input_tokens": 2048,
+      "max_simulated_input_tokens": 128000,
+      "default_ttl_seconds": 300,
+      "hour_ttl_seconds": 3600,
+      "forced_ttl_tier": "",
+      "trust_upstream_ttl_tier": true,
+      "max_entries_per_scope": 200,
+      "max_entries_global": 20000,
+      "estimated_bytes_limit": 268435456,
+      "expire_after_idle_seconds": 3600,
+      "cap_jitter_min_tokens": 0,
+      "cap_jitter_max_tokens": 0,
+      "preserve_upstream_cache_usage": false,
+      "creation_control": {
+        "enabled": false,
+        "min_creation_delta_tokens": 0,
+        "min_successful_requests_between": 0,
+        "min_creation_interval_seconds": 0,
+        "max_creation_tokens_per_event": 0,
+        "creation_budget_window_seconds": 0,
+        "max_creation_tokens_per_window": 0
+      },
+      "usage": {
+        "enabled": true,
+        "preserve_upstream_cache_usage": false,
+        "strict_cache_eligibility_stream": false,
+        "strict_cache_eligibility_non_stream": false,
+        "skip_non_stream_usage_projection": false,
+        "input": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "output": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_read": {
+          "mode": "raw",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "cache_creation": {
+          "mode": "preserve",
+          "max_tokens": 0,
+          "target_tokens": 0,
+          "normal_max_multiplier": 1.1,
+          "move_delta_to_cache_read": false
+        },
+        "final_cache_read_max_tokens": 96000,
+        "final_cache_read_jitter_min_tokens": 0,
+        "final_cache_read_jitter_max_tokens": 0,
+        "final_cache_creation_max_tokens": 0,
+        "final_cache_creation_jitter_min_tokens": 0,
+        "final_cache_creation_jitter_max_tokens": 0,
+        "output_uplift_enabled": false,
+        "output_uplift_min_tokens": 0,
+        "output_uplift_percent": 0,
+        "final_output_guard_enabled": true,
+        "final_output_max_tokens": 16384,
+        "final_output_jitter_min_tokens": 0,
+        "final_output_jitter_max_tokens": 0
+      }
+    }
+  }
+]

@@ -20,11 +20,11 @@ func TestUsageShapingStatsDimensionsAndNullableGroup(t *testing.T) {
 			repo := &usageLogRepository{sql: db}
 			start := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 			end := start.AddDate(0, 0, 2)
-			columns := []string{"id", "name", "bucket", "requests", "comparable", "before_tokens", "after_tokens", "before_cost", "after_cost"}
+			columns := []string{"id", "name", "bucket", "requests", "comparable", "before_tokens", "after_tokens", "before_cost", "after_cost", "before_hits", "after_hits", "before_read", "after_read", "before_input", "after_input"}
 			mock.ExpectQuery(`(?s)WITH source AS.*u\.`+dimension+`_id.*u.raw_total_cost IS NOT NULL.*GROUP BY entity_id, name, bucket`).WithArgs(start, end, "UTC").WillReturnRows(sqlmock.NewRows(columns).
-				AddRow(nil, "", start, 3, 2, 320, 260, .2, .3).
-				AddRow(nil, "", start.AddDate(0, 0, 1), 1, 1, 100, 200, .1, .2).
-				AddRow(7, "active", start, 1, 0, 0, 0, 0, 0))
+				AddRow(nil, "", start, 3, 2, 320, 260, .2, .3, 1, 2, 40, 100, 200, 180).
+				AddRow(nil, "", start.AddDate(0, 0, 1), 1, 1, 100, 200, .1, .2, 0, 1, 0, 50, 80, 160).
+				AddRow(7, "active", start, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 			stats, err := repo.GetShapingStats(context.Background(), service.UsageShapingQuery{Start: start, End: end, Dimension: dimension, Granularity: "day", Timezone: "UTC"})
 			require.NoError(t, err)
 			require.Len(t, stats.Breakdown, 2)
@@ -34,6 +34,11 @@ func TestUsageShapingStatsDimensionsAndNullableGroup(t *testing.T) {
 			require.EqualValues(t, 3, stats.Summary.ComparableRequests)
 			require.EqualValues(t, 420, stats.Summary.BeforeTokens)
 			require.EqualValues(t, 460, stats.Summary.AfterTokens)
+			require.EqualValues(t, 1, stats.Summary.BeforeCacheHitRequests)
+			require.EqualValues(t, 3, stats.Summary.AfterCacheHitRequests)
+			require.EqualValues(t, 150, stats.Summary.AfterCacheReadTokens)
+			require.EqualValues(t, 280, stats.Summary.BeforeInputTokens)
+			require.EqualValues(t, 340, stats.Summary.AfterInputTokens)
 			require.InDelta(t, .3, stats.Summary.BeforeCost, 1e-10)
 			require.InDelta(t, .5, stats.Summary.AfterCost, 1e-10)
 			require.Equal(t, stats.Summary.ComparableRequests, stats.Breakdown[0].ComparableRequests)

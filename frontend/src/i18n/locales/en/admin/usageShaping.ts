@@ -1,5 +1,14 @@
 export default {
   usageShaping: {
+    "beforeAfter": "Before → after",
+    "cacheHitRequests": "Requests with cache hits",
+    "cache_hit_rate": "Cache hit rate",
+    "cache_read": "Cache read tokens",
+    "cacheShare": "Cached share of input",
+    "percentagePoints": "pp",
+    "cacheHitHelp": "A hit has cache read tokens greater than zero. Hit rate divides hit requests by comparable requests, using the same complete records before and after.",
+    "cacheShareHelp": "Cached share divides cache read tokens by input + cache read + cache creation tokens, excluding output. After-shaping hits reflect the usage reported to the client.",
+
     "auto": "Auto",
     "search": "Search name or ID (entire page)",
     "title": "Usage shaping statistics",
@@ -16,7 +25,7 @@ export default {
     "comparable": "Comparable requests",
     "unrecorded": "Excluded from comparison",
     "change": "Change",
-    "coverage": "Cost and token comparisons share complete samples. Records without raw cost or with non-token billing count as requests but are excluded from comparisons.",
+    "coverage": "Cost, token and cache-hit comparisons share complete samples. Records without raw cost or with non-token billing count as requests but are excluded from comparisons.",
     "unknown": "Deleted or unknown",
     "ungrouped": "Ungrouped",
     "empty": "No usage records in this date range",
