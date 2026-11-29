@@ -1,0 +1,88 @@
+{
+  "run": "__cache_e2e_1795971787730095000",
+  "requests": 1,
+  "gateway_http_requests": 3,
+  "mock_calls": 1,
+  "errors": [],
+  "cleanup_errors": [],
+  "results": [
+    {
+      "case": "anthropic-usage_multiplier-groq-0",
+      "kind": "usage_multiplier",
+      "protocol": "anthropic",
+      "variant": "groq",
+      "stream": false,
+      "turn": 0,
+      "status": 200,
+      "wire": {
+        "input": 5000,
+        "read": 0,
+        "write": 0,
+        "output": 1200,
+        "5m": 0,
+        "1h": 0
+      },
+      "request_id": "881a1ea0-130d-43bb-80a6-6ef30000ab62",
+      "key_id": 6,
+      "account_id": 28,
+      "group_id": 29,
+      "strategy_id": 28,
+      "strategy_revision": 1,
+      "db": {
+        "id": 90,
+        "input_tokens": 5000,
+        "output_tokens": 1200,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "cache_creation_5m_tokens": 0,
+        "cache_creation_1h_tokens": 0,
+        "total_cost": 0.033,
+        "actual_cost": 0.033,
+        "rate_multiplier": 1,
+        "cache_strategy_id": 28,
+        "raw_total_cost": 0.048,
+        "raw_input_tokens": 10000,
+        "raw_output_tokens": 1200,
+        "raw_cache_read_tokens": 0,
+        "raw_cache_creation_tokens": 0
+      }
+    }
+  ],
+  "http": [
+    {
+      "method": "POST",
+      "path": "/v1/messages",
+      "status": 200,
+      "seconds": 0.3
+    },
+    {
+      "method": "POST",
+      "path": "/v1/messages",
+      "status": 403,
+      "seconds": 0.042
+    },
+    {
+      "method": "POST",
+      "path": "/v1/messages",
+      "status": 503,
+      "seconds": 0.007
+    }
+  ],
+  "checkpoints": [
+    {
+      "mode": "safe",
+      "audited": true,
+      "preDispatch": true
+    },
+    {
+      "mode": "unsafe",
+      "audited": true,
+      "preDispatch": true
+    },
+    {
+      "mode": "error",
+      "audited": true,
+      "preDispatch": true
+    }
+  ]
+}

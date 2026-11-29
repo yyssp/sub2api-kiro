@@ -40,7 +40,6 @@ func (r *securityPolicyRepository) ListEffectiveKeywords(ctx context.Context, gr
 	}
 	rows, err := q.
 		Order(dbent.Asc(dbsecpolkw.FieldID)).
-		Limit(10000).
 		All(ctx)
 	if err != nil {
 		return nil, err
@@ -158,7 +157,6 @@ func (r *securityPolicyRepository) ListKeywords(ctx context.Context, groupID *in
 	}
 	rows, err := q.
 		Order(dbent.Desc(dbsecpolkw.FieldID)).
-		Limit(10000).
 		All(ctx)
 	if err != nil {
 		return nil, err

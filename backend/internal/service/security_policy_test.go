@@ -638,3 +638,22 @@ func TestSecurityPolicySnapshotFailureRetainsCustomRules(t *testing.T) {
 		t.Fatal("storage failure must keep the last known custom rules")
 	}
 }
+
+func TestSecurityPolicyInvalidationFailureRetainsCustomRules(t *testing.T) {
+	repo := &securityPolicyTestKeywordRepo{words: []SecurityPolicyKeyword{{Keyword: "private-match"}}}
+	svc := NewSecurityPolicyService(nil, repo, nil, nil, nil, nil, nil)
+	svc.keywordSnapshot(context.Background())
+	svc.refreshSnapshotAsync()
+	repo.err = fmt.Errorf("offline")
+	if _, _, hit := svc.keywordSnapshot(context.Background()).Match(9, "private-match"); !hit {
+		t.Fatal("configuration invalidation must retain previous rules on storage failure")
+	}
+}
+
+func TestSecurityPolicyCreateRejectsNegativeGroupScope(t *testing.T) {
+	svc := NewSecurityPolicyService(nil, &securityPolicyTestKeywordRepo{}, nil, nil, nil, nil, nil)
+	id := int64(-1)
+	if _, err := svc.CreateKeyword(context.Background(), SecurityPolicyKeywordInput{GroupID: &id, Keyword: "private-match"}); err == nil {
+		t.Fatal("negative scope must not become a global rule")
+	}
+}

@@ -1,0 +1,9 @@
+{
+  "errors": [],
+  "actualApi": true,
+  "keywordsDialog": true,
+  "outsideClose": true,
+  "emptyGroupGuard": true,
+  "keywordCreateDelete": true,
+  "mobile": true
+}

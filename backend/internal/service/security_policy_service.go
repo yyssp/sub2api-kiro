@@ -431,6 +431,9 @@ func (s *SecurityPolicyService) CreateKeyword(ctx context.Context, in SecurityPo
 	if s == nil || s.keywordRepo == nil {
 		return nil, fmt.Errorf("security policy service unavailable")
 	}
+	if in.GroupID != nil && *in.GroupID < 0 {
+		return nil, infraerrors.BadRequest("INVALID_SECURITY_POLICY_GROUP", "group_id must not be negative")
+	}
 	keyword := strings.TrimSpace(in.Keyword)
 	if keyword == "" {
 		return nil, infraerrors.BadRequest("INVALID_SECURITY_POLICY_KEYWORD", "keyword must not be empty")
@@ -518,7 +521,11 @@ func (s *SecurityPolicyService) refreshSnapshotAsync() {
 	if s == nil {
 		return
 	}
-	s.snapshot.Store(&securityPolicyKeywordSnapshot{at: time.Now().Add(-securityPolicySnapshotTTL), snapshot: nil})
+	var previous *SecurityPolicySnapshot
+	if cached, ok := s.snapshot.Load().(*securityPolicyKeywordSnapshot); ok && cached != nil {
+		previous = cached.snapshot
+	}
+	s.snapshot.Store(&securityPolicyKeywordSnapshot{at: time.Now().Add(-securityPolicySnapshotTTL), snapshot: previous})
 }
 
 // keywordSnapshot 返回合并词表快照（60s TTL + 失败退避）。仓储不可用时退化为纯内置表。

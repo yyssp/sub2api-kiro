@@ -19,7 +19,8 @@
 - 会话封禁在返回拒绝前有界写 Redis，避免异步邮件/落库期间续聊穿过。
 - 模型复核只解除本次命中 fields，保留同 scope 的其他会话封禁。
 - 只记录违规完整转录；查询全部历史 prefix 并分批 HMGET，避免公共干净前缀误伤和超过256条后绕过。
-- 快照刷新失败保留上次自定义词库，5秒退避。
+- 快照刷新失败保留上次自定义词库，5秒退避；管理员修改导致失效后也保留旧快照用于故障回退。
+- 负数分组ID在接口和服务拒绝，避免误写成全局；词库查询不静默截断10000条已配置规则。
 - request-only 忽略旧会话封禁；全局关键词 log-only/受信任用户语义保留。
 - 词库弹层未选分组时禁止新增，异步过滤结果按请求序号防覆盖。
 - Select 捕获阶段处理外部点击，支持 BaseDialog 阻止冒泡时收起。
@@ -30,3 +31,11 @@
 - `go test -tags unit ./...`；设置 PROMPT_AUDIT_TEST_POSTGRES_DSN 与 PROMPT_AUDIT_TEST_REDIS_ADDR 后运行 securityaudit 的 integration tests，Postgres 必须是专门空测试库。
 - 前端 PromptAudit、KeywordStats、Select、i18n 测试及真实 Chrome。SMTP 与真实 Groq 凭据未进行外部发送；协议契约和异常路径使用本地 HTTP mock。`security-groq-e2e.py` 另经真实管理 API 配置 Groq 节点，验证安全放行/违规403/服务503、源角色顺序、审计事件落库与整形计费，检查只允许空审计池的隔离环境。
 - 测试配置/账号在隔离数据库内创建并清理；不修改17机器或线上设置。
+
+## 累计验证证据
+
+- [四组关键词拦截与计费](evidence/gateway-keyword.json)：12次放行、12次生成上游调用，命中与续聊拒绝前置，无拒绝 usage，0清理失败。
+- [Groq审计真实网关](evidence/gateway-groq.json)：安全/违规/故障三态，只有安全请求进入生成上游，0清理失败。
+- [全部缓存策略真实调度](evidence/gateway-cache-cumulative.json)：14策略 × 冷/热 × JSON/SSE，56请求与费用均通过。
+- [真实Chrome管理交互](evidence/browser.json)：管理API、Groq表单、词库新增删除、未选分组禁止新增、弹层外点收起、390px移动视口。
+- 003 Release与CI成功；GHCR `ghcr.io/yyssp/sub2api:0.2.26-kiro-003` manifest digest `sha256:e445c2dfe35e2352884ed084c57711d3cc7ebd08a1b1c73641a489eb1ffabead`，amd64与arm64均存在。

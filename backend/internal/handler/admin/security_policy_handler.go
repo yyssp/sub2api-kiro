@@ -80,7 +80,11 @@ func (h *SecurityPolicyHandler) CreateKeyword(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
-	if req.GroupID != nil && *req.GroupID <= 0 {
+	if req.GroupID != nil && *req.GroupID < 0 {
+		response.BadRequest(c, "Invalid group_id")
+		return
+	}
+	if req.GroupID != nil && *req.GroupID == 0 {
 		req.GroupID = nil
 	}
 	word, err := h.service.CreateKeyword(c.Request.Context(), service.SecurityPolicyKeywordInput{
