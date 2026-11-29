@@ -36,6 +36,6 @@
 
 已完成独立 Prompt Audit、分组词库/会话处置、模型复核、邮件、Cyber 完整请求证据、关键词统计与 SLA 排除链路的三方适配。保留当前 System One、WebSocket 每轮审计、worker 唤醒/续租、受信任用户只记录、Cyber 长转录匹配等后续能力。
 
-当前已通过：四组真实 HTTP 调度（12 次放行请求 wire/db/cost 核对，命中/续聊拒绝不调用上游、不产生 usage）、68 项安全及 Select/i18n 前端测试、9 项真实 PostgreSQL/Redis 持久化测试、真实 Chrome 审计/Groq/词包弹层及外点收起。全量最终检查与累计合并尚在进行。
+当前已通过：单分组单策略前后端校验、实际PostgreSQL并发旧值保护、四组真实 HTTP 调度（12 次放行请求 wire/db/cost 核对，命中/续聊拒绝不调用上游、不产生 usage）、68 项安全及 Select/i18n 前端测试、9 项真实 PostgreSQL/Redis 持久化测试、真实 Chrome 审计/Groq/词包弹层及外点收起。全量最终检查与累计合并尚在进行。
 
 适配修复与证据见 [validation.md](validation.md)。

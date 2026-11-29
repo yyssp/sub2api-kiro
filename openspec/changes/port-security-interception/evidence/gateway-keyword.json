@@ -1,5 +1,5 @@
 {
-  "run": "__cache_e2e_1795971063417389000",
+  "run": "__cache_e2e_1795972881023935000",
   "requests": 12,
   "gateway_http_requests": 24,
   "mock_calls": 12,
@@ -22,14 +22,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "9a3b10a8-5db1-42d2-a0ed-5f27a7b672a7",
-      "key_id": 3,
-      "account_id": 9,
-      "group_id": 10,
-      "strategy_id": 9,
+      "request_id": "7f4883f5-452c-465e-b0b0-ee904332182c",
+      "key_id": 7,
+      "account_id": 29,
+      "group_id": 30,
+      "strategy_id": 29,
       "strategy_revision": 1,
       "db": {
-        "id": 21,
+        "id": 91,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -39,7 +39,7 @@
         "total_cost": 0.042,
         "actual_cost": 0.042,
         "rate_multiplier": 1,
-        "cache_strategy_id": 9,
+        "cache_strategy_id": 29,
         "raw_total_cost": 0.048,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -63,14 +63,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "0f7707ea-c234-47a9-8759-25e7d3e9493f",
-      "key_id": 3,
-      "account_id": 9,
-      "group_id": 10,
-      "strategy_id": 9,
+      "request_id": "632f4ce9-e159-40f3-b3d6-2a57e82b0e25",
+      "key_id": 7,
+      "account_id": 29,
+      "group_id": 30,
+      "strategy_id": 29,
       "strategy_revision": 1,
       "db": {
-        "id": 22,
+        "id": 92,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -80,7 +80,7 @@
         "total_cost": 0.042,
         "actual_cost": 0.042,
         "rate_multiplier": 1,
-        "cache_strategy_id": 9,
+        "cache_strategy_id": 29,
         "raw_total_cost": 0.048,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -104,14 +104,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "01f1d2c5-3094-40f9-8d6f-4b24e6aa9510",
-      "key_id": 3,
-      "account_id": 9,
-      "group_id": 10,
-      "strategy_id": 9,
+      "request_id": "f2947295-e208-4982-a8da-e3ebd2b105ab",
+      "key_id": 7,
+      "account_id": 29,
+      "group_id": 30,
+      "strategy_id": 29,
       "strategy_revision": 1,
       "db": {
-        "id": 23,
+        "id": 93,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -121,7 +121,7 @@
         "total_cost": 0.042,
         "actual_cost": 0.042,
         "rate_multiplier": 1,
-        "cache_strategy_id": 9,
+        "cache_strategy_id": 29,
         "raw_total_cost": 0.048,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -145,14 +145,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "4faad70d-410e-4e78-844d-2d7045deb582",
-      "key_id": 3,
-      "account_id": 10,
-      "group_id": 11,
-      "strategy_id": 10,
+      "request_id": "1e89e6f6-312b-46e0-bb86-ce1701b101aa",
+      "key_id": 7,
+      "account_id": 30,
+      "group_id": 31,
+      "strategy_id": 31,
       "strategy_revision": 1,
       "db": {
-        "id": 24,
+        "id": 94,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -162,7 +162,7 @@
         "total_cost": 0.042,
         "actual_cost": 0.042,
         "rate_multiplier": 1,
-        "cache_strategy_id": 10,
+        "cache_strategy_id": 31,
         "raw_total_cost": 0.048,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -186,14 +186,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "6bacc7e8-a378-4738-95fa-d6e6fcc9c635",
-      "key_id": 3,
-      "account_id": 10,
-      "group_id": 11,
-      "strategy_id": 10,
+      "request_id": "f17d4489-e8d7-4db9-85eb-14cf4578c127",
+      "key_id": 7,
+      "account_id": 30,
+      "group_id": 31,
+      "strategy_id": 31,
       "strategy_revision": 1,
       "db": {
-        "id": 25,
+        "id": 95,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -203,7 +203,7 @@
         "total_cost": 0.042,
         "actual_cost": 0.042,
         "rate_multiplier": 1,
-        "cache_strategy_id": 10,
+        "cache_strategy_id": 31,
         "raw_total_cost": 0.048,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -227,14 +227,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "313403f0-fb4a-4dc3-86eb-dec879a62021",
-      "key_id": 3,
-      "account_id": 10,
-      "group_id": 11,
-      "strategy_id": 10,
+      "request_id": "1515b0f6-59ee-444f-9428-13282f0c6829",
+      "key_id": 7,
+      "account_id": 30,
+      "group_id": 31,
+      "strategy_id": 31,
       "strategy_revision": 1,
       "db": {
-        "id": 26,
+        "id": 96,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -244,7 +244,7 @@
         "total_cost": 0.042,
         "actual_cost": 0.042,
         "rate_multiplier": 1,
-        "cache_strategy_id": 10,
+        "cache_strategy_id": 31,
         "raw_total_cost": 0.048,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -268,14 +268,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "36142a34-fe79-495d-946e-08d8ec5cfdac",
-      "key_id": 3,
-      "account_id": 11,
-      "group_id": 12,
-      "strategy_id": 11,
+      "request_id": "063552e4-bd5a-43a8-9faf-2138aa20b73d",
+      "key_id": 7,
+      "account_id": 31,
+      "group_id": 32,
+      "strategy_id": 33,
       "strategy_revision": 1,
       "db": {
-        "id": 27,
+        "id": 97,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -285,7 +285,7 @@
         "total_cost": 0.02425,
         "actual_cost": 0.02425,
         "rate_multiplier": 1,
-        "cache_strategy_id": 11,
+        "cache_strategy_id": 33,
         "raw_total_cost": 0.0245,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -309,14 +309,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "b9c245cd-2d8f-4979-9e5c-d25ac1f9d249",
-      "key_id": 3,
-      "account_id": 11,
-      "group_id": 12,
-      "strategy_id": 11,
+      "request_id": "31810530-c954-454f-9298-12b07c969db9",
+      "key_id": 7,
+      "account_id": 31,
+      "group_id": 32,
+      "strategy_id": 33,
       "strategy_revision": 1,
       "db": {
-        "id": 28,
+        "id": 98,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -326,7 +326,7 @@
         "total_cost": 0.02425,
         "actual_cost": 0.02425,
         "rate_multiplier": 1,
-        "cache_strategy_id": 11,
+        "cache_strategy_id": 33,
         "raw_total_cost": 0.0245,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -350,14 +350,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "2f14d70e-437b-4d15-a047-99c12bff9771",
-      "key_id": 3,
-      "account_id": 11,
-      "group_id": 12,
-      "strategy_id": 11,
+      "request_id": "49c60827-3b9c-468b-864a-86b3d5be7558",
+      "key_id": 7,
+      "account_id": 31,
+      "group_id": 32,
+      "strategy_id": 33,
       "strategy_revision": 1,
       "db": {
-        "id": 29,
+        "id": 99,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -367,7 +367,7 @@
         "total_cost": 0.02425,
         "actual_cost": 0.02425,
         "rate_multiplier": 1,
-        "cache_strategy_id": 11,
+        "cache_strategy_id": 33,
         "raw_total_cost": 0.0245,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -391,14 +391,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "f6a14443-5803-4d45-b316-56fbfe877994",
-      "key_id": 3,
-      "account_id": 12,
-      "group_id": 13,
-      "strategy_id": 12,
+      "request_id": "8a6e0358-005e-43c8-8193-42dc148d9962",
+      "key_id": 7,
+      "account_id": 32,
+      "group_id": 33,
+      "strategy_id": 35,
       "strategy_revision": 1,
       "db": {
-        "id": 30,
+        "id": 100,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -408,7 +408,7 @@
         "total_cost": 0.02425,
         "actual_cost": 0.02425,
         "rate_multiplier": 1,
-        "cache_strategy_id": 12,
+        "cache_strategy_id": 35,
         "raw_total_cost": 0.0245,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -432,14 +432,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "c0464a05-8562-4423-be71-613173f37e6b",
-      "key_id": 3,
-      "account_id": 12,
-      "group_id": 13,
-      "strategy_id": 12,
+      "request_id": "bb6f2c87-dcaa-4c47-a0e0-1f5d04042ed4",
+      "key_id": 7,
+      "account_id": 32,
+      "group_id": 33,
+      "strategy_id": 35,
       "strategy_revision": 1,
       "db": {
-        "id": 31,
+        "id": 101,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -449,7 +449,7 @@
         "total_cost": 0.02425,
         "actual_cost": 0.02425,
         "rate_multiplier": 1,
-        "cache_strategy_id": 12,
+        "cache_strategy_id": 35,
         "raw_total_cost": 0.0245,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -473,14 +473,14 @@
         "5m": 0,
         "1h": 0
       },
-      "request_id": "4b955e8d-f82a-4caa-ad7f-196457ccad60",
-      "key_id": 3,
-      "account_id": 12,
-      "group_id": 13,
-      "strategy_id": 12,
+      "request_id": "2e3b1675-348b-41ec-8797-0273079fe11d",
+      "key_id": 7,
+      "account_id": 32,
+      "group_id": 33,
+      "strategy_id": 35,
       "strategy_revision": 1,
       "db": {
-        "id": 32,
+        "id": 102,
         "input_tokens": 5000,
         "output_tokens": 1800,
         "cache_read_tokens": 0,
@@ -490,7 +490,7 @@
         "total_cost": 0.02425,
         "actual_cost": 0.02425,
         "rate_multiplier": 1,
-        "cache_strategy_id": 12,
+        "cache_strategy_id": 35,
         "raw_total_cost": 0.0245,
         "raw_input_tokens": 10000,
         "raw_output_tokens": 1200,
@@ -504,145 +504,145 @@
       "method": "POST",
       "path": "/v1/messages",
       "status": 403,
-      "seconds": 0.041
+      "seconds": 0.196
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 403,
-      "seconds": 0.008
+      "seconds": 0.034
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 200,
-      "seconds": 0.098
+      "seconds": 0.381
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 403,
-      "seconds": 0.039
+      "seconds": 0.149
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 200,
-      "seconds": 0.071
+      "seconds": 0.412
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 200,
-      "seconds": 0.079
+      "seconds": 0.435
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 403,
-      "seconds": 0.083
+      "seconds": 0.141
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 403,
-      "seconds": 0.015
+      "seconds": 0.013
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 200,
-      "seconds": 0.298
+      "seconds": 0.191
     },
     {
       "method": "POST",
       "path": "/v1/messages",
       "status": 403,
-      "seconds": 0.084
-    },
-    {
-      "method": "POST",
-      "path": "/v1/messages",
-      "status": 200,
-      "seconds": 0.093
-    },
-    {
-      "method": "POST",
-      "path": "/v1/messages",
-      "status": 200,
-      "seconds": 0.131
-    },
-    {
-      "method": "POST",
-      "path": "/v1beta/models/gemini-2.5-pro:generateContent",
-      "status": 403,
-      "seconds": 0.033
-    },
-    {
-      "method": "POST",
-      "path": "/v1beta/models/gemini-2.5-pro:generateContent",
-      "status": 403,
-      "seconds": 0.004
-    },
-    {
-      "method": "POST",
-      "path": "/v1beta/models/gemini-2.5-pro:generateContent",
-      "status": 200,
       "seconds": 0.102
     },
     {
       "method": "POST",
+      "path": "/v1/messages",
+      "status": 200,
+      "seconds": 0.245
+    },
+    {
+      "method": "POST",
+      "path": "/v1/messages",
+      "status": 200,
+      "seconds": 0.634
+    },
+    {
+      "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:generateContent",
       "status": 403,
-      "seconds": 0.032
+      "seconds": 0.099
+    },
+    {
+      "method": "POST",
+      "path": "/v1beta/models/gemini-2.5-pro:generateContent",
+      "status": 403,
+      "seconds": 0.006
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:generateContent",
       "status": 200,
-      "seconds": 0.073
+      "seconds": 0.29
+    },
+    {
+      "method": "POST",
+      "path": "/v1beta/models/gemini-2.5-pro:generateContent",
+      "status": 403,
+      "seconds": 0.049
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:generateContent",
       "status": 200,
-      "seconds": 0.116
+      "seconds": 0.164
+    },
+    {
+      "method": "POST",
+      "path": "/v1beta/models/gemini-2.5-pro:generateContent",
+      "status": 200,
+      "seconds": 0.35
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
       "status": 403,
-      "seconds": 0.038
+      "seconds": 0.112
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
       "status": 403,
-      "seconds": 0.004
+      "seconds": 0.005
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
       "status": 200,
-      "seconds": 0.09
+      "seconds": 0.27
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
       "status": 403,
-      "seconds": 0.052
+      "seconds": 0.054
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
       "status": 200,
-      "seconds": 0.072
+      "seconds": 0.101
     },
     {
       "method": "POST",
       "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
       "status": 200,
-      "seconds": 0.102
+      "seconds": 0.23
     }
   ],
   "checkpoints": [
@@ -654,6 +654,7 @@
       "unblock": true,
       "requestMode": true,
       "disabledBypass": true,
+      "singleStrategyBinding": true,
       "wireDbConsistent": true
     },
     {
@@ -664,6 +665,7 @@
       "unblock": true,
       "requestMode": true,
       "disabledBypass": true,
+      "singleStrategyBinding": true,
       "wireDbConsistent": true
     },
     {
@@ -674,6 +676,7 @@
       "unblock": true,
       "requestMode": true,
       "disabledBypass": true,
+      "singleStrategyBinding": true,
       "wireDbConsistent": true
     },
     {
@@ -684,6 +687,7 @@
       "unblock": true,
       "requestMode": true,
       "disabledBypass": true,
+      "singleStrategyBinding": true,
       "wireDbConsistent": true
     }
   ]

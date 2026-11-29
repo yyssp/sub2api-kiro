@@ -39,3 +39,12 @@
 - [全部缓存策略真实调度](evidence/gateway-cache-cumulative.json)：14策略 × 冷/热 × JSON/SSE，56请求与费用均通过。
 - [真实Chrome管理交互](evidence/browser.json)：管理API、Groq表单、词库新增删除、未选分组禁止新增、弹层外点收起、390px移动视口。
 - 003 Release与CI成功；GHCR `ghcr.io/yyssp/sub2api:0.2.26-kiro-003` manifest digest `sha256:e445c2dfe35e2352884ed084c57711d3cc7ebd08a1b1c73641a489eb1ffabead`，amd64与arm64均存在。
+
+## 单分组单策略与页面验收补充
+
+- 策略页禁选其他策略占用的分组，分组页禁选其他策略；更换先解除绑定并保存。
+- 服务绑定、替换绑定、分组更新三个真实 API 均返回409并保留原绑定；Anthropic/Gemini × JSON/SSE四组均验证。
+- groupRepository 更新增加原子 WHERE 条件，过期读取不能覆盖并发新绑定；真实PostgreSQL `TestGroupRepoSuite/TestCacheStrategyCannotOverwriteConcurrentOwner`、原分组编辑和SLA详情集成测试通过。
+- 真实Chrome确认绑定禁选；关键词过滤三种模式切换及文本禁用状态通过，390px视口宽度390/页面scrollWidth390。
+- 分组拦截、会话终止、模型复核撤销有独立标签和筛选；RiskControl15项、i18n3项及绑定交互14项通过。
+- GitHub CI 46287489387 的完整 test job（unit + integration）成功；该轮lint返回值检查已修复，最新检查另行跟踪。
