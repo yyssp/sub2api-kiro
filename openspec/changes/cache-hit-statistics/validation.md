@@ -24,3 +24,10 @@
 - [分组安全链路](evidence/gateway-keyword-cumulative.json)：Anthropic/Gemini × JSON/SSE，请求拦截、会话终止、解封、仅请求模式，12次放行wire/db一致，拒绝不调生成上游、不产生usage。
 - [Groq审核链路](evidence/gateway-groq-cumulative.json)：safe/unsafe/error三态，仅safe进入生成上游。
 - [17配置适配结果](evidence/deployment-config.json)：28条Anthropic保留，7条Gemini按原ID更新，35条总量不变、分组不变、按revision更新并复读确认。
+
+## 正式发布与上线
+
+- `v0.2.26-kiro-005` @ `34a2e4c12fa0a6a39c0cbb2cb4e6cf2e68ec5af9`，Release [46294666044](https://github.com/yyssp/sub2api-kiro/actions/runs/46294666044)成功；镜像包含amd64/arm64，digest见[正式镜像证据](evidence/release-image.json)。本地arm64镜像执行版本、OCI revision核对通过。
+- 功能完整CI [46293962923](https://github.com/yyssp/sub2api-kiro/actions/runs/46293962923)、合入2ue后的[46294114594](https://github.com/yyssp/sub2api-kiro/actions/runs/46294114594)全部成功。正式tag安全扫描成功。
+- 17仅升级kiro-app，healthy，三个网络与其他容器保持；[升级证据](evidence/upgrade-0.2.26-kiro-005-verification.json)。[线上API](evidence/post-upgrade-005-verification.json)按账号/分组核对44条可比记录的新指标存在、汇总=breakdown=series、命中与输入占比边界正确。
+- [正式域名Chrome验收](evidence/production-browser.json)：桌面和390px、账号/分组、缓存命中趋势、真实数据筛选CSV均通过，0页面错误，scrollWidth=390。线上现有44请求中4次缓存命中，前后均9.1%，与现有未绑定整形策略的业务配置一致。
