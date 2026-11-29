@@ -130,6 +130,7 @@ func RegisterAdminRoutes(
 
 		// 风控中心
 		registerContentModerationRoutes(admin, h)
+		registerSecurityPolicyRoutes(admin, h)
 
 		// 独立提示词输入审计
 		registerPromptAuditRoutes(admin, h)
@@ -216,9 +217,23 @@ func registerContentModerationRoutes(admin *gin.RouterGroup, h *handler.Handlers
 		risk.POST("/api-keys/test", h.Admin.ContentModeration.TestAPIKeys)
 		risk.GET("/status", h.Admin.ContentModeration.GetStatus)
 		risk.GET("/logs", h.Admin.ContentModeration.ListLogs)
+		risk.GET("/keyword-stats", h.Admin.ContentModeration.GetKeywordHitStats)
+		risk.GET("/logs/:id/cyber-request", h.Admin.ContentModeration.GetCyberPolicyRequestAudit)
 		risk.POST("/users/:user_id/unban", h.Admin.ContentModeration.UnbanUser)
 		risk.DELETE("/hashes", h.Admin.ContentModeration.DeleteFlaggedHash)
 		risk.DELETE("/hashes/all", h.Admin.ContentModeration.ClearFlaggedHashes)
+	}
+}
+
+func registerSecurityPolicyRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	secpol := admin.Group("/security-policy")
+	{
+		secpol.GET("/keywords/builtin", h.Admin.SecurityPolicy.ListBuiltin)
+		secpol.GET("/keywords", h.Admin.SecurityPolicy.ListKeywords)
+		secpol.POST("/keywords", h.Admin.SecurityPolicy.CreateKeyword)
+		secpol.PUT("/keywords/:id", h.Admin.SecurityPolicy.UpdateKeyword)
+		secpol.DELETE("/keywords/:id", h.Admin.SecurityPolicy.DeleteKeyword)
+		secpol.POST("/sessions/unblock", h.Admin.SecurityPolicy.UnblockSession)
 	}
 }
 

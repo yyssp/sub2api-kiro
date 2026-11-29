@@ -1,0 +1,32 @@
+# 安全能力适配与验证
+
+参考固定源：2ue/sub2api-pro sync/v0.2.8 @ 3a02e835e6f2baab4bc0833ad3cd9d25e9732826。与当前项目通过共同官方基线三方适配，未引入 Pro 的定价、工单、账号保护和毛利模块。
+
+| 源能力 | 当前实现 | 验证 |
+| --- | --- | --- |
+| 分组开关、请求/会话模式、全局和分组词库、内置词包 | security_policy*.go、group schema/DTO/auth snapshot v31、管理 API、Groups/RiskControl | service/handler/repository 测试；security-interception-e2e.py 四组真实调度 |
+| 显式 session 与转录续聊、解封 | security_policy_session.go、Redis HASH、管理员 scope 解封 | 长转录、隔离、Redis 故障、模型复核只删命中 fields；HTTP 立即续聊与解封 |
+| 复核推翻、提醒邮件、排除用户封号次数 | security_policy_service.go、content_moderation_repo.go、邮件模板 | benign/确认/失败/请求模式不复核、邮件冷却、无关会话不解封 |
+| 完整 Cyber 请求及旧截断标记、管理查看复制 | content_moderation_cyber_audit.go、迁移259、管理接口/详情 | >64KiB 字节完整性、协议元数据、仓储/API 测试 |
+| Groq Safeguard、固定模型/JSON契约、自定义 policy、源角色顺序 | securityaudit 模块与 PromptAudit 管理页 | httptest 出站完整 JSON 契约、解析失败/超时/故障切换、前端表单 |
+| o200k token 预算、同请求去重、同凭据 TPM、单轮异步任务/租约 | prompt_groq_budget/rate_limit/worker | 精确预算边界、角色顺序、共享 key bucket、失败不重试、lease fencing |
+| 持久队列与 payload、设置 CAS、配置凭据隔离 | prompt repository/config/payload | 独立 PostgreSQL 数据库 + Redis 的9项实际集成测试 |
+| 关键词命中聚合统计 | KeywordStatsView + content_moderation_repo | API 过滤、分页、聚合；前端4项测试 |
+| HTTP/SSE/WS 终止格式、安全错误 SLA 排除 | security_audit_errors、Ops 仓储与迁移260 | 终止关键词 HTTP400/no-store、compact SSE、WS status/code；SLA落库/查询测试 |
+
+## 相对源实现的修正
+
+- 会话封禁在返回拒绝前有界写 Redis，避免异步邮件/落库期间续聊穿过。
+- 模型复核只解除本次命中 fields，保留同 scope 的其他会话封禁。
+- 只记录违规完整转录；查询全部历史 prefix 并分批 HMGET，避免公共干净前缀误伤和超过256条后绕过。
+- 快照刷新失败保留上次自定义词库，5秒退避。
+- request-only 忽略旧会话封禁；全局关键词 log-only/受信任用户语义保留。
+- 词库弹层未选分组时禁止新增，异步过滤结果按请求序号防覆盖。
+- Select 捕获阶段处理外部点击，支持 BaseDialog 阻止冒泡时收起。
+
+## 可复跑入口与边界
+
+- `backend/scripts/security-interception-e2e.py --admin-file <隔离管理员文件>`：真实服务/数据库/Redis/本地 mock 上游账号，验证调度、拒绝前置、usage、费用与清理；不调用付费上游。
+- `go test -tags unit ./...`；设置 PROMPT_AUDIT_TEST_POSTGRES_DSN 与 PROMPT_AUDIT_TEST_REDIS_ADDR 后运行 securityaudit 的 integration tests，Postgres 必须是专门空测试库。
+- 前端 PromptAudit、KeywordStats、Select、i18n 测试及真实 Chrome。SMTP 与真实 Groq 凭据未进行外部发送；协议契约和异常路径使用本地 HTTP mock。
+- 测试配置/账号在隔离数据库内创建并清理；不修改17机器或线上设置。

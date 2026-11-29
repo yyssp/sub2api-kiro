@@ -45,6 +45,7 @@ type OpenAIGatewayHandler struct {
 	errorPassthroughService    *service.ErrorPassthroughService
 	promptRuleService          *service.PromptRuleService
 	contentModerationService   *service.ContentModerationService
+	securityPolicyService      *service.SecurityPolicyService
 	securityAuditCoordinator   *securityaudit.Coordinator
 	grokMediaEligibilityProber grokMediaEligibilityProber
 	opsService                 *service.OpsService
@@ -4198,6 +4199,13 @@ func closeOpenAIWSFailoverExhausted(c *gin.Context, conn *coderws.Conn, failover
 	closeOpenAIClientWS(conn, closeStatus, message)
 }
 
+func contentModerationWebSocketStatus(decision *service.ContentModerationDecision) int {
+	if decision != nil && decision.Action == service.ContentModerationActionKeywordBlock {
+		return http.StatusBadRequest
+	}
+	return contentModerationStatus(decision)
+}
+
 func writeContentModerationWSError(ctx context.Context, conn *coderws.Conn, decision *service.ContentModerationDecision) {
 	if conn == nil || decision == nil {
 		return
@@ -4209,12 +4217,18 @@ func writeContentModerationWSError(ctx context.Context, conn *coderws.Conn, deci
 	if message == "" {
 		message = "content moderation blocked this request"
 	}
+	status := contentModerationWebSocketStatus(decision)
+	code := contentModerationErrorCode(decision)
+	if decision.Action == service.ContentModerationActionKeywordBlock && decision.ErrorCode != "" {
+		code = decision.ErrorCode
+	}
 	payload, err := json.Marshal(gin.H{
 		"event_id": "evt_content_moderation_blocked",
 		"type":     "error",
+		"status":   status,
 		"error": gin.H{
 			"type":    "invalid_request_error",
-			"code":    contentModerationErrorCode(decision),
+			"code":    code,
 			"message": message,
 		},
 	})
@@ -4590,27 +4604,39 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 			cancel()
 		}
 	}
+	var cyberLog *service.ContentModerationLog
+	if cmSvc != nil {
+		auditCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var err error
+		cyberLog, err = cmSvc.RecordCyberPolicyEvent(auditCtx, service.CyberPolicyRecordInput{
+			LogOnly:         cyberLogOnly,
+			RequestID:       requestID,
+			UserID:          userID,
+			UserEmail:       userEmail,
+			APIKeyID:        apiKeyID,
+			APIKeyName:      apiKeyName,
+			GroupID:         groupID,
+			GroupName:       groupName,
+			Endpoint:        inboundEndpoint,
+			Model:           model,
+			UpstreamMessage: mark.Message,
+			UpstreamBody:    mark.Body,
+			UpstreamStatus:  mark.UpstreamStatus,
+			UpstreamInTok:   mark.UpstreamInTok,
+			UpstreamOutTok:  mark.UpstreamOutTok,
+			Protocol:        cyberPolicyRecordProtocolForRequest(c),
+			RequestBody:     cyberBlockBody,
+		})
+		cancel()
+		if err != nil {
+			logger.LegacyPrintf("handler.openai_gateway", "record cyber policy audit failed: err=%v", err)
+		}
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if cmSvc != nil {
-			cmSvc.RecordCyberPolicyEvent(ctx, service.CyberPolicyRecordInput{
-				LogOnly:         cyberLogOnly,
-				RequestID:       requestID,
-				UserID:          userID,
-				UserEmail:       userEmail,
-				APIKeyID:        apiKeyID,
-				APIKeyName:      apiKeyName,
-				GroupID:         groupID,
-				GroupName:       groupName,
-				Endpoint:        inboundEndpoint,
-				Model:           model,
-				UpstreamMessage: mark.Message,
-				UpstreamBody:    mark.Body,
-				UpstreamStatus:  mark.UpstreamStatus,
-				UpstreamInTok:   mark.UpstreamInTok,
-				UpstreamOutTok:  mark.UpstreamOutTok,
-			})
+		if cmSvc != nil && cyberLog != nil {
+			cmSvc.FinalizeCyberPolicyEvent(ctx, cyberLog)
 		}
 		if forwardErrored && gwSvc != nil {
 			gwSvc.RecordCyberPolicyUsageLog(ctx, service.CyberPolicyUsageInput{
@@ -4673,4 +4699,26 @@ func summarizeWSCloseErrorForLog(err error) (string, string) {
 		}
 	}
 	return closeStatus, closeReason
+}
+
+func cyberPolicyRecordProtocolForRequest(c *gin.Context) string {
+	path := ""
+	if c != nil && c.Request != nil && c.Request.URL != nil {
+		path = c.Request.URL.Path
+	}
+	endpoint := ""
+	if c != nil {
+		endpoint = GetInboundEndpoint(c)
+	}
+	route := strings.ToLower(strings.TrimSpace(path + " " + endpoint))
+	switch {
+	case strings.Contains(route, "/chat/completions"):
+		return service.ContentModerationProtocolOpenAIChat
+	case strings.Contains(route, "/memories/trace_summarize"):
+		return service.ContentModerationProtocolOpenAICodexMemory
+	case strings.Contains(route, "/images/") || strings.HasSuffix(route, "/images"):
+		return service.ContentModerationProtocolOpenAIImages
+	default:
+		return service.ContentModerationProtocolOpenAIResponses
+	}
 }

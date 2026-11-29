@@ -14,6 +14,7 @@ import (
 
 // responsesFailedError 对齐 OpenAI Responses 协议 error 子对象。
 type responsesFailedError struct {
+	Type    string `json:"type,omitempty"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
@@ -90,6 +91,10 @@ func writeResponsesFailedSSE(c *gin.Context, errType, code, message string) bool
 	}
 	flusher.Flush()
 	return true
+}
+
+func writeResponsesContentPolicySSE(c *gin.Context, code, message string) bool {
+	return writeResponsesFailedSSE(c, "invalid_request_error", code, message)
 }
 
 // inboundIsResponses 判断当前请求是否落在任意 Responses 路由上

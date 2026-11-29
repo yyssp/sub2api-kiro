@@ -576,3 +576,31 @@ func (c *gatewayCache) MarkLiveCallClosed(ctx context.Context, callHash string, 
 	result, err := markLiveCallClosedScript.Run(ctx, c.rdb, []string{liveCallKey(callHash)}, int64(ttl.Seconds())).Int()
 	return result == 1, err
 }
+
+const keywordSessionBlockPrefix = "keyword_session_block:"
+
+func (c *gatewayCache) ClaimKeywordSessionBlocked(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	if c == nil || c.rdb == nil {
+		return false, errors.New("gateway cache unavailable")
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return false, errors.New("invalid keyword session block key")
+	}
+	if ttl <= 0 {
+		ttl = time.Hour
+	}
+	return c.rdb.SetNX(ctx, keywordSessionBlockPrefix+key, "1", ttl).Result()
+}
+
+func (c *gatewayCache) IsKeywordSessionBlocked(ctx context.Context, key string) (bool, error) {
+	if c == nil || c.rdb == nil {
+		return false, errors.New("gateway cache unavailable")
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return false, errors.New("invalid keyword session block key")
+	}
+	n, err := c.rdb.Exists(ctx, keywordSessionBlockPrefix+key).Result()
+	return n > 0, err
+}

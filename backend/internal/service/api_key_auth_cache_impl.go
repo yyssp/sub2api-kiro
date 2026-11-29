@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 30 // v30 adds upstream ultrafast fields while retaining the fork cache strategy binding.
+const apiKeyAuthSnapshotVersion = 31 // v30 adds upstream ultrafast fields while retaining the fork cache strategy binding.
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -386,6 +386,9 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 	}
 	if groupForSnapshot != nil {
 		snapshot.Group = &APIKeyAuthGroupSnapshot{
+			SecurityPolicyEnabled:           groupForSnapshot.SecurityPolicyEnabled,
+			SecurityPolicyMode:              groupForSnapshot.SecurityPolicyMode,
+			SecurityPolicyEmailEnabled:      groupForSnapshot.SecurityPolicyEmailEnabled,
 			ID:                              groupForSnapshot.ID,
 			Name:                            groupForSnapshot.Name,
 			Platform:                        groupForSnapshot.Platform,
@@ -500,6 +503,9 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			Platform:                        snapshot.Group.Platform,
 			CacheStrategyID:                 snapshot.Group.CacheStrategyID,
 			IsExclusive:                     snapshot.Group.IsExclusive,
+			SecurityPolicyEnabled:           snapshot.Group.SecurityPolicyEnabled,
+			SecurityPolicyMode:              snapshot.Group.SecurityPolicyMode,
+			SecurityPolicyEmailEnabled:      snapshot.Group.SecurityPolicyEmailEnabled,
 			Status:                          snapshot.Group.Status,
 			Hydrated:                        true,
 			SubscriptionType:                snapshot.Group.SubscriptionType,

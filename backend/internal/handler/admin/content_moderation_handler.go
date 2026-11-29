@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,7 @@ type contentModerationConfigRequest struct {
 	QueueSize            *int                `json:"queue_size"`
 	BlockStatus          *int                `json:"block_status"`
 	BlockMessage         *string             `json:"block_message"`
+	BlockErrorCode       *string             `json:"block_error_code"`
 	EmailOnHit           *bool               `json:"email_on_hit"`
 	AutoBanEnabled       *bool               `json:"auto_ban_enabled"`
 	BanThreshold         *int                `json:"ban_threshold"`
@@ -112,6 +114,7 @@ func (h *ContentModerationHandler) UpdateConfig(c *gin.Context) {
 		QueueSize:                      req.QueueSize,
 		BlockStatus:                    req.BlockStatus,
 		BlockMessage:                   req.BlockMessage,
+		BlockErrorCode:                 req.BlockErrorCode,
 		EmailOnHit:                     req.EmailOnHit,
 		AutoBanEnabled:                 req.AutoBanEnabled,
 		BanThreshold:                   req.BanThreshold,
@@ -166,15 +169,22 @@ func (h *ContentModerationHandler) GetStatus(c *gin.Context) {
 
 func (h *ContentModerationHandler) ListLogs(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
+	action := strings.TrimSpace(c.Query("action"))
+	if action != "" && !isValidContentModerationAction(action) {
+		response.BadRequest(c, "Invalid action")
+		return
+	}
 	filter := service.ContentModerationLogFilter{
 		Pagination: pagination.PaginationParams{
 			Page:      page,
 			PageSize:  pageSize,
 			SortOrder: pagination.SortOrderDesc,
 		},
-		Result:   c.Query("result"),
-		Endpoint: c.Query("endpoint"),
-		Search:   c.Query("search"),
+		Result:    c.Query("result"),
+		Action:    action,
+		Endpoint:  c.Query("endpoint"),
+		UserEmail: c.Query("user_email"),
+		Search:    c.Query("search"),
 	}
 	if raw := strings.TrimSpace(c.Query("group_id")); raw != "" {
 		groupID, err := strconv.ParseInt(raw, 10, 64)
@@ -209,6 +219,103 @@ func (h *ContentModerationHandler) ListLogs(c *gin.Context) {
 		return
 	}
 	response.Paginated(c, items, pageResult.Total, pageResult.Page, pageResult.PageSize)
+}
+
+func (h *ContentModerationHandler) GetKeywordHitStats(c *gin.Context) {
+	userPagination, err := parseContentModerationStatsPagination(c, "user")
+	if err != nil {
+		response.BadRequest(c, "Invalid user pagination")
+		return
+	}
+	keywordPagination, err := parseContentModerationStatsPagination(c, "keyword")
+	if err != nil {
+		response.BadRequest(c, "Invalid keyword pagination")
+		return
+	}
+	filter := service.ContentModerationKeywordStatsFilter{
+		UserPagination:    userPagination,
+		KeywordPagination: keywordPagination,
+	}
+	if raw := strings.TrimSpace(c.Query("from")); raw != "" {
+		from, _, err := parseContentModerationDate(raw)
+		if err != nil {
+			response.BadRequest(c, "Invalid from")
+			return
+		}
+		filter.From = &from
+	}
+	if raw := strings.TrimSpace(c.Query("to")); raw != "" {
+		to, dateOnly, err := parseContentModerationDate(raw)
+		if err != nil {
+			response.BadRequest(c, "Invalid to")
+			return
+		}
+		if dateOnly {
+			to = to.Add(24*time.Hour - time.Nanosecond)
+		}
+		filter.To = &to
+	}
+	if filter.From != nil && filter.To != nil && filter.From.After(*filter.To) {
+		response.BadRequest(c, "Invalid date range")
+		return
+	}
+	stats, err := h.service.GetKeywordHitStats(c.Request.Context(), filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, stats)
+}
+
+func parseContentModerationStatsPagination(c *gin.Context, prefix string) (pagination.PaginationParams, error) {
+	params := pagination.PaginationParams{
+		Page:      1,
+		PageSize:  20,
+		SortOrder: pagination.SortOrderDesc,
+	}
+	if raw := strings.TrimSpace(c.Query(prefix + "_page")); raw != "" {
+		page, err := strconv.Atoi(raw)
+		if err != nil || page <= 0 {
+			return pagination.PaginationParams{}, errors.New("invalid page")
+		}
+		params.Page = page
+	}
+	if raw := strings.TrimSpace(c.Query(prefix + "_page_size")); raw != "" {
+		pageSize, err := strconv.Atoi(raw)
+		if err != nil || pageSize <= 0 {
+			return pagination.PaginationParams{}, errors.New("invalid page size")
+		}
+		params.PageSize = pageSize
+	}
+	return params, nil
+}
+
+func isValidContentModerationAction(action string) bool {
+	switch action {
+	case service.ContentModerationActionAllow,
+		service.ContentModerationActionBlock,
+		service.ContentModerationActionHashBlock,
+		service.ContentModerationActionKeywordBlock,
+		service.ContentModerationActionError,
+		service.ContentModerationActionCyberPolicy:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *ContentModerationHandler) GetCyberPolicyRequestAudit(c *gin.Context) {
+	logID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || logID <= 0 {
+		response.BadRequest(c, "Invalid content moderation log id")
+		return
+	}
+	item, err := h.service.GetCyberPolicyRequestAudit(c.Request.Context(), logID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, item)
 }
 
 func (h *ContentModerationHandler) UnbanUser(c *gin.Context) {

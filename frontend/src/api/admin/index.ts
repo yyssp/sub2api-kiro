@@ -35,6 +35,7 @@ import channelMonitorTemplateAPI from './channelMonitorTemplate'
 import adminPaymentAPI from './payment'
 import affiliatesAPI from './affiliates'
 import riskControlAPI from './riskControl'
+import securityPolicyAPI from './securityPolicy'
 import adminComplianceAPI from './compliance'
 import auditAPI from './audit'
 import pluginsAPI from './plugins'
@@ -76,6 +77,7 @@ export const adminAPI = {
   payment: adminPaymentAPI,
   affiliates: affiliatesAPI,
   riskControl: riskControlAPI,
+  securityPolicy: securityPolicyAPI,
   compliance: adminComplianceAPI,
   audit: auditAPI,
   plugins: pluginsAPI,
@@ -115,6 +117,7 @@ export {
   adminPaymentAPI,
   affiliatesAPI,
   riskControlAPI,
+  securityPolicyAPI,
   adminComplianceAPI,
   auditAPI,
   pluginsAPI,
@@ -129,7 +132,7 @@ export type { BalanceHistoryItem } from './users'
 export type { ErrorPassthroughRule, CreateRuleRequest, UpdateRuleRequest } from './errorPassthrough'
 export type { BackupAgentHealth, DataManagementConfig } from './dataManagement'
 export type { TLSFingerprintProfile, CreateProfileRequest, UpdateProfileRequest } from './tlsFingerprintProfile'
-export type { ContentModerationConfig, ContentModerationLog, ModerationMode } from './riskControl'
+export type { ContentModerationConfig, ContentModerationLog, ModerationMode, ContentModerationKeywordStats, ContentModerationUserHitCount } from './riskControl'
 export type {
   PluginInstallation,
   PluginCompatibility,

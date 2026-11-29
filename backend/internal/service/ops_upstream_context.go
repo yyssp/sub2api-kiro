@@ -68,6 +68,12 @@ const (
 	OpsClientBusinessLimitedReasonLocalFeatureGate        = "local_feature_gate"
 	OpsClientBusinessLimitedReasonLocalPolicyDenied       = "local_policy_denied"
 	OpsClientBusinessLimitedReasonLocalModelConfiguration = "local_model_configuration"
+
+	OpsSLAExclusionKey                              = "ops_sla_exclusion"
+	OpsSLAExclusionCategorySecurityAuditBlock       = "security_audit_block"
+	OpsSLAExclusionCategorySecurityAuditUnavailable = "security_audit_unavailable"
+	OpsSLAExclusionCategorySecurityAuditInvalid     = "security_audit_invalid"
+	OpsSLAExclusionCategorySecurityAudit            = "security_audit"
 )
 
 func MarkResponseCommitted(c *gin.Context) { c.Set(ResponseCommittedKey, true) }
@@ -176,6 +182,35 @@ func MarkOpsRequestScopedError(c *gin.Context, errType string) {
 // IsOpsRequestScopedError 判断 MarkOpsRequestScopedError 是否标记了本次请求的失败。
 func IsOpsRequestScopedError(c *gin.Context) bool {
 	return c != nil && c.GetBool(OpsRequestScopedErrorKey)
+}
+
+// OpsSLAExclusion marks an error that remains visible in ops_error_logs but is
+// excluded from SLA independently of business-limit classification.
+type OpsSLAExclusion struct {
+	Category string
+	Reason   string
+}
+
+func MarkOpsSLAExcluded(c *gin.Context, category, reason string) {
+	if c == nil {
+		return
+	}
+	c.Set(OpsSLAExclusionKey, OpsSLAExclusion{
+		Category: strings.TrimSpace(category),
+		Reason:   strings.TrimSpace(reason),
+	})
+}
+
+func GetOpsSLAExclusion(c *gin.Context) (OpsSLAExclusion, bool) {
+	if c == nil {
+		return OpsSLAExclusion{}, false
+	}
+	v, ok := c.Get(OpsSLAExclusionKey)
+	if !ok {
+		return OpsSLAExclusion{}, false
+	}
+	exclusion, ok := v.(OpsSLAExclusion)
+	return exclusion, ok
 }
 
 // OpsStreamError 描述承载在 2xx 响应上的带内错误：网关在响应状态已固化为 200 之后

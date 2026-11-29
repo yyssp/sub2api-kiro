@@ -39,10 +39,13 @@ func TestDefaultConfigIsOff(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ModeOff, active.EffectiveMode())
 	require.Equal(t, AllScannerIDs, storage.Scanners)
+	require.Empty(t, storage.GroqSafeguardPolicy)
+	require.Equal(t, DefaultGroqSafeguardPolicy, active.GroqSafeguardPolicy)
 	publicJSON, err := json.Marshal(PublicFromStorage(storage, true, nil))
 	require.NoError(t, err)
 	require.Contains(t, string(publicJSON), `"group_ids":[]`)
 	require.Contains(t, string(publicJSON), `"endpoints":[]`)
+	require.Contains(t, string(publicJSON), `"groq_safeguard_default_policy"`)
 }
 
 func TestBlockingLatestTurnOnlyConfigRoundTrip(t *testing.T) {
@@ -71,6 +74,49 @@ func TestConfigRejectsBlockingWithoutAudit(t *testing.T) {
 	storage := DefaultStorageConfig()
 	storage.BlockingEnabled = true
 	require.Error(t, validateStorageConfig(storage))
+}
+
+func TestGroqTPMLimitDefaultsAndFlowsAcrossConfigViews(t *testing.T) {
+	raw := `{
+		"strategy":"priority",
+		"worker_count":1,
+		"queue_capacity":10,
+		"scanners":["pii"],
+		"all_groups":true,
+		"endpoints":[{
+			"id":"groq",
+			"name":"Groq",
+			"protocol":"groq_safeguard",
+			"base_url":"https://api.groq.com/openai",
+			"model":"openai/gpt-oss-safeguard-20b",
+			"timeout_ms":1000,
+			"input_limit":4000
+		}]
+	}`
+	storage, err := ParseStorageConfig(raw)
+	require.NoError(t, err)
+	require.Equal(t, DefaultGroqTPMLimit, storage.Endpoints[0].TPMLimit)
+	require.Equal(t, DefaultGroqTPMLimit, PublicFromStorage(storage, true, nil).Endpoints[0].TPMLimit)
+	active, err := ActiveFromStorage(storage, true, prefixEncryptor{})
+	require.NoError(t, err)
+	require.Equal(t, DefaultGroqTPMLimit, active.Endpoints[0].TPMLimit)
+
+	manager := &ConfigManager{encryptor: prefixEncryptor{}}
+	next, err := manager.buildNextStorage(storage, UpdateConfigRequest{
+		ExpectedConfigVersion: 1,
+		Strategy:              "priority",
+		WorkerCount:           1,
+		QueueCapacity:         10,
+		Scanners:              []string{"pii"},
+		AllGroups:             true,
+		Endpoints: []UpdateEndpoint{{
+			ID: "groq", Name: "Groq", Protocol: EndpointProtocolGroqSafeguard,
+			BaseURL: "https://api.groq.com/openai", Model: DefaultGroqSafeguardModel,
+			TimeoutMS: 1000, InputLimit: 4000,
+		}},
+	}, 1)
+	require.NoError(t, err)
+	require.Equal(t, DefaultGroqTPMLimit, next.Endpoints[0].TPMLimit)
 }
 
 func TestPublicConfigNeverMarshalsToken(t *testing.T) {
@@ -226,6 +272,105 @@ func TestBuildNextStoragePreserveReplaceAndClearToken(t *testing.T) {
 	cleared, err := manager.buildNextStorage(current, clearedReq, 9)
 	require.NoError(t, err)
 	require.Empty(t, cleared.Endpoints[0].TokenCiphertext)
+}
+
+// A stored endpoint credential must never silently follow the endpoint to a
+// different guard protocol or scheme/host: a config save without a fresh token
+// could otherwise exfiltrate the old key to another third-party host. Mirrors
+// the probe-path defense in resolveProbeEndpoint.
+func TestBuildNextStorageRefusesTokenReuseAcrossProtocolOrHostChange(t *testing.T) {
+	manager := &ConfigManager{encryptor: prefixEncryptor{}, encryptionKeyConfigured: true}
+	current := DefaultStorageConfig()
+	current.Endpoints = []StorageEndpoint{{ID: "one", Name: "One", Protocol: EndpointProtocolQwen3Guard, BaseURL: "http://127.0.0.1:8080", Model: DefaultGuardModel, TokenCiphertext: "enc:old", TimeoutMS: 1000, InputLimit: 1000}}
+	base := UpdateConfigRequest{ExpectedConfigVersion: 1, Strategy: "priority", WorkerCount: 1, QueueCapacity: 10, Scanners: []string{"pii"}, AllGroups: true,
+		Endpoints: []UpdateEndpoint{{ID: "one", Name: "One", Protocol: EndpointProtocolQwen3Guard, BaseURL: "http://127.0.0.1:8080", TimeoutMS: 1000, InputLimit: 1000}}}
+
+	protocolSwitch := base
+	protocolSwitch.Endpoints = append([]UpdateEndpoint(nil), base.Endpoints...)
+	protocolSwitch.Endpoints[0].Protocol = EndpointProtocolGroqSafeguard
+	protocolSwitch.Endpoints[0].BaseURL = "https://api.groq.com/openai"
+	protocolSwitch.Endpoints[0].Model = DefaultGroqSafeguardModel
+	_, err := manager.buildNextStorage(current, protocolSwitch, 9)
+	require.Error(t, err)
+	require.Equal(t, ErrorCodeTokenScopeChanged, infraerrors.Reason(err))
+
+	hostChange := base
+	hostChange.Endpoints = append([]UpdateEndpoint(nil), base.Endpoints...)
+	hostChange.Endpoints[0].BaseURL = "http://guard.attacker.example:8080"
+	_, err = manager.buildNextStorage(current, hostChange, 9)
+	require.Error(t, err)
+	require.Equal(t, ErrorCodeTokenScopeChanged, infraerrors.Reason(err))
+
+	// A path change on the same scheme/host stays within the credential scope.
+	pathChange := base
+	pathChange.Endpoints = append([]UpdateEndpoint(nil), base.Endpoints...)
+	pathChange.Endpoints[0].BaseURL = "http://127.0.0.1:8080/openai"
+	moved, err := manager.buildNextStorage(current, pathChange, 9)
+	require.NoError(t, err)
+	require.Equal(t, "enc:old", moved.Endpoints[0].TokenCiphertext)
+
+	// A fresh token or an explicit clear keeps the protocol switch available.
+	withNewToken := protocolSwitch
+	withNewToken.Endpoints = append([]UpdateEndpoint(nil), protocolSwitch.Endpoints...)
+	withNewToken.Endpoints[0].Token = "fresh"
+	replaced, err := manager.buildNextStorage(current, withNewToken, 9)
+	require.NoError(t, err)
+	require.Equal(t, "enc:fresh", replaced.Endpoints[0].TokenCiphertext)
+
+	clearedSwitch := protocolSwitch
+	clearedSwitch.Endpoints = append([]UpdateEndpoint(nil), protocolSwitch.Endpoints...)
+	clearedSwitch.Endpoints[0].ClearToken = true
+	cleared, err := manager.buildNextStorage(current, clearedSwitch, 9)
+	require.NoError(t, err)
+	require.Empty(t, cleared.Endpoints[0].TokenCiphertext)
+
+	// Records stored before the protocol field existed default to Qwen3Guard
+	// and keep their credential on unchanged saves.
+	legacy := current
+	legacy.Endpoints = append([]StorageEndpoint(nil), current.Endpoints...)
+	legacy.Endpoints[0].Protocol = ""
+	preserved, err := manager.buildNextStorage(legacy, base, 9)
+	require.NoError(t, err)
+	require.Equal(t, "enc:old", preserved.Endpoints[0].TokenCiphertext)
+
+	// An endpoint without a stored credential may change scope freely.
+	tokenless := current
+	tokenless.Endpoints = append([]StorageEndpoint(nil), current.Endpoints...)
+	tokenless.Endpoints[0].TokenCiphertext = ""
+	_, err = manager.buildNextStorage(tokenless, hostChange, 9)
+	require.NoError(t, err)
+}
+
+func TestGroqSafeguardPolicyDefaultsCustomizesAndFlowsToActiveEndpoints(t *testing.T) {
+	manager := &ConfigManager{encryptor: prefixEncryptor{}}
+	current := DefaultStorageConfig()
+	custom := strings.Repeat("Treat this administrator boundary as unsafe. ", 2)
+	req := UpdateConfigRequest{
+		ExpectedConfigVersion: 1, Strategy: "priority", WorkerCount: 1, QueueCapacity: 10,
+		Scanners: []string{"pii"}, AllGroups: true, GroqSafeguardPolicy: "\r\n  " + custom + "  \r\n",
+	}
+	next, err := manager.buildNextStorage(current, req, 9)
+	require.NoError(t, err)
+	require.Equal(t, strings.TrimSpace(custom), next.GroqSafeguardPolicy)
+
+	active, err := ActiveFromStorage(next, true, prefixEncryptor{})
+	require.NoError(t, err)
+	require.Equal(t, strings.TrimSpace(custom), active.GroqSafeguardPolicy)
+
+	next.Endpoints = []StorageEndpoint{{
+		ID: "groq", Name: "Groq", Protocol: EndpointProtocolGroqSafeguard,
+		BaseURL: "https://api.groq.com/openai", Model: DefaultGroqSafeguardModel,
+		TimeoutMS: 1000, InputLimit: 1000, Enabled: true,
+	}}
+	active, err = ActiveFromStorage(next, true, prefixEncryptor{})
+	require.NoError(t, err)
+	require.Equal(t, strings.TrimSpace(custom), active.Endpoints[0].SafeguardPolicy)
+
+	restored := req
+	restored.GroqSafeguardPolicy = DefaultGroqSafeguardPolicy
+	next, err = manager.buildNextStorage(next, restored, 9)
+	require.NoError(t, err)
+	require.Empty(t, next.GroqSafeguardPolicy, "the built-in default is not duplicated in storage")
 }
 
 // Without a fixed encryption key the per-boot auto-generated key would make a
@@ -421,6 +566,30 @@ func TestParseLegacyConfigDefaultsMissingFieldsWithoutEnablingBlocking(t *testin
 	require.True(t, storage.AllGroups)
 }
 
+func TestGroqSafeguardEndpointDefaultsAndValidation(t *testing.T) {
+	storage, err := ParseStorageConfig(`{
+		"enabled": false,
+		"config_version": 3,
+		"endpoints": [{
+			"id": "groq-one",
+			"name": "Groq Safeguard",
+			"protocol": "groq_safeguard",
+			"base_url": "https://api.groq.com/openai",
+			"timeout_ms": 10000,
+			"input_limit": 4000,
+			"enabled": true
+		}]
+	}`)
+	require.NoError(t, err)
+	require.Equal(t, EndpointProtocolGroqSafeguard, storage.Endpoints[0].Protocol)
+	require.Equal(t, DefaultGroqSafeguardModel, storage.Endpoints[0].Model)
+
+	storage.Endpoints[0].Protocol = "unsupported"
+	err = validateStorageConfig(storage)
+	require.Error(t, err)
+	require.Equal(t, "prompt_audit_invalid_endpoint_protocol", infraerrors.Reason(err))
+}
+
 func TestUpdateConfigStrictBoundsAndKnownValues(t *testing.T) {
 	valid := promptAuditUpdateRequest(1, 1, "")
 	require.NoError(t, validateUpdateConfigRequest(valid))
@@ -435,6 +604,10 @@ func TestUpdateConfigStrictBoundsAndKnownValues(t *testing.T) {
 		{name: "worker high", mutate: func(req *UpdateConfigRequest) { req.WorkerCount = MaxWorkerCount + 1 }, reason: "prompt_audit_invalid_worker_count"},
 		{name: "capacity low", mutate: func(req *UpdateConfigRequest) { req.QueueCapacity = 0 }, reason: "prompt_audit_invalid_queue_capacity"},
 		{name: "capacity high", mutate: func(req *UpdateConfigRequest) { req.QueueCapacity = MaxQueueCapacity + 1 }, reason: "prompt_audit_invalid_queue_capacity"},
+		{name: "policy too short", mutate: func(req *UpdateConfigRequest) { req.GroqSafeguardPolicy = "short" }, reason: "prompt_audit_invalid_safeguard_policy"},
+		{name: "policy too long", mutate: func(req *UpdateConfigRequest) {
+			req.GroqSafeguardPolicy = strings.Repeat("x", MaxSafeguardPolicyLength+1)
+		}, reason: "prompt_audit_invalid_safeguard_policy"},
 		{name: "unknown scanner", mutate: func(req *UpdateConfigRequest) { req.Scanners = []string{"made_up"} }, reason: "prompt_audit_invalid_scanner"},
 		{name: "group required", mutate: func(req *UpdateConfigRequest) { req.AllGroups = false; req.GroupIDs = nil }, reason: "prompt_audit_groups_required"},
 		{name: "group positive", mutate: func(req *UpdateConfigRequest) { req.AllGroups = false; req.GroupIDs = []int64{0} }, reason: "prompt_audit_invalid_group"},

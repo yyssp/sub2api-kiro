@@ -217,3 +217,82 @@ func TestExtractContentModerationInput_AnthropicURLImageSources(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractOpenAIKeywordText_FieldSelection(t *testing.T) {
+	tests := []struct {
+		name     string
+		protocol string
+		body     string
+		want     string
+		excluded []string
+	}{
+		{
+			name:     "chat history declared and called tools",
+			protocol: ContentModerationProtocolOpenAIChat,
+			body: `{
+				"messages":[
+					{"role":"system","content":"system text"},
+					{"role":"developer","content":"developer text"},
+					{"role":"user","content":"first user"},
+					{"role":"assistant","content":"assistant text","tool_calls":[{"function":{"name":"called_function","arguments":"arguments text"}}]},
+					{"role":"tool","content":"tool output"},
+					{"role":"user","content":[{"type":"text","text":"second user"},{"type":"image_url","image_url":{"url":"https://metadata.invalid/image"}}]}
+				],
+				"tools":[{"type":"function","function":{"name":"declared_function","description":"description text","parameters":{"const":"schema text"}}}]
+			}`,
+			want:     "system text developer text first user called_function second user declared_function",
+			excluded: []string{"assistant text", "arguments text", "tool output", "metadata.invalid", "description text", "schema text"},
+		},
+		{
+			name:     "responses instructions custom and MCP tools",
+			protocol: ContentModerationProtocolOpenAIResponses,
+			body: `{
+				"instructions":"instructions text",
+				"input":[
+					"historical string",
+					{"type":"message","role":"system","content":"system text"},
+					{"type":"message","role":"developer","content":"developer text"},
+					{"type":"message","role":"user","content":"user text"},
+					{"type":"message","role":"assistant","content":"assistant text"},
+					{"type":"custom_tool_call","name":"custom_call","input":"custom input"},
+					{"type":"mcp_tool_call","name":"mcp_call","arguments":{"value":"arguments text"}},
+					{"type":"function_call_output","output":"tool output"},
+					{"type":"mcp_list_tools","tools":[{"name":"listed_tool","description":"description text"}]}
+				],
+				"tools":[
+					{"type":"function","name":"declared_tool","description":"declared description"},
+					{"type":"mcp","allowed_tools":{"tool_names":["allowed_tool"]},"headers":{"Authorization":"header text"},"server_url":"https://server.invalid"}
+				]
+			}`,
+			want:     "instructions text historical string system text developer text user text custom_call mcp_call listed_tool declared_tool allowed_tool",
+			excluded: []string{"assistant text", "custom input", "arguments text", "tool output", "description text", "declared description", "header text", "server.invalid"},
+		},
+		{
+			name:     "codex memory instructions history and call name",
+			protocol: ContentModerationProtocolOpenAICodexMemory,
+			body: `{
+				"instructions":"codex instructions",
+				"traces":[{"items":[
+					{"type":"message","role":"system","content":"system text"},
+					{"type":"message","role":"developer","content":"developer text"},
+					{"type":"message","role":"user","content":"user text"},
+					{"type":"function_call","name":"codex_tool","arguments":"arguments text"},
+					{"type":"function_call_output","output":"tool output"}
+				]}],
+				"tools":[{"type":"custom","name":"declared_codex_tool","description":"description text"}]
+			}`,
+			want:     "codex instructions system text developer text user text codex_tool declared_codex_tool",
+			excluded: []string{"arguments text", "tool output", "description text"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := extractOpenAIKeywordText(tt.protocol, []byte(tt.body))
+			require.Equal(t, tt.want, got)
+			for _, excluded := range tt.excluded {
+				require.NotContains(t, got, excluded)
+			}
+		})
+	}
+}

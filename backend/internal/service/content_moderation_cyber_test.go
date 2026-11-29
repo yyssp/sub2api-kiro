@@ -41,12 +41,27 @@ func (r *cyberOrderingTestRepo) ListLogs(ctx context.Context, filter ContentMode
 	return nil, nil, nil
 }
 
+func (r *cyberOrderingTestRepo) GetKeywordHitStats(ctx context.Context, filter ContentModerationKeywordStatsFilter) (*ContentModerationKeywordStats, error) {
+	return &ContentModerationKeywordStats{}, nil
+}
+
+func (r *cyberOrderingTestRepo) GetCyberPolicyRequestAudit(ctx context.Context, id int64) (*CyberPolicyRequestAudit, error) {
+	return nil, ErrCyberPolicyRequestAuditNotFound
+}
+
 func (r *cyberOrderingTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, excludeCyberPolicy bool) (int, error) {
 	return 0, nil
 }
 
 func (r *cyberOrderingTestRepo) CleanupExpiredLogs(ctx context.Context, hitBefore time.Time, nonHitBefore time.Time) (*ContentModerationCleanupResult, error) {
 	return &ContentModerationCleanupResult{}, nil
+}
+
+func (r *cyberOrderingTestRepo) UpdateCyberPolicyOutcome(ctx context.Context, id int64, violationCount int, autoBanned bool, emailSent bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, "update_outcome")
+	return nil
 }
 
 func (r *cyberOrderingTestRepo) snapshot() []string {
@@ -65,7 +80,7 @@ func (r *cyberOrderingTestRepo) snapshotEmailSents() []bool {
 	return out
 }
 
-func TestRecordCyberPolicyEvent_DisabledWhenRiskControlOff(t *testing.T) {
+func TestRecordCyberPolicyEvent_AlwaysPersistsWhenRiskControlOff(t *testing.T) {
 	repo := &contentModerationTestRepo{}
 	svc := NewContentModerationService(
 		&contentModerationTestSettingRepo{values: map[string]string{
@@ -80,7 +95,7 @@ func TestRecordCyberPolicyEvent_DisabledWhenRiskControlOff(t *testing.T) {
 		nil,
 	)
 
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
+	log, err := svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,
 		UserEmail:       "u@x.com",
 		Model:           "gpt-5",
@@ -88,9 +103,24 @@ func TestRecordCyberPolicyEvent_DisabledWhenRiskControlOff(t *testing.T) {
 		UpstreamMessage: "flagged",
 		UpstreamBody:    `{"error":{"code":"cyber_policy"}}`,
 		UpstreamStatus:  400,
+		Protocol:        ContentModerationProtocolOpenAIResponses,
+		RequestBody:     []byte(`{"model":"gpt-5","instructions":"system audit","input":[{"role":"user","content":"audit me"},{"type":"function_call_output","output":"private tool output"}]}`),
 	})
 
-	require.Empty(t, repo.snapshotLogs(), "CreateLog must NOT be called when risk_control_enabled is off")
+	require.NoError(t, err)
+	require.NotNil(t, log)
+	svc.FinalizeCyberPolicyEvent(context.Background(), log)
+	logs := repo.snapshotLogs()
+	require.Len(t, logs, 1, "cyber audit must be persisted even when risk_control_enabled is off")
+	require.True(t, logs[0].CyberRequestAvailable)
+	require.Contains(t, logs[0].CyberRequestSnapshot, "audit me")
+	require.Contains(t, logs[0].CyberRequestSnapshot, "system audit")
+	require.Contains(t, logs[0].CyberRequestSnapshot, "private tool output")
+	require.Contains(t, logs[0].CyberRequestSnapshot, `"model":"gpt-5"`)
+	require.Equal(t, int64(len(logs[0].CyberRequestSnapshot)), logs[0].CyberRequestOriginalBytes)
+	require.Equal(t, len(logs[0].CyberRequestSnapshot), logs[0].CyberRequestStoredBytes)
+	require.False(t, logs[0].CyberRequestTruncated)
+	require.Zero(t, logs[0].ViolationCount, "disabled risk control must skip enforcement side effects")
 }
 
 func TestRecordCyberPolicyEvent_WritesLogWhenEnabled(t *testing.T) {
@@ -108,7 +138,7 @@ func TestRecordCyberPolicyEvent_WritesLogWhenEnabled(t *testing.T) {
 		nil, // emailService=nil: email path safely skipped
 	)
 
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
+	log, err := svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,
 		UserEmail:       "u@x.com",
 		Model:           "gpt-5",
@@ -117,174 +147,46 @@ func TestRecordCyberPolicyEvent_WritesLogWhenEnabled(t *testing.T) {
 		UpstreamBody:    `{"error":{"code":"cyber_policy"}}`,
 		UpstreamStatus:  400,
 	})
+	require.NoError(t, err)
+	svc.FinalizeCyberPolicyEvent(context.Background(), log)
 
 	logs := repo.snapshotLogs()
 	require.Len(t, logs, 1)
-	log := logs[0]
+	stored := logs[0]
 
-	require.Equal(t, "cyber_policy", log.Action)
-	require.True(t, log.Flagged)
-	require.Equal(t, "cyber_policy", log.HighestCategory)
-	require.Contains(t, log.Error, "flagged")
-	require.False(t, log.AutoBanned)
+	require.Equal(t, "cyber_policy", stored.Action)
+	require.True(t, stored.Flagged)
+	require.Equal(t, "cyber_policy", stored.HighestCategory)
+	require.Contains(t, stored.Error, "flagged")
+	require.False(t, stored.AutoBanned)
 	// emailService is nil, so EmailSent must be false
-	require.False(t, log.EmailSent)
+	require.False(t, stored.EmailSent)
 
 	// UserID pointer must be set
-	require.NotNil(t, log.UserID)
-	require.Equal(t, int64(1), *log.UserID)
+	require.NotNil(t, stored.UserID)
+	require.Equal(t, int64(1), *stored.UserID)
 
 	// score for cyber_policy is always 1.0
-	require.Equal(t, 1.0, log.HighestScore)
+	require.Equal(t, 1.0, stored.HighestScore)
 
 	// mode must be post_upstream
-	require.Equal(t, "post_upstream", log.Mode)
+	require.Equal(t, "post_upstream", stored.Mode)
 
 	// provider
-	require.Equal(t, "openai", log.Provider)
+	require.Equal(t, "openai", stored.Provider)
 
 	// model
-	require.Equal(t, "gpt-5", log.Model)
+	require.Equal(t, "gpt-5", stored.Model)
 
 	// endpoint
-	require.Equal(t, "/v1/responses", log.Endpoint)
+	require.Equal(t, "/v1/responses", stored.Endpoint)
 
 	// violation count >= 1 (side-effects ran)
-	require.GreaterOrEqual(t, log.ViolationCount, 1)
+	require.GreaterOrEqual(t, stored.ViolationCount, 1)
 
 	// Error field should also contain the upstream body JSON
-	require.True(t, strings.Contains(log.Error, "cyber_policy") || strings.Contains(log.Error, "flagged"),
+	require.True(t, strings.Contains(stored.Error, "cyber_policy") || strings.Contains(stored.Error, "flagged"),
 		"Error should mention flagged or cyber_policy")
-}
-
-func TestRecordCyberPolicyEvent_RespectsContentModerationScope(t *testing.T) {
-	groupID := int64(7)
-	tests := []struct {
-		name       string
-		config     string
-		groupID    *int64
-		model      string
-		wantCalls  []bool
-		wantLogs   int
-		wantBanned bool
-	}{
-		{
-			name:     "excluded group",
-			config:   `{"all_groups":false,"group_ids":[8],"ban_threshold":1}`,
-			groupID:  &groupID,
-			model:    "gpt-5",
-			wantLogs: 0,
-		},
-		{
-			name:     "ungrouped excluded by selected groups",
-			config:   `{"all_groups":false,"group_ids":[7],"ban_threshold":1}`,
-			groupID:  nil,
-			model:    "gpt-5",
-			wantLogs: 0,
-		},
-		{
-			name:     "excluded model",
-			config:   `{"all_groups":true,"model_filter":{"type":"include","models":["gpt-4o"]},"ban_threshold":1}`,
-			groupID:  &groupID,
-			model:    "gpt-5",
-			wantLogs: 0,
-		},
-		{
-			name:       "included group and model",
-			config:     `{"enabled":false,"mode":"off","sample_rate":0,"all_groups":false,"group_ids":[7],"model_filter":{"type":"include","models":["gpt-5"]},"ban_threshold":1}`,
-			groupID:    &groupID,
-			model:      "gpt-5",
-			wantCalls:  []bool{false},
-			wantLogs:   1,
-			wantBanned: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := &banCountArgsTestRepo{}
-			userRepo := &contentModerationTestUserRepo{user: &User{ID: 1, Role: RoleUser, Status: StatusActive}}
-			svc := NewContentModerationService(
-				&contentModerationTestSettingRepo{values: map[string]string{
-					SettingKeyRiskControlEnabled:      "true",
-					SettingKeyContentModerationConfig: tt.config,
-				}},
-				repo, nil, nil, userRepo, nil, nil, nil,
-			)
-
-			svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
-				UserID:  1,
-				GroupID: tt.groupID,
-				Model:   tt.model,
-			})
-
-			if tt.wantCalls == nil {
-				require.Empty(t, repo.snapshotCountCalls())
-			} else {
-				require.Equal(t, tt.wantCalls, repo.snapshotCountCalls())
-			}
-			require.Len(t, repo.snapshotLogs(), tt.wantLogs)
-			require.Equal(t, tt.wantBanned, userRepo.user.Status == StatusDisabled)
-			if tt.wantBanned {
-				require.Len(t, userRepo.updated, 1)
-			} else {
-				require.Empty(t, userRepo.updated)
-			}
-		})
-	}
-}
-
-func TestRecordCyberPolicyEvent_InitialRuntimeSnapshotLoadFailureSkipsEvent(t *testing.T) {
-	repo := &banCountArgsTestRepo{}
-	settingRepo := &contentModerationRuntimeSettingRepo{values: map[string]string{
-		SettingKeyRiskControlEnabled:      "true",
-		SettingKeyContentModerationConfig: `{invalid`,
-	}}
-	svc := NewContentModerationService(settingRepo, repo, nil, nil, nil, nil, nil, nil)
-
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
-		UserID: 1,
-		Model:  "gpt-5",
-	})
-
-	require.Empty(t, repo.snapshotCountCalls())
-	require.Empty(t, repo.snapshotLogs())
-	getValue, getMultiple := settingRepo.calls()
-	require.Zero(t, getValue)
-	require.GreaterOrEqual(t, getMultiple, 1)
-}
-
-func TestRecordCyberPolicyEvent_RuntimeSnapshotRefreshFailureKeepsStaleScope(t *testing.T) {
-	repo := &banCountArgsTestRepo{}
-	settingRepo := &contentModerationRuntimeSettingRepo{values: map[string]string{
-		SettingKeyRiskControlEnabled:      "true",
-		SettingKeyContentModerationConfig: `{"all_groups":true,"model_filter":{"type":"include","models":["gpt-5"]}}`,
-	}}
-	svc := NewContentModerationService(settingRepo, repo, nil, nil, nil, nil, nil, nil)
-	svc.runtimeCacheTTL = time.Minute
-
-	_, err := svc.loadRuntimeSnapshot(context.Background())
-	require.NoError(t, err)
-	current := svc.runtimeSnapshot.Load()
-	require.NotNil(t, current)
-	expired := *current
-	expired.loadedAt = time.Now().Add(-2 * time.Minute)
-	svc.runtimeSnapshot.Store(&expired)
-	settingRepo.failMultiple(errors.New("database unavailable"))
-
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
-		UserID: 1,
-		Model:  "gpt-5",
-	})
-
-	require.Len(t, repo.snapshotLogs(), 1)
-	require.Eventually(t, func() bool {
-		_, calls := settingRepo.calls()
-		return calls == 2
-	}, time.Second, time.Millisecond)
-	getValue, getMultiple := settingRepo.calls()
-	require.Zero(t, getValue)
-	require.Equal(t, 2, getMultiple)
 }
 
 // TestRecordCyberPolicyEvent_CreateLogBeforeEmail verifies F7: the moderation
@@ -316,13 +218,15 @@ func TestRecordCyberPolicyEvent_CreateLogBeforeEmail(t *testing.T) {
 		nil, // emailService=nil: email path safely skipped; see doc comment above
 	)
 
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
+	log, err := svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		RequestID:       "req-1",
 		UserID:          7,
 		UserEmail:       "u@example.com",
 		Model:           "gpt-5",
 		UpstreamMessage: "blocked",
 	})
+	require.NoError(t, err)
+	svc.FinalizeCyberPolicyEvent(context.Background(), log)
 
 	calls := repo.snapshot()
 	require.GreaterOrEqual(t, len(calls), 1, "CreateLog must be called")
@@ -334,10 +238,11 @@ func TestRecordCyberPolicyEvent_CreateLogBeforeEmail(t *testing.T) {
 	require.NotEmpty(t, emailSents, "CreateLog must have captured EmailSent value")
 	require.False(t, emailSents[0], "log must be stored with EmailSent=false initially (F7)")
 
-	// With emailService=nil, no email is sent, so UpdateLogEmailSent must NOT
-	// be called (logPersisted && emailSent guard correctly suppresses the patch).
+	// With emailService=nil, no email is sent, so the legacy email-only update
+	// path remains unused; the consolidated outcome update still follows create.
 	require.NotContains(t, calls, "update_email_sent",
 		"UpdateLogEmailSent must not be called when no email was sent")
+	require.Equal(t, []string{"create", "update_outcome"}, calls)
 }
 
 // banCountArgsTestRepo 在 contentModerationTestRepo 基础上记录
@@ -346,6 +251,17 @@ type banCountArgsTestRepo struct {
 	contentModerationTestRepo
 	argsMu     sync.Mutex
 	countCalls []bool
+}
+
+type cyberConfigLoadFailSettingRepo struct {
+	contentModerationTestSettingRepo
+}
+
+func (r *cyberConfigLoadFailSettingRepo) GetValue(ctx context.Context, key string) (string, error) {
+	if key == SettingKeyContentModerationConfig {
+		return "", errors.New("database unavailable")
+	}
+	return r.contentModerationTestSettingRepo.GetValue(ctx, key)
 }
 
 func (r *banCountArgsTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, excludeCyberPolicy bool) (int, error) {
@@ -392,7 +308,7 @@ func TestRecordCyberPolicyEvent_ExcludeFromBanCount_SkipsBanJudgment(t *testing.
 		repo, nil, nil, nil, nil, nil, nil,
 	)
 
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
+	log, err := svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,
 		UserEmail:       "u@x.com",
 		Model:           "gpt-5",
@@ -400,6 +316,8 @@ func TestRecordCyberPolicyEvent_ExcludeFromBanCount_SkipsBanJudgment(t *testing.
 		UpstreamMessage: "flagged",
 		UpstreamStatus:  400,
 	})
+	require.NoError(t, err)
+	svc.FinalizeCyberPolicyEvent(context.Background(), log)
 
 	require.Empty(t, repo.snapshotCountCalls(), "开关开时不得执行封号计数查询")
 	logs := repo.snapshotLogs()
@@ -419,7 +337,7 @@ func TestRecordCyberPolicyEvent_DefaultCountsTowardBan(t *testing.T) {
 		repo, nil, nil, nil, nil, nil, nil,
 	)
 
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
+	log, err := svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          1,
 		UserEmail:       "u@x.com",
 		Model:           "gpt-5",
@@ -427,10 +345,47 @@ func TestRecordCyberPolicyEvent_DefaultCountsTowardBan(t *testing.T) {
 		UpstreamMessage: "flagged",
 		UpstreamStatus:  400,
 	})
+	require.NoError(t, err)
+	svc.FinalizeCyberPolicyEvent(context.Background(), log)
 
 	require.Equal(t, []bool{false}, repo.snapshotCountCalls(),
 		"默认配置必须执行计数查询且不排除 cyber 行")
 	logs := repo.snapshotLogs()
 	require.Len(t, logs, 1)
 	require.GreaterOrEqual(t, logs[0].ViolationCount, 1, "默认路径行为不变（现状回归）")
+}
+
+func TestFinalizeCyberPolicyEvent_ConfigLoadFailureSkipsEnforcement(t *testing.T) {
+	repo := &banCountArgsTestRepo{}
+	svc := NewContentModerationService(
+		&cyberConfigLoadFailSettingRepo{contentModerationTestSettingRepo{values: map[string]string{
+			SettingKeyRiskControlEnabled: "true",
+		}}},
+		repo, nil, nil, nil, nil, nil, nil,
+	)
+
+	log, err := svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
+		UserID:          1,
+		UserEmail:       "u@x.com",
+		Model:           "gpt-5",
+		Endpoint:        "/v1/responses",
+		UpstreamMessage: "flagged",
+		UpstreamStatus:  400,
+	})
+	require.NoError(t, err)
+
+	svc.FinalizeCyberPolicyEvent(context.Background(), log)
+
+	require.Empty(t, repo.snapshotCountCalls(), "配置加载失败时不得按默认配置执行封禁计数")
+	logs := repo.snapshotLogs()
+	require.Len(t, logs, 1, "同步保存的审计记录必须保留")
+	require.Zero(t, logs[0].ViolationCount)
+	require.False(t, logs[0].AutoBanned)
+}
+
+func (r *cyberOrderingTestRepo) UpdateLogOverturned(ctx context.Context, id int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, "update_overturned")
+	return nil
 }

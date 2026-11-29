@@ -33,10 +33,31 @@ type CyberSessionBlock struct {
 	TranscriptLengths []int
 }
 
+// KeywordSessionBlockStore stores terminal local keyword-policy blocks in a
+// namespace separate from cyber-policy state.
+type KeywordSessionBlockStore interface {
+	ClaimKeywordSessionBlocked(ctx context.Context, key string, ttl time.Duration) (bool, error)
+	IsKeywordSessionBlocked(ctx context.Context, key string) (bool, error)
+}
+
+const policySessionWriteTimeout = 2 * time.Second
+
 // CyberSessionExplicitBlockKey returns an inexpensive exact key when the
 // client supplies a stable session signal.
 func CyberSessionExplicitBlockKey(apiKeyID int64, c *gin.Context, body []byte) string {
 	return hashCyberSessionBlockKey(apiKeyID, explicitOpenAISessionID(c, body))
+}
+
+// OpenAISessionBlockKey derives a policy-block key only from explicit session
+// identifiers. It never falls back to API-key-wide or content-derived blocking.
+func OpenAISessionBlockKey(apiKeyID int64, c *gin.Context, body []byte) string {
+	raw := explicitOpenAISessionID(c, body)
+	if raw == "" {
+		return ""
+	}
+	isolated := isolateOpenAISessionID(apiKeyID, raw)
+	sum := sha256.Sum256([]byte(isolated))
+	return hex.EncodeToString(sum[:])
 }
 
 // CyberSessionScopeKey is a coarse, non-blocking fingerprint used only to
@@ -61,6 +82,40 @@ func hashCyberSessionBlockKey(apiKeyID int64, raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func CyberSessionBlockKey(apiKeyID int64, c *gin.Context, body []byte) string {
+	return OpenAISessionBlockKey(apiKeyID, c, body)
+}
+
+// CyberPolicyBlockKey preserves explicit-session blocking when an identity is
+// present. Stateless requests fall back to the normalized text of their latest
+// user message, isolated by API key and protocol. Empty or non-textual inputs
+// remain fail-open.
+func CyberPolicyBlockKey(apiKeyID int64, c *gin.Context, protocol string, body []byte) string {
+	if sessionKey := CyberSessionBlockKey(apiKeyID, c, body); sessionKey != "" {
+		return sessionKey
+	}
+	text := ExtractLastUserMessageText(protocol, body)
+	if text == "" {
+		return ""
+	}
+	hash := sha256.New()
+	_, _ = hash.Write([]byte("cyber-last-user:v1\x00"))
+	_, _ = hash.Write([]byte(strconv.FormatInt(apiKeyID, 10)))
+	_, _ = hash.Write([]byte{'\x00'})
+	_, _ = hash.Write([]byte(protocol))
+	_, _ = hash.Write([]byte{'\x00'})
+	_, _ = hash.Write([]byte(text))
+	return "message:v1:" + hex.EncodeToString(hash.Sum(nil))
+}
+
+func OpenAIKeywordSessionBlockKey(sessionKey, policyVersion string) string {
+	if sessionKey == "" || policyVersion == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(sessionKey + ":" + policyVersion))
+	return hex.EncodeToString(sum[:])
+}
+
 // cyberSessionBlockStore 探测 cache 是否具备屏蔽存储能力。
 // 注意：若未来以装饰器包装 GatewayCache（如日志/指标装饰器），该装饰器必须同时实现
 // CyberSessionBlockStore，否则会话屏蔽能力将静默降级关闭
@@ -71,6 +126,17 @@ func (s *OpenAIGatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
 		return nil
 	}
 	store, ok := s.cache.(CyberSessionBlockStore)
+	if !ok {
+		return nil
+	}
+	return store
+}
+
+func (s *OpenAIGatewayService) keywordSessionBlockStore() KeywordSessionBlockStore {
+	if s == nil || s.cache == nil {
+		return nil
+	}
+	store, ok := s.cache.(KeywordSessionBlockStore)
 	if !ok {
 		return nil
 	}
@@ -100,9 +166,27 @@ func (s *OpenAIGatewayService) MarkCyberSessionBlocked(ctx context.Context, bloc
 	if store == nil {
 		return
 	}
-	if err := store.SetCyberSessionBlocked(ctx, block, ttl); err != nil {
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), policySessionWriteTimeout)
+	defer cancel()
+	if err := store.SetCyberSessionBlocked(persistCtx, block, ttl); err != nil {
 		logger.LegacyPrintf("service.openai_gateway", "cyber session block write failed: err=%v", err)
 	}
+}
+
+func (s *OpenAIGatewayService) IsCyberSessionBlocked(ctx context.Context, key string) bool {
+	if key == "" {
+		return false
+	}
+	store := s.cyberSessionBlockStore()
+	if store == nil {
+		return false
+	}
+	blocked, err := store.FindCyberSessionBlocked(ctx, []string{key})
+	if err != nil {
+		logger.LegacyPrintf("service.openai_gateway", "cyber session block read failed: err=%v", err)
+		return false
+	}
+	return blocked == key
 }
 
 // FindCyberSessionBlockedForRequest applies explicit-first lookup followed by
@@ -144,4 +228,42 @@ func (s *OpenAIGatewayService) FindCyberSessionBlockedForRequest(ctx context.Con
 		return ""
 	}
 	return key
+}
+
+func (s *OpenAIGatewayService) IsKeywordSessionBlocked(ctx context.Context, key string) bool {
+	if key == "" {
+		return false
+	}
+	store := s.keywordSessionBlockStore()
+	if store == nil {
+		return false
+	}
+	blocked, err := store.IsKeywordSessionBlocked(ctx, key)
+	if err != nil {
+		logger.LegacyPrintf("service.openai_gateway", "keyword session block read failed: err=%v", err)
+		return false
+	}
+	return blocked
+}
+
+// ClaimKeywordSessionBlocked atomically creates a terminal block before the
+// winning request records its local keyword hit. A false result means another
+// request already claimed the same policy-scoped session.
+func (s *OpenAIGatewayService) ClaimKeywordSessionBlocked(ctx context.Context, key string) (claimed bool, available bool) {
+	if key == "" {
+		return false, false
+	}
+	store := s.keywordSessionBlockStore()
+	if store == nil {
+		return false, false
+	}
+	_, ttl := s.CyberSessionBlockRuntime(ctx)
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), policySessionWriteTimeout)
+	defer cancel()
+	claimed, err := store.ClaimKeywordSessionBlocked(persistCtx, key, ttl)
+	if err != nil {
+		logger.LegacyPrintf("service.openai_gateway", "keyword session block claim failed: err=%v", err)
+		return false, false
+	}
+	return claimed, true
 }

@@ -3,6 +3,8 @@ package securityaudit
 import (
 	"context"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 const (
@@ -19,8 +21,13 @@ const (
 	ErrorCodeConfigUnavailable     = "prompt_audit_config_unavailable"
 	ErrorCodeEncryptionKeyRequired = "prompt_audit_encryption_key_required"
 	ErrorCodeRequiresEnabled       = "prompt_guard_requires_audit_enabled"
+	ErrorCodeTPMBudgetExceeded     = "prompt_guard_tpm_budget_exceeded"
+	ErrorCodeTokenScopeChanged     = "prompt_audit_token_scope_changed"
 
-	DefaultGuardModel = "sileader/qwen3guard:0.6b"
+	EndpointProtocolQwen3Guard    = "openai_compatible"
+	EndpointProtocolGroqSafeguard = "groq_safeguard"
+	DefaultGuardModel             = "sileader/qwen3guard:0.6b"
+	DefaultGroqSafeguardModel     = "openai/gpt-oss-safeguard-20b"
 )
 
 type Mode string
@@ -81,6 +88,11 @@ type Request struct {
 	Model      string
 	Body       []byte
 	Stage      string
+	// KeywordScan optionally carries a keyword-scan result the handler already
+	// computed for this exact body; the legacy engine forwards it so moderation
+	// Check can skip re-extracting and re-matching. Immutable once built, so
+	// Clone shares the pointer.
+	KeywordScan *service.ContentModerationKeywordScan
 }
 
 func (r Request) Clone() Request {
@@ -112,12 +124,35 @@ type PromptSnapshot struct {
 	MessageCount       int    `json:"message_count"`
 	Stage              string `json:"stage"`
 
-	ScanText string `json:"-"`
+	ScanText      string               `json:"-"`
+	AuditMessages []PromptAuditMessage `json:"-"`
 }
 
 func (s PromptSnapshot) Redacted() PromptSnapshot {
 	s.ScanText = ""
+	s.AuditMessages = nil
 	return s
+}
+
+// PromptAuditMessage is the text-only, role-preserving representation sent to
+// structured audit backends. Attachments and tool output never enter this type.
+type PromptAuditMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type PromptScanChunk struct {
+	Text                     string
+	Messages                 []PromptAuditMessage
+	OriginalTokenCount       int
+	RetainedTokenCount       int
+	TruncatedMessageCount    int
+	DeduplicatedMessageCount int
+	OmittedMessageCount      int
+}
+
+func (c PromptScanChunk) RuneCount() int {
+	return len([]rune(c.Text))
 }
 
 type NormalizedResult struct {
@@ -219,6 +254,26 @@ type AuditMetricsSnapshot struct {
 	Dropped  int64 `json:"dropped"`
 }
 
+type EndpointLoadSnapshot struct {
+	Index          int    `json:"index"`
+	EndpointID     string `json:"endpoint_id"`
+	EndpointName   string `json:"endpoint_name"`
+	Protocol       string `json:"protocol"`
+	Model          string `json:"model"`
+	Enabled        bool   `json:"enabled"`
+	KeyConfigured  bool   `json:"key_configured"`
+	MaskedKey      string `json:"masked_key"`
+	Status         string `json:"status"`
+	Active         int64  `json:"active"`
+	Total          int64  `json:"total"`
+	Success        int64  `json:"success"`
+	Errors         int64  `json:"errors"`
+	AvgLatencyMS   int64  `json:"avg_latency_ms"`
+	LastLatencyMS  int64  `json:"last_latency_ms"`
+	LastHTTPStatus int    `json:"last_http_status"`
+	LastErrorCode  string `json:"last_error_code,omitempty"`
+}
+
 type QueueStats struct {
 	Staging    int64 `json:"staging"`
 	Queued     int64 `json:"queued"`
@@ -251,6 +306,7 @@ type RuntimeSnapshot struct {
 	DatabaseStatus        string                 `json:"database_status"`
 	RedisStatus           string                 `json:"redis_status"`
 	Endpoints             map[string]ProbeResult `json:"endpoints"`
+	EndpointLoads         []EndpointLoadSnapshot `json:"endpoint_loads"`
 	GuardMetrics          GuardMetricsSnapshot   `json:"guard_metrics"`
 }
 
@@ -272,8 +328,16 @@ type Metrics interface {
 	IncFailover()
 	IncBulkheadFull()
 	IncRecordFailed()
+	EndpointStarted(endpoint ActiveEndpoint)
+	EndpointFinished(endpoint ActiveEndpoint, latency time.Duration, err error)
 }
 
 type PromptScanner interface {
 	Scan(ctx context.Context, endpoint ActiveEndpoint, chunk string, enabledScanners []string) (*NormalizedResult, error)
+}
+
+// StructuredPromptScanner is optional so existing scanner implementations keep
+// their text-only contract. Groq Safeguard implements it to retain source roles.
+type StructuredPromptScanner interface {
+	ScanStructured(ctx context.Context, endpoint ActiveEndpoint, chunk PromptScanChunk, enabledScanners []string) (*NormalizedResult, error)
 }

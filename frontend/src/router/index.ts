@@ -657,6 +657,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/admin/risk-control',
+    alias: '/admin/security-policy',
     name: 'AdminRiskControl',
     component: () => import('@/views/admin/RiskControlView.vue'),
     meta: {
@@ -667,6 +668,12 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.riskControl.description',
       requiresRiskControl: true
     }
+  },
+  {
+    path: '/admin/keyword-stats',
+    name: 'AdminKeywordStats',
+    component: () => import('@/views/admin/KeywordStatsView.vue'),
+    meta: {requiresAuth: true, requiresAdmin: true, title: 'Keyword Hit Statistics', titleKey: 'admin.keywordStats.title', descriptionKey: 'admin.keywordStats.description', requiresRiskControl: true}
   },
   {
     path: '/admin/prompt-audit',

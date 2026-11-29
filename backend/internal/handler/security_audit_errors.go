@@ -18,6 +18,11 @@ func (h *OpenAIGatewayHandler) openAISecurityAuditError(c *gin.Context, decision
 	if decision == nil {
 		return
 	}
+	markSecurityAuditSLAExcluded(c, decision)
+	if isKeywordContentPolicyDecision(decision) {
+		h.writeOpenAIContentPolicyError(c, securityAuditErrorCode(decision), securityAuditMessage(decision))
+		return
+	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		h.errorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
 		return
@@ -31,10 +36,27 @@ func (h *OpenAIGatewayHandler) openAISecurityAuditError(c *gin.Context, decision
 	}})
 }
 
+func (h *OpenAIGatewayHandler) writeOpenAIContentPolicyError(c *gin.Context, code, message string) {
+	compactSSECommitted := service.StopOpenAICompactSSEKeepaliveCommitted(c)
+	if compactSSECommitted {
+		if _, ok := c.Writer.(http.Flusher); ok {
+			service.MarkOpsStreamError(c, "invalid_request_error", message, http.StatusBadRequest)
+			if writeResponsesContentPolicySSE(c, code, message) {
+				return
+			}
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
+		"type": "invalid_request_error", "code": code, "message": message,
+	}})
+}
+
 func (h *GatewayHandler) openAISecurityAuditError(c *gin.Context, decision *securityaudit.Decision) {
 	if decision == nil {
 		return
 	}
+	markSecurityAuditSLAExcluded(c, decision)
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		h.chatCompletionsErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
 		return
@@ -52,6 +74,7 @@ func (h *GatewayHandler) responsesSecurityAuditError(c *gin.Context, decision *s
 	if decision == nil {
 		return
 	}
+	markSecurityAuditSLAExcluded(c, decision)
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		h.responsesErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
 		return
@@ -65,6 +88,7 @@ func (h *GatewayHandler) anthropicSecurityAuditError(c *gin.Context, decision *s
 	if decision == nil {
 		return
 	}
+	markSecurityAuditSLAExcluded(c, decision)
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		h.errorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
 		return
@@ -82,6 +106,7 @@ func (h *OpenAIGatewayHandler) anthropicSecurityAuditError(c *gin.Context, decis
 	if decision == nil {
 		return
 	}
+	markSecurityAuditSLAExcluded(c, decision)
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		h.anthropicErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
 		return
@@ -99,6 +124,7 @@ func googleSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) 
 	if decision == nil {
 		return
 	}
+	markSecurityAuditSLAExcluded(c, decision)
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		googleErrorWithType(c, securityAuditStatus(decision), securityAuditErrorCode(decision), "", securityAuditMessage(decision))
 		return
@@ -127,6 +153,26 @@ func googleSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) 
 	}})
 }
 
+func markSecurityAuditSLAExcluded(c *gin.Context, decision *securityaudit.Decision) {
+	if decision == nil {
+		return
+	}
+	category := service.OpsSLAExclusionCategorySecurityAudit
+	if decision.Legacy != nil && decision.Legacy.Blocked {
+		category = service.OpsSLAExclusionCategorySecurityAuditBlock
+	} else {
+		switch decision.Kind {
+		case securityaudit.DecisionBlock:
+			category = service.OpsSLAExclusionCategorySecurityAuditBlock
+		case securityaudit.DecisionUnavailable:
+			category = service.OpsSLAExclusionCategorySecurityAuditUnavailable
+		case securityaudit.DecisionInvalid:
+			category = service.OpsSLAExclusionCategorySecurityAuditInvalid
+		}
+	}
+	service.MarkOpsSLAExcluded(c, category, securityAuditErrorCode(decision))
+}
+
 func writeSecurityAuditWSError(ctx context.Context, conn *coderws.Conn, decision *securityaudit.Decision) {
 	if conn == nil || decision == nil {
 		return
@@ -139,9 +185,11 @@ func writeSecurityAuditWSError(ctx context.Context, conn *coderws.Conn, decision
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	status := securityAuditStatus(decision)
+	code := securityAuditErrorCode(decision)
 	payload, err := json.Marshal(gin.H{
-		"event_id": "evt_prompt_guard_rejected", "type": "error",
-		"error": gin.H{"type": "invalid_request_error", "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision)},
+		"event_id": "evt_prompt_guard_rejected", "type": "error", "status": status,
+		"error": gin.H{"type": "invalid_request_error", "code": code, "message": securityAuditMessage(decision)},
 	})
 	if err != nil {
 		return
@@ -157,14 +205,15 @@ func (d legacyContentModerationDecision) toService() *service.ContentModerationD
 	if d.value == nil {
 		return nil
 	}
-	return &service.ContentModerationDecision{Allowed: d.value.Allowed, Blocked: d.value.Blocked, Flagged: d.value.Flagged, Message: d.value.Message, StatusCode: d.value.StatusCode, Action: d.value.Action}
+	return &service.ContentModerationDecision{Allowed: d.value.Allowed, Blocked: d.value.Blocked, Flagged: d.value.Flagged, Message: d.value.Message, StatusCode: d.value.StatusCode, ErrorCode: d.value.ErrorCode, Action: d.value.Action}
 }
 
 func securityAuditWSCloseStatus(decision *securityaudit.Decision) coderws.StatusCode {
 	if decision == nil {
 		return coderws.StatusInternalError
 	}
-	if decision.Legacy != nil && decision.Legacy.Blocked {
+	if (decision.Legacy != nil && decision.Legacy.Blocked) ||
+		decision.ClientMessage == keywordSessionBlockedClientMsg {
 		return coderws.StatusPolicyViolation
 	}
 	if decision.Kind == securityaudit.DecisionBlock {

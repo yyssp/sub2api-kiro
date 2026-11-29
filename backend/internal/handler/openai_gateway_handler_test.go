@@ -1336,6 +1336,19 @@ func (r *contentModerationHandlerTestRepo) CreateLog(ctx context.Context, log *s
 	return nil
 }
 
+func (r *contentModerationHandlerTestRepo) GetCyberPolicyRequestAudit(context.Context, int64) (*service.CyberPolicyRequestAudit, error) {
+	return nil, service.ErrCyberPolicyRequestAuditNotFound
+}
+func (r *contentModerationHandlerTestRepo) GetKeywordHitStats(context.Context, service.ContentModerationKeywordStatsFilter) (*service.ContentModerationKeywordStats, error) {
+	return &service.ContentModerationKeywordStats{}, nil
+}
+func (r *contentModerationHandlerTestRepo) UpdateCyberPolicyOutcome(context.Context, int64, int, bool, bool) error {
+	return nil
+}
+func (r *contentModerationHandlerTestRepo) UpdateLogOverturned(context.Context, int64) error {
+	return nil
+}
+
 func (r *contentModerationHandlerTestRepo) resetLogs() {
 	r.mu.Lock()
 	defer r.mu.Unlock()

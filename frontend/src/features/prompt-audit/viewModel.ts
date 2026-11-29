@@ -2,11 +2,46 @@ import type {
   PromptAuditConfig,
   PromptAuditDraft,
   PromptAuditEndpointDraft,
+  PromptAuditEndpointProtocol,
   PromptAuditUpdateRequest,
   PromptEventFilters,
 } from './types'
 
 export const DEFAULT_GUARD_MODEL = 'sileader/qwen3guard:0.6b'
+export const DEFAULT_GROQ_SAFEGUARD_MODEL = 'openai/gpt-oss-safeguard-20b'
+export const DEFAULT_GROQ_TPM_LIMIT = 8000
+export const MIN_GROQ_TPM_LIMIT = 100
+export const MAX_GROQ_TPM_LIMIT = 10000000
+export const MIN_SAFEGUARD_POLICY_LENGTH = 32
+export const MAX_SAFEGUARD_POLICY_LENGTH = 16000
+export const RECOMMENDED_SAFEGUARD_POLICY_MIN_LENGTH = 1200
+export const RECOMMENDED_SAFEGUARD_POLICY_MAX_LENGTH = 4000
+
+export const PROMPT_AUDIT_PROTOCOLS: ReadonlyArray<{
+  id: PromptAuditEndpointProtocol
+  baseUrl: string
+  model: string
+  timeoutMs: number
+  inputLimit: number
+  tpmLimit: number
+}> = [
+  {
+    id: 'openai_compatible',
+    baseUrl: 'http://127.0.0.1:8000',
+    model: DEFAULT_GUARD_MODEL,
+    timeoutMs: 3000,
+    inputLimit: 4000,
+    tpmLimit: 0,
+  },
+  {
+    id: 'groq_safeguard',
+    baseUrl: 'https://api.groq.com/openai',
+    model: DEFAULT_GROQ_SAFEGUARD_MODEL,
+    timeoutMs: 10000,
+    inputLimit: 4000,
+    tpmLimit: DEFAULT_GROQ_TPM_LIMIT,
+  },
+]
 
 export const SCANNER_CATALOG = [
   { id: 'violent', label: 'Violent' },
@@ -28,12 +63,19 @@ export function cloneData<T>(value: T): T {
 }
 
 export function configToDraft(config: PromptAuditConfig): PromptAuditDraft {
+  const defaultPolicy = config.groq_safeguard_default_policy ?? ''
   return {
     ...cloneData(config),
+    groq_safeguard_policy: config.groq_safeguard_policy?.trim() || defaultPolicy,
+    groq_safeguard_default_policy: defaultPolicy,
     group_ids: [...(config.group_ids ?? [])],
     scanners: [...(config.scanners ?? [])],
     endpoints: (config.endpoints ?? []).map((endpoint) => ({
       ...endpoint,
+      model: endpoint.protocol === 'groq_safeguard' ? DEFAULT_GROQ_SAFEGUARD_MODEL : endpoint.model,
+      tpm_limit: endpoint.protocol === 'groq_safeguard'
+        ? endpoint.tpm_limit || DEFAULT_GROQ_TPM_LIMIT
+        : 0,
       token: '',
       clear_token: false,
     })),
@@ -49,6 +91,7 @@ export function createDefaultEndpoint(index = 1): PromptAuditEndpointDraft {
     model: DEFAULT_GUARD_MODEL,
     timeout_ms: 3000,
     input_limit: 4000,
+    tpm_limit: 0,
     enabled: true,
     has_token: false,
     token_status: 'missing',
@@ -57,6 +100,24 @@ export function createDefaultEndpoint(index = 1): PromptAuditEndpointDraft {
   }
 }
 
+export function applyEndpointProtocolPreset(
+  endpoint: PromptAuditEndpointDraft,
+  protocol: PromptAuditEndpointProtocol,
+): PromptAuditEndpointDraft {
+  const preset = PROMPT_AUDIT_PROTOCOLS.find((item) => item.id === protocol)
+  if (!preset) return { ...cloneData(endpoint), protocol }
+  return {
+    ...cloneData(endpoint),
+    protocol,
+    base_url: preset.baseUrl,
+    model: preset.model,
+    timeout_ms: preset.timeoutMs,
+    input_limit: preset.inputLimit,
+    tpm_limit: preset.tpmLimit,
+  }
+}
+
+
 export function buildUpdateRequest(draft: PromptAuditDraft): PromptAuditUpdateRequest {
   return {
     expected_config_version: draft.config_version,
@@ -64,6 +125,7 @@ export function buildUpdateRequest(draft: PromptAuditDraft): PromptAuditUpdateRe
     blocking_enabled: draft.enabled && draft.blocking_enabled,
     blocking_latest_turn_only: draft.blocking_latest_turn_only,
     store_pass_events: draft.store_pass_events,
+    groq_safeguard_policy: draft.groq_safeguard_policy.trim(),
     strategy: 'priority',
     worker_count: Number(draft.worker_count),
     queue_capacity: Number(draft.queue_capacity),
@@ -73,13 +135,18 @@ export function buildUpdateRequest(draft: PromptAuditDraft): PromptAuditUpdateRe
     endpoints: draft.endpoints.map((endpoint) => ({
       id: endpoint.id.trim(),
       name: endpoint.name.trim(),
-      protocol: 'openai_compatible',
+      protocol: endpoint.protocol,
       base_url: endpoint.base_url.trim(),
-      model: endpoint.model.trim() || DEFAULT_GUARD_MODEL,
+      model: endpoint.protocol === 'groq_safeguard'
+        ? DEFAULT_GROQ_SAFEGUARD_MODEL
+        : endpoint.model.trim() || DEFAULT_GUARD_MODEL,
       token: endpoint.token.trim() || undefined,
       clear_token: endpoint.clear_token,
       timeout_ms: Number(endpoint.timeout_ms),
       input_limit: Number(endpoint.input_limit),
+      tpm_limit: endpoint.protocol === 'groq_safeguard'
+        ? Number(endpoint.tpm_limit || DEFAULT_GROQ_TPM_LIMIT)
+        : 0,
       enabled: endpoint.enabled,
     })),
   }

@@ -211,6 +211,7 @@ export default {
     channelMonitor: '渠道监控',
     channelStatus: '渠道状态',
     riskControl: '风控中心',
+    keywordStats: '关键词拦截统计',
     securityAudit: '安全审计',
     contentModeration: '内容审计',
     promptAudit: '提示词审计',

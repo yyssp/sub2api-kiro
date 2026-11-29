@@ -1,4 +1,4 @@
-export default {
+const translations = {
     availableChannels: {
       title: '可用渠道',
       description: '按渠道聚合查看关联分组与支持模型（已展开通配符）',
@@ -850,3 +850,54 @@ export default {
 
     // Accounts Management
 }
+
+const securityPolicyTranslations = {
+  "detailCopy": "复制内容",
+  "detailCopied": "内容已复制",
+  "cyberRequestContent": "完整请求数据",
+  "cyberRequestSaved": "已保存完整 Cyber 请求",
+  "cyberRequestCopy": "复制内容",
+  "cyberRequestCopied": "内容已复制",
+  "cyberRequestLoading": "正在读取完整请求数据…",
+  "cyberRequestLoadFailed": "读取完整 Cyber 请求失败",
+  "cyberRequestUnavailable": "该记录没有可用的完整请求数据，可能是启用 Cyber 请求审计前产生的历史记录。",
+  "cyberRequestProtocol": "协议",
+  "cyberRequestSize": "已保存 {stored} / 原始请求 {original} 字节",
+  "cyberRequestTruncated": "该历史 Cyber 请求在保存时已被截断。",
+  "cyberUpstreamEvidence": "上游 Cyber 错误证据",
+  "actionFilter": {
+    "all": "全部屏蔽类型",
+    "keywordBlock": "关键词屏蔽",
+    "block": "API 审核屏蔽",
+    "cyberPolicy": "Cyber 屏蔽",
+    "hashBlock": "Hash 屏蔽"
+  },
+  "secpol": {"unblock": "解除会话封禁", "unblockHint": "清除指定分组和 API Key 下的全部安全策略会话封禁。关键词规则继续生效。", "apiKeyId": "API Key ID", "unblocked": "会话封禁已解除", "noBlockedSession": "该范围没有已封禁会话",
+    "open": "安全策略词包",
+    "title": "分组安全策略词包",
+    "description": "自定义词与 {count} 条内置敏感话题关键词 合并生效。全局词作用于所有开启策略的分组，分组词仅作用于指定分组。修改后一分钟内生效。",
+    "scope": "范围",
+    "scopeAll": "全部",
+    "scopeGlobal": "全局",
+    "scopeGroup": "指定分组",
+    "group": "分组",
+    "selectGroup": "选择分组",
+    "category": "分类",
+    "cat_crack": "破解",
+    "cat_reverse": "逆向",
+    "cat_pentest": "渗透",
+    "cat_privesc": "提权",
+    "cat_evasion": "免杀对抗",
+    "cat_custom": "自定义",
+    "keyword": "关键词",
+    "keywordPlaceholder": "例如：0day 交易（最多 200 字）",
+    "add": "添加",
+    "enabled": "启用",
+    "empty": "暂无自定义词",
+    "created": "关键词已添加",
+    "deleted": "关键词已删除",
+    "loadFailed": "安全策略词包加载失败",
+    "saveFailed": "安全策略词保存失败"
+  }
+}
+export default {...translations, riskControl: {...translations.riskControl, ...securityPolicyTranslations, action: {...translations.riskControl.action, hashBlock: "Hash 屏蔽"}, filters: {...translations.riskControl.filters, userEmail: "用户名/邮箱"}}}

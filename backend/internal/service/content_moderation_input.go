@@ -13,6 +13,154 @@ func ExtractContentModerationText(protocol string, body []byte) string {
 	return ExtractContentModerationInput(protocol, body).Text
 }
 
+func ExtractLastUserMessageText(protocol string, body []byte) string {
+	if len(body) == 0 || !gjson.ValidBytes(body) {
+		return ""
+	}
+	collector := moderationTextCollector{filterReminders: false}
+	var parts []string
+	var images []string
+	switch protocol {
+	case ContentModerationProtocolAnthropicMessages:
+		collector.collectLastAnthropicUserMessage(gjson.GetBytes(body, "messages"), &parts, &images)
+	case ContentModerationProtocolOpenAIChat:
+		messages := gjson.GetBytes(body, "messages")
+		collector.collectLastRoleMessage(messages, "user", &parts, &images)
+		if len(parts) == 0 && !messages.Exists() {
+			collector.collectLastResponsesInput(gjson.GetBytes(body, "input"), &parts, &images)
+			if len(parts) == 0 {
+				collector.collectLastResponsesInput(gjson.GetBytes(body, "response.input"), &parts, &images)
+			}
+		}
+	case ContentModerationProtocolOpenAIResponses:
+		collector.collectLastResponsesInput(gjson.GetBytes(body, "input"), &parts, &images)
+		if len(parts) == 0 {
+			collector.collectLastResponsesInput(gjson.GetBytes(body, "response.input"), &parts, &images)
+		}
+	default:
+		return ""
+	}
+	return normalizeContentModerationText(strings.Join(parts, "\n"))
+}
+
+func extractOpenAIKeywordText(protocol string, body []byte) string {
+	if len(body) == 0 || !gjson.ValidBytes(body) {
+		return ""
+	}
+	collector := moderationTextCollector{filterReminders: false}
+	var keywordParts []string
+	var images []string
+	switch protocol {
+	case ContentModerationProtocolOpenAIChat:
+		collectOpenAIKeywordItems(gjson.GetBytes(body, "messages"), &keywordParts, &images)
+		collectOpenAIToolNameTree(gjson.GetBytes(body, "tools"), &keywordParts)
+	case ContentModerationProtocolOpenAIResponses:
+		collector.addModerationText(&keywordParts, gjson.GetBytes(body, "instructions").String())
+		collectOpenAIKeywordItems(gjson.GetBytes(body, "input"), &keywordParts, &images)
+		collectOpenAIToolNameTree(gjson.GetBytes(body, "tools"), &keywordParts)
+	case ContentModerationProtocolOpenAICodexMemory:
+		collector.addModerationText(&keywordParts, gjson.GetBytes(body, "instructions").String())
+		collectCodexMemoryTraceInput(gjson.GetBytes(body, "traces"), &keywordParts, &images)
+		collectOpenAIToolNameTree(gjson.GetBytes(body, "tools"), &keywordParts)
+	}
+	return normalizeContentModerationText(strings.Join(keywordParts, "\n"))
+}
+
+// Scan client instructions and user history plus tool names; assistant prose,
+// arguments, results, attachment URLs and tool schemas are excluded.
+func collectOpenAIKeywordItems(value gjson.Result, parts *[]string, images *[]string) {
+	collector := moderationTextCollector{filterReminders: false}
+	if value.IsArray() {
+		value.ForEach(func(_, item gjson.Result) bool { collectOpenAIKeywordItems(item, parts, images); return true })
+		return
+	}
+	if value.Type == gjson.String {
+		collector.addModerationText(parts, value.String())
+		return
+	}
+	if !value.IsObject() {
+		return
+	}
+	kind, role := value.Get("type").String(), strings.ToLower(value.Get("role").String())
+	switch kind {
+	case "function_call", "custom_tool_call", "mcp_tool_call":
+		collector.addModerationText(parts, value.Get("name").String())
+		return
+	case "mcp_list_tools":
+		collectOpenAIToolNameTree(value.Get("tools"), parts)
+		return
+	case "function_call_output", "custom_tool_call_output", "mcp_call_output":
+		return
+	}
+	if role == "assistant" {
+		value.Get("tool_calls").ForEach(func(_, call gjson.Result) bool { collectOpenAIToolNameTree(call, parts); return true })
+		collectOpenAIToolNameTree(value.Get("function_call"), parts)
+		return
+	}
+	if role == "tool" || role == "function" {
+		return
+	}
+	if role == "" && kind != "message" && kind != "input_text" && kind != "text" {
+		return
+	}
+	if kind == "text" || kind == "input_text" {
+		collector.collectContentValue(value, parts, images)
+	} else {
+		collector.collectContentValue(value.Get("content"), parts, images)
+	}
+}
+
+func usesExtendedOpenAIKeywordText(protocol string) bool {
+	switch protocol {
+	case ContentModerationProtocolOpenAIChat,
+		ContentModerationProtocolOpenAIResponses,
+		ContentModerationProtocolOpenAICodexMemory:
+		return true
+	default:
+		return false
+	}
+}
+
+func collectCodexMemoryTraceInput(traces gjson.Result, parts *[]string, images *[]string) {
+	if !traces.IsArray() {
+		return
+	}
+	traces.ForEach(func(_, trace gjson.Result) bool {
+		items := trace.Get("items")
+		if !items.IsArray() {
+			return true
+		}
+		collectOpenAIKeywordItems(items, parts, images)
+		return true
+	})
+}
+
+func collectOpenAIToolNameTree(value gjson.Result, parts *[]string) {
+	collector := moderationTextCollector{filterReminders: false}
+	switch {
+	case !value.Exists():
+		return
+	case value.Type == gjson.String:
+		collector.addModerationText(parts, value.String())
+	case value.IsArray():
+		value.ForEach(func(_, item gjson.Result) bool {
+			collectOpenAIToolNameTree(item, parts)
+			return true
+		})
+	case value.IsObject():
+		if name := value.Get("name"); name.Exists() {
+			collector.addModerationText(parts, name.String())
+		}
+		if name := value.Get("function.name"); name.Exists() {
+			collector.addModerationText(parts, name.String())
+		}
+		collectOpenAIToolNameTree(value.Get("tools"), parts)
+		collectOpenAIToolNameTree(value.Get("functions"), parts)
+		collectOpenAIToolNameTree(value.Get("allowed_tools"), parts)
+		collectOpenAIToolNameTree(value.Get("tool_names"), parts)
+	}
+}
+
 func ExtractContentModerationInput(protocol string, body []byte) ContentModerationInput {
 	return extractContentModerationInput(protocol, body, true)
 }
@@ -50,6 +198,8 @@ func extractContentModerationInput(protocol string, body []byte, filterReminders
 		// System One carries no client-harness reminder blocks, so a literal
 		// <system-reminder> is ordinary user text and must never be skipped.
 		moderationTextCollector{}.collectSystemOneInput(body, &parts)
+	case ContentModerationProtocolOpenAICodexMemory:
+		collectCodexMemoryTraceInput(gjson.GetBytes(body, "traces"), &parts, &images)
 	default:
 		collector.collectLastResponsesInput(gjson.GetBytes(body, "input"), &parts, &images)
 		collector.collectLastRoleMessage(gjson.GetBytes(body, "messages"), "user", &parts, &images)

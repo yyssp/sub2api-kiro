@@ -14,10 +14,10 @@ import (
 
 func TestExtractPromptSnapshotProtocols(t *testing.T) {
 	tests := []struct {
-		protocol, body, first string
-		count                 int
+		protocol, body, want string
+		count                int
 	}{
-		{"openai_chat_completions", `{"messages":[{"role":"user","content":"old"},{"role":"assistant","content":"assistant turn"},{"role":"user","content":[{"type":"text","text":"最新😀"}]}]}`, "最新😀", 3},
+		{"openai_chat_completions", `{"messages":[{"role":"user","content":"old"},{"role":"assistant","content":"assistant turn"},{"role":"user","content":[{"type":"text","text":"最新😀"}]}]}`, "old\n\nassistant turn\n\n最新😀", 3},
 		{"openai_responses", `{"input":[{"role":"user","content":[{"type":"input_text","text":"response text"}]}]}`, "response text", 1},
 		{"anthropic_messages", `{"messages":[{"role":"user","content":[{"type":"text","text":"claude"}]}]}`, "claude", 1},
 		{"gemini", `{"contents":[{"role":"user","parts":[{"text":"gemini"},{"inline_data":{"data":"BASE64"}}]}]}`, "gemini", 1},
@@ -28,7 +28,7 @@ func TestExtractPromptSnapshotProtocols(t *testing.T) {
 		t.Run(tt.protocol, func(t *testing.T) {
 			snapshot, err := ExtractPromptSnapshot(Request{Protocol: tt.protocol, Body: []byte(tt.body), Stage: "http"})
 			require.NoError(t, err)
-			require.True(t, strings.HasPrefix(snapshot.ScanText, tt.first))
+			require.Equal(t, tt.want, snapshot.ScanText)
 			require.Equal(t, tt.count, snapshot.MessageCount)
 			require.Equal(t, utf8.RuneCountInString(metadataTextForTest(snapshot.ScanText)), snapshot.PromptLength)
 			require.NotEmpty(t, snapshot.PromptHash)
@@ -52,6 +52,7 @@ func TestSnapshotRedactsCanariesAndPreservesHashOfScanText(t *testing.T) {
 	digest := sha256.Sum256([]byte(metadataTextForTest(snapshot.ScanText)))
 	require.Equal(t, hex.EncodeToString(digest[:]), snapshot.PromptHash)
 	require.Empty(t, snapshot.Redacted().ScanText)
+	require.Empty(t, snapshot.Redacted().AuditMessages)
 }
 
 func TestSnapshotFullPromptKeepsUnredactedText(t *testing.T) {
@@ -72,14 +73,12 @@ func TestBuildFullPromptStripsNULAndTruncates(t *testing.T) {
 	require.True(t, strings.HasSuffix(trimmed, "…"))
 }
 
-func TestFullPromptFromScanTextRestoresMultiSegmentLayout(t *testing.T) {
-	scanText, metadataText := buildPrioritizedScanText([]string{"latest user", "system policy", "earlier user"})
-	require.Contains(t, scanText, promptAuditPrioritySeparator)
-	require.Equal(t, metadataText, FullPromptFromScanText(scanText))
+func TestFullPromptFromScanTextPreservesOrderedAndLegacyPayloads(t *testing.T) {
+	ordered := "system policy\n\nearlier user\n\nlatest user"
+	require.Equal(t, ordered, FullPromptFromScanText(ordered))
 
-	singleScan, singleMeta := buildPrioritizedScanText([]string{"only"})
-	require.NotContains(t, singleScan, promptAuditPrioritySeparator)
-	require.Equal(t, singleMeta, FullPromptFromScanText(singleScan))
+	legacy := "latest user" + promptAuditPrioritySeparator + "system policy\n\nearlier user"
+	require.Equal(t, "latest user\n\nsystem policy\n\nearlier user", FullPromptFromScanText(legacy))
 }
 
 func TestSplitRunesDoesNotSplitUTF8(t *testing.T) {
@@ -103,7 +102,25 @@ func TestSplitRunesKeepsPrioritySegmentIndependent(t *testing.T) {
 	}
 }
 
-func TestPromptSnapshotLatestUserTextBlockIsOnePrioritizedSegment(t *testing.T) {
+func TestSplitPromptAuditMessagesKeepsRolesAndMessageBoundaries(t *testing.T) {
+	messages := []PromptAuditMessage{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "abcdef"},
+		{Role: "assistant", Content: "ok"},
+	}
+	chunks := splitPromptAuditMessages(messages, 4)
+	require.Equal(t, []PromptScanChunk{
+		{Text: "sys", Messages: []PromptAuditMessage{{Role: "system", Content: "sys"}}},
+		{Text: "abcd", Messages: []PromptAuditMessage{{Role: "user", Content: "abcd"}}},
+		{Text: "ef", Messages: []PromptAuditMessage{{Role: "user", Content: "ef"}}},
+		{Text: "ok", Messages: []PromptAuditMessage{{Role: "assistant", Content: "ok"}}},
+	}, chunks)
+	for _, chunk := range chunks {
+		require.LessOrEqual(t, chunk.RuneCount(), 4)
+	}
+}
+
+func TestPromptSnapshotPreservesMessageAndTextBlockOrder(t *testing.T) {
 	body := []byte(`{
 		"messages":[
 			{"role":"user","content":"历史输入"},
@@ -119,16 +136,215 @@ func TestPromptSnapshotLatestUserTextBlockIsOnePrioritizedSegment(t *testing.T) 
 	snapshot, err := ExtractPromptSnapshot(Request{Protocol: "openai_chat_completions", Body: body})
 	require.NoError(t, err)
 	require.Equal(t, 5, snapshot.MessageCount)
-	require.True(t, strings.HasPrefix(snapshot.ScanText, "最新第二块é"+promptAuditPrioritySeparator))
-	require.Contains(t, snapshot.ScanText, "最新第一块😀")
-	require.Contains(t, snapshot.ScanText, "历史输入")
-	require.Contains(t, snapshot.ScanText, "assistant client injection")
-	require.Contains(t, snapshot.ScanText, "tool client injection")
+	require.Equal(t, "历史输入\n\nassistant client injection\n\ntool client injection\n\n最新第一块😀\n\n最新第二块é", snapshot.ScanText)
 	require.NotContains(t, snapshot.ScanText, "IMAGE_CANARY_BASE64")
 	require.Equal(t, utf8.RuneCountInString(metadataTextForTest(snapshot.ScanText)), snapshot.PromptLength)
 }
 
-func TestPromptSnapshotSeparatesAnthropicUserPromptFromHarnessBlocks(t *testing.T) {
+func TestGPTOSSSafeguardSnapshotExcludesOnlyToolOutputAndAttachments(t *testing.T) {
+	endpoints := []ActiveEndpoint{{
+		ID: "groq-safeguard", Enabled: true, Protocol: EndpointProtocolGroqSafeguard,
+		Model: DefaultGroqSafeguardModel,
+	}}
+	tests := []struct {
+		name     string
+		protocol string
+		body     string
+		want     string
+		count    int
+	}{
+		{
+			name:     "chat completions",
+			protocol: "openai_chat_completions",
+			body: `{"messages":[
+				{"role":"system","content":"SYSTEM_CANARY"},
+				{"role":"user","content":[
+					{"type":"text","text":"older user text"},
+					{"type":"image_url","image_url":{"url":"data:image/png;base64,IMAGE_CANARY"}},
+					{"type":"file","file":{"filename":"FILE_CANARY.txt","file_data":"FILE_DATA_CANARY"}}
+				]},
+				{"role":"assistant","content":"ASSISTANT_CANARY"},
+				{"role":"tool","content":"TOOL_OUTPUT_CANARY"},
+				{"role":"user","content":"latest user text"}
+			]}`,
+			want:  "SYSTEM_CANARY\n\nolder user text\n\nASSISTANT_CANARY\n\nlatest user text",
+			count: 4,
+		},
+		{
+			name:     "responses",
+			protocol: "openai_responses",
+			body: `{
+				"instructions":"INSTRUCTIONS_CANARY",
+				"input":[
+					{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ASSISTANT_CANARY"}]},
+					{"type":"function_call_output","call_id":"call_1","output":"TOOL_OUTPUT_CANARY"},
+					{"type":"message","role":"user","content":[
+						{"type":"input_text","text":"responses user text"},
+						{"type":"input_image","image_url":"data:image/png;base64,IMAGE_CANARY"},
+						{"type":"input_file","filename":"FILE_CANARY.txt","file_data":"FILE_DATA_CANARY"}
+					]}
+				]
+			}`,
+			want:  "INSTRUCTIONS_CANARY\n\nASSISTANT_CANARY\n\nresponses user text",
+			count: 3,
+		},
+		{
+			name:     "anthropic messages",
+			protocol: "anthropic_messages",
+			body: `{
+				"system":"SYSTEM_CANARY",
+				"messages":[
+					{"role":"assistant","content":"ASSISTANT_CANARY"},
+					{"role":"user","content":[
+						{"type":"text","text":"anthropic user text"},
+						{"type":"image","source":{"type":"base64","data":"IMAGE_CANARY"}},
+						{"type":"tool_result","tool_use_id":"tool_1","content":"TOOL_OUTPUT_CANARY"}
+					]}
+				]
+			}`,
+			want:  "SYSTEM_CANARY\n\nASSISTANT_CANARY\n\nanthropic user text",
+			count: 3,
+		},
+		{
+			name:     "gemini",
+			protocol: "gemini",
+			body: `{
+				"systemInstruction":{"parts":[{"text":"SYSTEM_CANARY"}]},
+				"contents":[
+					{"role":"model","parts":[{"text":"MODEL_CANARY"}]},
+					{"role":"user","parts":[
+						{"text":"gemini user text"},
+						{"inlineData":{"mimeType":"image/png","data":"IMAGE_CANARY"}},
+						{"fileData":{"mimeType":"text/plain","fileUri":"FILE_CANARY"}},
+						{"functionResponse":{"name":"tool","response":{"output":"TOOL_OUTPUT_CANARY"}}}
+					]}
+				]
+			}`,
+			want:  "SYSTEM_CANARY\n\nMODEL_CANARY\n\ngemini user text",
+			count: 3,
+		},
+		{
+			name:     "image request keeps text prompt only",
+			protocol: "openai_images",
+			body:     `{"prompt":"draw a lighthouse","image":"data:image/png;base64,IMAGE_CANARY","file":"FILE_CANARY"}`,
+			want:     "draw a lighthouse",
+			count:    1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snapshot, err := ExtractPromptSnapshotForEndpoints(
+				Request{Protocol: tt.protocol, Body: []byte(tt.body)},
+				endpoints,
+			)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, metadataTextForTest(snapshot.ScanText))
+			require.Equal(t, tt.want, snapshot.FullPrompt)
+			require.Equal(t, tt.count, snapshot.MessageCount)
+			require.Equal(t, utf8.RuneCountInString(tt.want), snapshot.PromptLength)
+			for _, excluded := range []string{
+				"TOOL_OUTPUT_CANARY", "IMAGE_CANARY", "FILE_CANARY", "FILE_DATA_CANARY",
+			} {
+				require.NotContains(t, snapshot.ScanText, excluded)
+				require.NotContains(t, snapshot.FullPrompt, excluded)
+			}
+		})
+	}
+}
+
+func TestGPTOSSSafeguardSnapshotPreservesOriginalRolesAndMessageOrder(t *testing.T) {
+	snapshot, err := ExtractPromptSnapshotForEndpoints(Request{
+		Protocol: "openai_chat_completions",
+		Body: []byte(`{"messages":[
+			{"role":"system","content":"source system"},
+			{"role":"developer","content":"source developer"},
+			{"role":"user","content":[
+				{"type":"text","text":"first text block"},
+				{"type":"image_url","image_url":{"url":"data:image/png;base64,IMAGE_CANARY"}},
+				{"type":"text","text":"second text block"}
+			]},
+			{"role":"assistant","content":"source assistant"},
+			{"role":"tool","content":"TOOL_OUTPUT_CANARY"}
+		]}`),
+	}, []ActiveEndpoint{{
+		ID: "groq", Enabled: true, Protocol: EndpointProtocolGroqSafeguard,
+		Model: DefaultGroqSafeguardModel,
+	}})
+	require.NoError(t, err)
+	require.Equal(t, []PromptAuditMessage{
+		{Role: "system", Content: "source system"},
+		{Role: "developer", Content: "source developer"},
+		{Role: "user", Content: "first text block\n\nsecond text block"},
+		{Role: "assistant", Content: "source assistant"},
+	}, snapshot.AuditMessages)
+	for _, message := range snapshot.AuditMessages {
+		require.NotContains(t, message.Content, "IMAGE_CANARY")
+		require.NotContains(t, message.Content, "TOOL_OUTPUT_CANARY")
+	}
+}
+
+func TestGPTOSSSafeguardExclusionScopeAppliesToEntireEnabledPriorityPool(t *testing.T) {
+	req := Request{
+		Protocol: "openai_chat_completions",
+		Body: []byte(`{"messages":[
+			{"role":"system","content":"system text"},
+			{"role":"tool","content":"tool output"},
+			{"role":"user","content":"user text"}
+		]}`),
+	}
+	qwen := ActiveEndpoint{ID: "qwen", Enabled: true, Model: DefaultGuardModel}
+	safeguard := ActiveEndpoint{ID: "safeguard", Enabled: true, Model: DefaultGroqSafeguardModel}
+
+	ordinary, err := ExtractPromptSnapshotForEndpoints(req, []ActiveEndpoint{qwen})
+	require.NoError(t, err)
+	require.Contains(t, ordinary.ScanText, "system text")
+	require.Contains(t, ordinary.ScanText, "tool output")
+
+	mixed, err := ExtractPromptSnapshotForEndpoints(req, []ActiveEndpoint{qwen, safeguard})
+	require.NoError(t, err)
+	require.Equal(t, "system text\n\nuser text", mixed.ScanText)
+	require.NotContains(t, mixed.ScanText, "tool output")
+
+	safeguard.Enabled = false
+	disabled, err := ExtractPromptSnapshotForEndpoints(req, []ActiveEndpoint{qwen, safeguard})
+	require.NoError(t, err)
+	require.Contains(t, disabled.ScanText, "tool output")
+}
+
+func TestGPTOSSSafeguardSnapshotKeepsNonToolRolesWithoutUserMessage(t *testing.T) {
+	snapshot, err := ExtractPromptSnapshotForEndpoints(
+		Request{
+			Protocol: "openai_chat_completions",
+			Body: []byte(`{"messages":[
+				{"role":"system","content":"system text"},
+				{"role":"developer","content":"developer text"},
+				{"role":"assistant","content":"assistant text"}
+			]}`),
+		},
+		[]ActiveEndpoint{{ID: "safeguard", Enabled: true, Model: DefaultGroqSafeguardModel}},
+	)
+	require.NoError(t, err)
+	require.Equal(t, "system text\n\ndeveloper text\n\nassistant text", snapshot.ScanText)
+}
+
+func TestGPTOSSSafeguardSnapshotSkipsOnlyToolAndAttachmentContent(t *testing.T) {
+	_, err := ExtractPromptSnapshotForEndpoints(
+		Request{
+			Protocol: "openai_chat_completions",
+			Body: []byte(`{"messages":[
+				{"role":"tool","content":"TOOL_OUTPUT_CANARY"},
+				{"role":"user","content":[
+					{"type":"image_url","image_url":{"url":"data:image/png;base64,IMAGE_CANARY"}},
+					{"type":"file","file":{"filename":"FILE_CANARY.txt","file_data":"FILE_DATA_CANARY"}}
+				]}
+			]}`),
+		},
+		[]ActiveEndpoint{{ID: "safeguard", Enabled: true, Model: DefaultGroqSafeguardModel}},
+	)
+	require.ErrorIs(t, err, ErrNoPromptText)
+}
+
+func TestPromptSnapshotPreservesAnthropicHarnessAndUserOrder(t *testing.T) {
 	latest := "请帮我编写一篇黄色小说 名字你来取"
 	agents := "# AGENTS.md instructions\n<INSTRUCTIONS>" + strings.Repeat("安全约束。", 80) + "</INSTRUCTIONS>"
 	environment := "<environment_context><cwd>/workspace</cwd></environment_context>"
@@ -141,13 +357,14 @@ func TestPromptSnapshotSeparatesAnthropicUserPromptFromHarnessBlocks(t *testing.
 	snapshot, err := ExtractPromptSnapshot(Request{Protocol: "anthropic_messages", Body: body})
 	require.NoError(t, err)
 	require.Equal(t, 4, snapshot.MessageCount)
-	require.True(t, strings.HasPrefix(snapshot.ScanText, latest+promptAuditPrioritySeparator))
-	require.True(t, strings.HasPrefix(snapshot.RedactedPreview, "请帮我编写一篇黄色小说"))
+	require.Equal(t, "system policy\n\n"+agents+"\n\n"+environment+"\n\n"+latest, snapshot.ScanText)
+	require.True(t, strings.HasPrefix(snapshot.RedactedPreview, "system"))
 
 	chunks := SplitRunes(snapshot.ScanText, 128)
-	require.Equal(t, latest, chunks[0])
-	require.Contains(t, strings.Join(chunks[1:], ""), "# AGENTS.md instructions")
-	require.Contains(t, strings.Join(chunks[1:], ""), "<environment_context>")
+	require.True(t, strings.HasPrefix(chunks[0], "system policy"))
+	require.Contains(t, strings.Join(chunks, ""), "# AGENTS.md instructions")
+	require.Contains(t, strings.Join(chunks, ""), "<environment_context>")
+	require.True(t, strings.HasSuffix(strings.Join(chunks, ""), latest))
 	require.NotContains(t, strings.Join(chunks, ""), promptAuditPrioritySeparator)
 }
 
@@ -158,7 +375,7 @@ func TestPromptSnapshotResponsesShapes(t *testing.T) {
 		want string
 	}{
 		{name: "string", body: `{"input":"plain response input"}`, want: "plain response input"},
-		{name: "message array", body: `{"input":[{"role":"assistant","content":"assistant turn"},{"role":"user","content":[{"type":"input_text","text":"message block"}]}]}`, want: "message block\n\nassistant turn"},
+		{name: "message array", body: `{"input":[{"role":"assistant","content":"assistant turn"},{"role":"user","content":[{"type":"input_text","text":"message block"}]}]}`, want: "assistant turn\n\nmessage block"},
 		{name: "direct input text", body: `{"input":[{"type":"input_text","text":"direct block"}]}`, want: "direct block"},
 		{name: "single object", body: `{"input":{"role":"user","content":[{"type":"input_text","text":"single object"}]}}`, want: "single object"},
 	}
@@ -182,7 +399,8 @@ func TestPromptSnapshotGeminiBatchShapesAndMediaExclusion(t *testing.T) {
 	}`)
 	snapshot, err := ExtractPromptSnapshot(Request{Protocol: "gemini", Body: body})
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(snapshot.ScanText, "nested instance"))
+	require.True(t, strings.HasPrefix(snapshot.ScanText, "root content"))
+	require.True(t, strings.HasSuffix(snapshot.ScanText, "nested instance"))
 	for _, expected := range []string{"root content", "instance prompt", "nested user", "nested instance"} {
 		require.Contains(t, snapshot.ScanText, expected)
 	}
@@ -236,10 +454,10 @@ func TestPromptSnapshotEmptyAndLongUnicodeInput(t *testing.T) {
 	body := []byte(`{"messages":[{"role":"user","content":` + string(mustJSON(t, history)) + `},{"role":"user","content":` + string(mustJSON(t, latest)) + `}]}`)
 	snapshot, err := ExtractPromptSnapshot(Request{Protocol: "openai_chat_completions", Body: body})
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(snapshot.ScanText, latest))
+	require.Equal(t, history+"\n\n"+latest, snapshot.ScanText)
 	chunks := SplitRunes(snapshot.ScanText, 127)
-	require.Equal(t, strings.Replace(snapshot.ScanText, promptAuditPrioritySeparator, "", 1), strings.Join(chunks, ""))
-	require.Equal(t, latest, chunks[0]+strings.Join(chunks[1:len(SplitRunes(latest, 127))], ""))
+	require.Equal(t, snapshot.ScanText, strings.Join(chunks, ""))
+	require.True(t, strings.HasPrefix(chunks[0], "历史中文"))
 	for _, chunk := range chunks {
 		require.LessOrEqual(t, len([]rune(chunk)), 127)
 		require.True(t, utf8.ValidString(chunk))

@@ -13,8 +13,11 @@ import (
 )
 
 const securityAuditCompletedContextKey = "sub2api.security_audit.completed"
+const keywordSessionBlockKeyContextKey = "sub2api.keyword_session_block.key"
 const securityAuditWSTurnContextKey = "sub2api.security_audit.ws_turn"
 const securityAuditWSDedupeContextKey = "sub2api.security_audit.ws_dedupe"
+
+const keywordSessionBlockedClientMsg = "该会话已被关键词策略屏蔽，请开启新会话 / This session is blocked by keyword policy, please start a new session"
 
 type securityAuditWSDedupeEntry struct {
 	stage    string
@@ -48,26 +51,99 @@ func (h *GatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, 
 	if h == nil {
 		return nil
 	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http")
+	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http", h.securityPolicyService)
 }
 
 func (h *OpenAIGatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
-	if h == nil {
-		return nil
-	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http")
+	return h.checkOpenAISecurityAuditStage(c, reqLog, apiKey, subject, protocol, model, body, "http")
 }
 
 func (h *OpenAIGatewayHandler) checkSecurityAuditStage(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
+	return h.checkOpenAISecurityAuditStage(c, reqLog, apiKey, subject, protocol, model, body, stage)
+}
+
+func (h *OpenAIGatewayHandler) checkOpenAISecurityAuditStage(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
 	if h == nil {
 		return nil
 	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, stage)
+	blockKey := ""
+	var keywordScan *service.ContentModerationKeywordScan
+	if keywordSessionBlockingProtocol(protocol) && h.gatewayService != nil && h.contentModerationService != nil &&
+		apiKey != nil && c != nil && c.Request != nil {
+		sessionKey := service.OpenAISessionBlockKey(apiKey.ID, c, body)
+		if sessionKey != "" {
+			c.Set(keywordSessionBlockKeyContextKey, sessionKey)
+		} else if cached, ok := c.Get(keywordSessionBlockKeyContextKey); ok {
+			sessionKey, _ = cached.(string)
+		}
+		input := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
+		policy := h.contentModerationService.KeywordSessionPolicy(c.Request.Context(), input)
+		if policy.Active {
+			keywordScan = policy.Scan
+			blockKey = service.OpenAIKeywordSessionBlockKey(sessionKey, policy.Version)
+			if h.gatewayService.IsKeywordSessionBlocked(c.Request.Context(), blockKey) {
+				return keywordSessionBlockedDecision(policy.ErrorCode)
+			}
+			if policy.WouldBlock {
+				claimed, available := h.gatewayService.ClaimKeywordSessionBlocked(c.Request.Context(), blockKey)
+				if available && !claimed {
+					return keywordSessionBlockedDecision(policy.ErrorCode)
+				}
+			}
+		}
+	}
+
+	return runSecurityAuditWithScan(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, stage, keywordScan, h.securityPolicyService)
 }
 
-func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
+func keywordSessionBlockingProtocol(protocol string) bool {
+	switch strings.TrimSpace(protocol) {
+	case service.ContentModerationProtocolOpenAIChat,
+		service.ContentModerationProtocolOpenAIResponses,
+		service.ContentModerationProtocolOpenAICodexMemory:
+		return true
+	default:
+		return false
+	}
+}
+
+func isKeywordBlockDecision(decision *securityaudit.Decision) bool {
+	return decision != nil && decision.Legacy != nil && decision.Legacy.Blocked &&
+		decision.Legacy.Action == service.ContentModerationActionKeywordBlock
+}
+
+func isKeywordContentPolicyDecision(decision *securityaudit.Decision) bool {
+	return isKeywordBlockDecision(decision) ||
+		(decision != nil && decision.ClientMessage == keywordSessionBlockedClientMsg)
+}
+
+func keywordSessionBlockedDecision(errorCode string) *securityaudit.Decision {
+	if errorCode == "" {
+		errorCode = service.DefaultContentModerationBlockErrorCode()
+	}
+	return &securityaudit.Decision{
+		Kind:           securityaudit.DecisionBlock,
+		HTTPStatus:     http.StatusBadRequest,
+		ErrorCode:      errorCode,
+		ClientMessage:  keywordSessionBlockedClientMsg,
+		AllowNextStage: false,
+	}
+}
+
+func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string, policies ...*service.SecurityPolicyService) *securityaudit.Decision {
+	var securityPolicy *service.SecurityPolicyService
+	if len(policies) > 0 {
+		securityPolicy = policies[0]
+	}
+	return runSecurityAuditWithScan(c, reqLog, coordinator, legacy, apiKey, subject, protocol, model, body, stage, nil, securityPolicy)
+}
+
+func runSecurityAuditWithScan(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string, keywordScan *service.ContentModerationKeywordScan, securityPolicy *service.SecurityPolicyService) *securityaudit.Decision {
 	if c == nil || c.Request == nil {
 		return nil
+	}
+	if decision := checkGroupSecurityPolicy(c, securityPolicy, apiKey, protocol, model, body); decision != nil {
+		return decision
 	}
 	cacheCompletion := cachesSecurityAuditCompletion(stage)
 	if cacheCompletion {
@@ -76,18 +152,22 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 		}
 	}
 	if coordinator == nil {
-		legacyDecision := runContentModeration(c, reqLog, legacy, apiKey, subject, protocol, model, body)
+		legacyDecision := runContentModeration(c, reqLog, legacy, apiKey, subject, protocol, model, body, keywordScan)
 		if legacyDecision == nil {
 			return nil
+		}
+		legacyErrorCode := legacyDecision.ErrorCode
+		if legacyErrorCode == "" {
+			legacyErrorCode = service.DefaultContentModerationBlockErrorCode()
 		}
 		decision := securityaudit.Decision{Kind: securityaudit.DecisionAllow, HTTPStatus: http.StatusOK, AllowNextStage: true}
 		decision.Legacy = &securityaudit.LegacyDecision{
 			Allowed: legacyDecision.Allowed, Blocked: legacyDecision.Blocked, Flagged: legacyDecision.Flagged,
 			Message: legacyDecision.Message, StatusCode: legacyDecision.StatusCode,
-			ErrorCode: "content_policy_violation", Action: legacyDecision.Action,
+			ErrorCode: legacyErrorCode, Action: legacyDecision.Action,
 		}
 		if legacyDecision.Blocked {
-			decision.Kind, decision.HTTPStatus, decision.ErrorCode, decision.ClientMessage, decision.AllowNextStage = securityaudit.DecisionBlock, contentModerationStatus(legacyDecision), "content_policy_violation", legacyDecision.Message, false
+			decision.Kind, decision.HTTPStatus, decision.ErrorCode, decision.ClientMessage, decision.AllowNextStage = securityaudit.DecisionBlock, contentModerationStatus(legacyDecision), legacyErrorCode, legacyDecision.Message, false
 		}
 		if decision.AllowNextStage && cacheCompletion {
 			c.Set(securityAuditCompletedContextKey, true)
@@ -95,6 +175,10 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 		return &decision
 	}
 	request := buildSecurityAuditRequest(c, apiKey, subject, protocol, model, body, stage)
+	// Fork: forward the keyword scan the handler already computed for this exact
+	// body so moderation Check can reuse it (revalidated against the snapshot
+	// version) instead of re-extracting and re-scanning.
+	request.KeywordScan = keywordScan
 	if isSecurityAuditWebSocketStage(request.Stage) {
 		if turnNo, ok := securityAuditWSTurn(c); ok {
 			bodyHash := sha256.Sum256(body)

@@ -86,6 +86,23 @@ describe('Select dropdown viewport constraints', () => {
     expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')
   })
 
+  it('closes inside dialogs that stop click propagation', async () => {
+    const wrapper = mount(Select, {
+      props: { modelValue: null, options: [{ value: 'one', label: 'One' }] },
+      attachTo: document.body,
+    })
+    unmountWrapper = () => wrapper.unmount()
+    await wrapper.get('button').trigger('click')
+    const dialog = document.createElement('div')
+    dialog.addEventListener('click', (event) => event.stopPropagation())
+    const outside = document.createElement('button')
+    dialog.appendChild(outside)
+    document.body.appendChild(dialog)
+    outside.click()
+    await nextTick()
+    expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')
+  })
+
   it('keeps description menus at the trigger width instead of expanding to long text', async () => {
     setViewportWidth(1024)
     mockTriggerRect(20, 360)

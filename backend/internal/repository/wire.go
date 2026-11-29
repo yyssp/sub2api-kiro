@@ -108,6 +108,8 @@ var ProviderSet = wire.NewSet(
 	NewDashboardAggregationRepository,
 	NewSettingRepository,
 	NewScopedAdminKeyRepository,
+	NewSecurityPolicyRepository,
+	NewSecurityPolicySessionStore,
 	NewOpsRepository,
 	NewAuditLogRepository,
 	NewIQCheckDrawingRepository,

@@ -683,6 +683,9 @@ export interface AdminGroup extends Group {
   codex_models_manifest_config?: CodexModelsManifestConfig;
 
   // 分组排序
+  security_policy_enabled: boolean
+  security_policy_mode: string
+  security_policy_email_enabled: boolean
   sort_order: number;
 }
 
@@ -858,6 +861,9 @@ export interface CreateGroupRequest {
   peak_end?: string
   peak_rate_multiplier?: number
   // 分组利润控制（五个 token 平台；margin/buffer 为小数）
+  security_policy_enabled?: boolean
+  security_policy_mode?: string
+  security_policy_email_enabled?: boolean
   profit_control_enabled?: boolean;
   profit_min_margin?: number;
   profit_safety_buffer?: number;
@@ -931,6 +937,9 @@ export interface UpdateGroupRequest {
   peak_end?: string
   peak_rate_multiplier?: number
   // 分组利润控制（五个 token 平台；margin/buffer 为小数）
+  security_policy_enabled?: boolean
+  security_policy_mode?: string
+  security_policy_email_enabled?: boolean
   profit_control_enabled?: boolean;
   profit_min_margin?: number;
   profit_safety_buffer?: number;
@@ -957,6 +966,23 @@ export interface UpdateGroupRequest {
   kiro_sticky_session_ttl_seconds?: number;
   kiro_endpoint_mode?: string;
   copy_accounts_from_group_ids?: number[];
+}
+
+// ==================== Security Policy Types ====================
+
+export interface SecurityPolicyKeyword {
+  id: number
+  group_id: number | null
+  keyword: string
+  category: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface SecurityPolicyKeywordSeed {
+  keyword: string
+  category: string
 }
 
 // ==================== Account & Proxy Types ====================

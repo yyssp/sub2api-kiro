@@ -1,15 +1,17 @@
 export type PromptAuditMode = 'off' | 'async_audit' | 'blocking'
 export type PromptDecision = 'pass' | 'flag' | 'critical'
 export type PromptRiskLevel = 'low' | 'medium' | 'high' | 'critical'
+export type PromptAuditEndpointProtocol = 'openai_compatible' | 'groq_safeguard'
 
 export interface PromptAuditEndpoint {
   id: string
   name: string
-  protocol: 'openai_compatible'
+  protocol: PromptAuditEndpointProtocol
   base_url: string
   model: string
   timeout_ms: number
   input_limit: number
+  tpm_limit: number
   enabled: boolean
   has_token: boolean
   token_status: 'configured' | 'missing' | 'invalid' | string
@@ -25,6 +27,8 @@ export interface PromptAuditConfig {
   blocking_enabled: boolean
   blocking_latest_turn_only: boolean
   store_pass_events: boolean
+  groq_safeguard_policy: string
+  groq_safeguard_default_policy: string
   effective_mode: PromptAuditMode
   strategy: 'priority'
   worker_count: number
@@ -49,6 +53,7 @@ export interface PromptAuditUpdateRequest {
   blocking_enabled: boolean
   blocking_latest_turn_only: boolean
   store_pass_events: boolean
+  groq_safeguard_policy: string
   strategy: 'priority'
   worker_count: number
   queue_capacity: number
@@ -58,15 +63,24 @@ export interface PromptAuditUpdateRequest {
   endpoints: Array<{
     id: string
     name: string
-    protocol: 'openai_compatible'
+    protocol: PromptAuditEndpointProtocol
     base_url: string
     model: string
     token?: string
     clear_token: boolean
     timeout_ms: number
     input_limit: number
+    tpm_limit: number
     enabled: boolean
   }>
+}
+
+export interface PromptSafeguardPolicyPreview {
+  policy: string
+  prompt: string
+  policy_character_count: number
+  prompt_character_count: number
+  using_default: boolean
 }
 
 export interface PromptProbeResult {
@@ -109,6 +123,26 @@ export interface PromptGuardMetrics {
   latency_max_ms?: number
 }
 
+export interface PromptEndpointLoad {
+  index: number
+  endpoint_id: string
+  endpoint_name: string
+  protocol: PromptAuditEndpointProtocol
+  model: string
+  enabled: boolean
+  key_configured: boolean
+  masked_key: string
+  status: 'healthy' | 'error' | 'idle' | 'disabled' | string
+  active: number
+  total: number
+  success: number
+  errors: number
+  avg_latency_ms: number
+  last_latency_ms: number
+  last_http_status: number
+  last_error_code?: string
+}
+
 export interface PromptAuditRuntime {
   process_status: 'disabled' | 'running' | 'degraded' | 'error' | string
   effective_mode: PromptAuditMode
@@ -131,6 +165,7 @@ export interface PromptAuditRuntime {
   database_status: string
   redis_status: string
   endpoints: Record<string, PromptProbeResult>
+  endpoint_loads: PromptEndpointLoad[]
   guard_metrics: PromptGuardMetrics
 }
 
