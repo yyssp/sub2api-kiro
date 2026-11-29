@@ -381,6 +381,9 @@
           </div>
         </section>
 
+        <CacheConfigModule v-if="editing" :title="t('admin.cacheStrategies.modules.title')" :hint="t('admin.cacheStrategies.modules.flowHint')">
+          <p class="text-sm leading-7 text-primary-700 dark:text-primary-300">{{ t('admin.cacheStrategies.modules.flow') }}</p>
+        </CacheConfigModule>
         <CacheUsageLimitsFields v-if="editing" v-model="editing.config" />
         <UsageMultiplierFields v-if="editing?.config.kind === 'usage_multiplier'" v-model="editing.config" />
         <GeminiCacheStrategyFields v-if="editing?.config.protocol === 'gemini' && editing.config.kind !== 'usage_multiplier'" v-model="editing.config" />
@@ -1157,8 +1160,9 @@
             </p>
           </div>
 
-          <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <div>
+          <CacheConfigModule :title="t('admin.cacheStrategies.modules.candidate')" :hint="t('admin.cacheStrategies.modules.candidateHint')">
+            <div class="grid gap-4 md:grid-cols-2">
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.minCacheableTokens") }}
               </label>
@@ -1172,7 +1176,7 @@
                 {{ t("admin.cacheStrategies.form.minCacheableTokensHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxCoverageTokens") }}
               </label>
@@ -1186,7 +1190,7 @@
                 {{ t("admin.cacheStrategies.form.maxCoverageTokensHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxCreationTokens") }}
               </label>
@@ -1202,7 +1206,11 @@
                 {{ t("admin.cacheStrategies.form.maxCreationTokensHint") }}
               </p>
             </div>
-            <div>
+            </div>
+          </CacheConfigModule>
+          <CacheConfigModule :title="t('admin.cacheStrategies.modules.lifetime')" :hint="t('admin.cacheStrategies.modules.stateHint')">
+            <div class="grid gap-4 md:grid-cols-2">
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.defaultTtlSeconds") }}
               </label>
@@ -1217,7 +1225,7 @@
                 {{ t("admin.cacheStrategies.form.defaultTtlSecondsHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.hourTtlSeconds") }}
               </label>
@@ -1232,7 +1240,7 @@
                 {{ t("admin.cacheStrategies.form.hourTtlSecondsHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.forcedTtlTier") }}
               </label>
@@ -1245,7 +1253,7 @@
                 {{ t("admin.cacheStrategies.form.forcedTtlTierHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="flex items-center gap-2 text-sm">
                 <input
                   v-model="editing.config.trust_upstream_ttl_tier"
@@ -1261,7 +1269,11 @@
                 {{ t("admin.cacheStrategies.form.trustUpstreamTtlTierHint") }}
               </p>
             </div>
-            <div>
+            </div>
+          </CacheConfigModule>
+          <CacheConfigModule :title="t('admin.cacheStrategies.modules.scale')" :hint="t('admin.cacheStrategies.modules.candidateHint')">
+            <div class="grid gap-4 md:grid-cols-2">
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.tokenScale") }}
               </label>
@@ -1277,7 +1289,7 @@
                 {{ t("admin.cacheStrategies.form.tokenScaleHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.scaleMinInputTokens") }}
               </label>
@@ -1291,7 +1303,7 @@
                 {{ t("admin.cacheStrategies.form.scaleMinInputTokensHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxSimulatedInputTokens") }}
               </label>
@@ -1305,7 +1317,7 @@
                 {{ t("admin.cacheStrategies.form.maxSimulatedInputTokensHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.capJitterMinTokens") }}
               </label>
@@ -1319,7 +1331,7 @@
                 {{ t("admin.cacheStrategies.form.capJitterMinTokensHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.capJitterMaxTokens") }}
               </label>
@@ -1333,7 +1345,11 @@
                 {{ t("admin.cacheStrategies.form.capJitterMaxTokensHint") }}
               </p>
             </div>
-            <div>
+            </div>
+          </CacheConfigModule>
+          <CacheConfigModule :title="t('admin.cacheStrategies.modules.state')" :hint="t('admin.cacheStrategies.modules.stateHint')">
+            <div class="grid gap-4 md:grid-cols-2">
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxEntriesPerScope") }}
               </label>
@@ -1347,7 +1363,7 @@
                 {{ t("admin.cacheStrategies.form.maxEntriesPerScopeHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxEntriesGlobal") }}
               </label>
@@ -1361,7 +1377,7 @@
                 {{ t("admin.cacheStrategies.form.maxEntriesGlobalHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.estimatedBytesLimit") }}
               </label>
@@ -1375,7 +1391,7 @@
                 {{ t("admin.cacheStrategies.form.estimatedBytesLimitHint") }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.expireAfterIdleSeconds") }}
               </label>
@@ -1389,7 +1405,8 @@
                 {{ t("admin.cacheStrategies.form.expireAfterIdleSecondsHint") }}
               </p>
             </div>
-          </div>
+            </div>
+          </CacheConfigModule>
         </details>
 
         <section
@@ -1541,11 +1558,8 @@
             {{ t("admin.cacheStrategies.form.creationControlEnabledHint") }}
           </p>
 
-          <div
-            v-if="editing.config.creation_control.enabled"
-            class="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
-          >
-            <div>
+          <div v-if="editing.config.creation_control.enabled" class="space-y-5">
+            <CacheConfigModule :title="t('admin.cacheStrategies.modules.creation')" :hint="t('admin.cacheStrategies.modules.creationHint')"><div class="grid gap-4 md:grid-cols-2"><div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.minCreationDeltaTokens") }}
               </label>
@@ -1565,7 +1579,7 @@
                 }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{
                   t("admin.cacheStrategies.form.minSuccessfulRequestsBetween")
@@ -1588,7 +1602,7 @@
                 }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.minCreationIntervalSeconds") }}
               </label>
@@ -1607,8 +1621,8 @@
                   )
                 }}
               </p>
-            </div>
-            <div>
+            </div></div></CacheConfigModule>
+            <CacheConfigModule :title="t('admin.cacheStrategies.modules.candidate')" :hint="t('admin.cacheStrategies.modules.writeHint')"><div class="grid gap-4 md:grid-cols-2"><div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxCreationTokensPerEvent") }}
               </label>
@@ -1627,8 +1641,8 @@
                   )
                 }}
               </p>
-            </div>
-            <div>
+            </div></div></CacheConfigModule>
+            <CacheConfigModule :title="t('admin.cacheStrategies.modules.state')" :hint="t('admin.cacheStrategies.modules.creationHint')"><div class="grid gap-4 md:grid-cols-2"><div>
               <label class="input-label">
                 {{
                   t("admin.cacheStrategies.form.creationBudgetWindowSeconds")
@@ -1650,7 +1664,7 @@
                 }}
               </p>
             </div>
-            <div>
+<div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxCreationTokensPerWindow") }}
               </label>
@@ -1669,7 +1683,7 @@
                   )
                 }}
               </p>
-            </div>
+            </div></div></CacheConfigModule>
           </div>
         </details>
 
@@ -1762,6 +1776,7 @@ import { createCacheStrategyDrafts, completeCacheStrategyConfig } from "./cacheS
 import UsageMultiplierFields from "@/components/admin/UsageMultiplierFields.vue";
 import CacheUsageLimitsFields from "@/components/admin/CacheUsageLimitsFields.vue";
 import { cacheStrategyProtocol, configureCacheProtocol, filterCacheStrategyPlatforms, geminiCacheKinds } from "./cacheStrategyProtocols";
+import CacheConfigModule from "@/components/admin/CacheConfigModule.vue";
 import CacheShapingFields from "@/components/admin/CacheShapingFields.vue";
 import groupsAPI from "@/api/admin/groups";
 import { useAppStore } from "@/stores/app";
