@@ -297,7 +297,9 @@ func isValidContentModerationAction(action string) bool {
 		service.ContentModerationActionHashBlock,
 		service.ContentModerationActionKeywordBlock,
 		service.ContentModerationActionError,
-		service.ContentModerationActionCyberPolicy:
+		service.ContentModerationActionCyberPolicy,
+		service.SecurityPolicyActionBlock,
+		service.SecurityPolicyActionSessionBlock:
 		return true
 	default:
 		return false

@@ -9,7 +9,7 @@ export interface ModerationEngineMeta {
   skipped_images: number
 }
 export type KeywordBlockingMode = 'keyword_only' | 'keyword_and_api' | 'api_only'
-export type ContentModerationAction = 'allow' | 'block' | 'hash_block' | 'keyword_block' | 'error' | 'cyber_policy' | 'image_safety'
+export type ContentModerationAction = 'allow' | 'block' | 'hash_block' | 'keyword_block' | 'error' | 'cyber_policy' | 'image_safety' | 'security_policy_block' | 'security_policy_session_block'
 export type ContentModerationModelFilterType = 'all' | 'include' | 'exclude'
 
 export interface ContentModerationModelFilter {
@@ -215,6 +215,7 @@ export interface ContentModerationLog {
   email_sent: boolean
   user_status: string
   queue_delay_ms: number | null
+  overturned?: boolean
   cyber_request_available: boolean
   created_at: string
 }

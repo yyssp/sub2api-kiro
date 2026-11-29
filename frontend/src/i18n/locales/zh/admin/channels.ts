@@ -872,7 +872,7 @@ const securityPolicyTranslations = {
     "cyberPolicy": "Cyber 屏蔽",
     "hashBlock": "Hash 屏蔽"
   },
-  "secpol": {"unblock": "解除会话封禁", "unblockHint": "清除指定分组和 API Key 下的全部安全策略会话封禁。关键词规则继续生效。", "apiKeyId": "API Key ID", "unblocked": "会话封禁已解除", "noBlockedSession": "该范围没有已封禁会话",
+  "secpol": {"blockRequest": "分组策略拦截", "blockSession": "会话已终止", "overturned": "模型复核已撤销", "unblock": "解除会话封禁", "unblockHint": "清除指定分组和 API Key 下的全部安全策略会话封禁。关键词规则继续生效。", "apiKeyId": "API Key ID", "unblocked": "会话封禁已解除", "noBlockedSession": "该范围没有已封禁会话",
     "open": "安全策略词包",
     "title": "分组安全策略词包",
     "description": "自定义词与 {count} 条内置敏感话题关键词 合并生效。全局词作用于所有开启策略的分组，分组词仅作用于指定分组。修改后一分钟内生效。",

@@ -874,7 +874,7 @@ const securityPolicyTranslations = {
     "cyberPolicy": "Cyber Block",
     "hashBlock": "Hash Block"
   },
-  "secpol": {"unblock": "Unblock sessions", "unblockHint": "Clear all group security-policy session blocks for the selected group and API key. Keyword rules remain active.", "apiKeyId": "API Key ID", "unblocked": "Session blocks cleared", "noBlockedSession": "No blocked sessions in this scope",
+  "secpol": {"blockRequest": "Group policy blocked", "blockSession": "Session terminated", "overturned": "Overturned by review", "unblock": "Unblock sessions", "unblockHint": "Clear all group security-policy session blocks for the selected group and API key. Keyword rules remain active.", "apiKeyId": "API Key ID", "unblocked": "Session blocks cleared", "noBlockedSession": "No blocked sessions in this scope",
     "open": "Security Keywords",
     "title": "Group Security Policy Keywords",
     "description": "Custom keywords merge with the {count} builtin sensitive-topic seeds. Global words apply to every group with the policy enabled; group words apply to that group only. Changes take effect within a minute.",

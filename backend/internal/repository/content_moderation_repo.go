@@ -464,7 +464,7 @@ func buildContentModerationLogWhere(filter service.ContentModerationLogFilter) (
 	case "hit", "flagged":
 		where = append(where, "l.flagged = TRUE")
 	case "blocked", "block":
-		where = append(where, "l.action IN ('block', 'keyword_block', 'hash_block', 'cyber_policy')")
+		where = append(where, "l.action IN ('block', 'keyword_block', 'hash_block', 'cyber_policy', 'security_policy_block', 'security_policy_session_block')")
 	case "pass", "allow":
 		where = append(where, "l.flagged = FALSE AND l.error = ''")
 	case "error":

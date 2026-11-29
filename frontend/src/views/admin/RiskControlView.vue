@@ -1630,6 +1630,8 @@ const actionOptions = computed<SelectOption[]>(() => [
   { value: 'block', label: t('admin.riskControl.actionFilter.block') },
   { value: 'cyber_policy', label: t('admin.riskControl.actionFilter.cyberPolicy') },
   { value: 'hash_block', label: t('admin.riskControl.actionFilter.hashBlock') },
+  { value: 'security_policy_block', label: t('admin.riskControl.secpol.blockRequest') },
+  { value: 'security_policy_session_block', label: t('admin.riskControl.secpol.blockSession') },
 ])
 
 
@@ -2591,6 +2593,9 @@ function modeDescription(mode: ModerationMode): string {
 }
 
 function resultLabel(row: ContentModerationLog): string {
+  if (row.overturned) return t('admin.riskControl.secpol.overturned')
+  if (row.action === 'security_policy_block') return t('admin.riskControl.secpol.blockRequest')
+  if (row.action === 'security_policy_session_block') return t('admin.riskControl.secpol.blockSession')
   if (row.action === 'cyber_policy') return t('admin.riskControl.action.cyberPolicy')
   if (row.action === 'image_safety') return t('admin.riskControl.action.imageSafety')
   if (row.action === 'keyword_block') return t('admin.riskControl.action.keywordBlock')
@@ -2602,6 +2607,8 @@ function resultLabel(row: ContentModerationLog): string {
 }
 
 function resultBadgeClass(row: ContentModerationLog): string {
+  if (row.overturned) return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+  if (row.action === 'security_policy_block' || row.action === 'security_policy_session_block') return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
   if (row.action === 'block' || row.action === 'keyword_block' || row.action === 'hash_block' || row.action === 'cyber_policy') return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
   // image_safety stores the upstream rejection in `error`; it is a log-only hit, not an audit failure.
   if (row.action === 'image_safety') return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300'
