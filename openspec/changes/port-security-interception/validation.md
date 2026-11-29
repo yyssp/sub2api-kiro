@@ -28,5 +28,5 @@
 
 - `backend/scripts/security-interception-e2e.py --admin-file <隔离管理员文件>`：真实服务/数据库/Redis/本地 mock 上游账号，验证调度、拒绝前置、usage、费用与清理；不调用付费上游。
 - `go test -tags unit ./...`；设置 PROMPT_AUDIT_TEST_POSTGRES_DSN 与 PROMPT_AUDIT_TEST_REDIS_ADDR 后运行 securityaudit 的 integration tests，Postgres 必须是专门空测试库。
-- 前端 PromptAudit、KeywordStats、Select、i18n 测试及真实 Chrome。SMTP 与真实 Groq 凭据未进行外部发送；协议契约和异常路径使用本地 HTTP mock。
+- 前端 PromptAudit、KeywordStats、Select、i18n 测试及真实 Chrome。SMTP 与真实 Groq 凭据未进行外部发送；协议契约和异常路径使用本地 HTTP mock。`security-groq-e2e.py` 另经真实管理 API 配置 Groq 节点，验证安全放行/违规403/服务503、源角色顺序、审计事件落库与整形计费，检查只允许空审计池的隔离环境。
 - 测试配置/账号在隔离数据库内创建并清理；不修改17机器或线上设置。
