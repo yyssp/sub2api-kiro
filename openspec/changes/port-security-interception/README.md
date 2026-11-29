@@ -12,7 +12,7 @@
 
 缓存精简已先发布 `v0.2.26-kiro-003`。安全能力与单策略绑定保护合入 `2ue`，累计版本 `v0.2.26-kiro-004` 指向 `913f707146b42e25ae55a8eddc73eb6ce15b0738`，包含两项能力。功能分支完整 CI [46289411668](https://github.com/yyssp/sub2api-kiro/actions/runs/46289411668) 全部成功；正式版本构建 [46290349714](https://github.com/yyssp/sub2api-kiro/actions/runs/46290349714)。
 
-本地保留两个独立 worktree 和隔离预览，不修改17机器或线上配置。完整证据与可复跑脚本见 [validation.md](validation.md)。
+本地保留两个独立 worktree 和隔离预览。004镜像构建成功后已升级17机器sk，保留全部账号/分组/策略配置及三个网络，其他容器未改变。完整证据与可复跑脚本见 [validation.md](validation.md)；相对原系统的功能对照见 [adaptation-analysis.md](adaptation-analysis.md)。
 
 ## 验证门槛
 
