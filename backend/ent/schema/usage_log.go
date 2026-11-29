@@ -78,7 +78,7 @@ func (UsageLog) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 		field.String("cache_strategy_name").
-			MaxLen(100).
+			MaxLen(1024).
 			Optional().
 			Nillable(),
 		field.Int64("subscription_id").

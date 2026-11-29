@@ -15,6 +15,7 @@ func (geminiCacheProtocol) matches(wire string) bool {
 
 func (geminiCacheProtocol) normalize(c *CacheStrategyConfig) {
 	c.ForcedTTLTier = ""
+	c.ReportedTTLMode = ""
 	c.CreationControl = CacheCreationControl{}
 	c.CreationRatio = 0
 	c.Usage.CacheCreation = CacheUsageFieldPolicy{Mode: CacheUsageFieldPreserve, NormalMaxMultiplier: 1.1}

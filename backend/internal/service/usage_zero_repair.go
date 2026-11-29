@@ -184,23 +184,31 @@ func (p *cacheEmulationPlan) repairClaudeUsage(u *ClaudeUsage) {
 			u.InputTokens = 1
 			u.CacheCreation5mTokens, u.CacheCreation1hTokens = capCacheCreationBreakdown(u.CacheCreation5mTokens, u.CacheCreation1hTokens, u.CacheCreationInputTokens)
 		} else {
-			u.InputTokens = 1
+			u.InputTokens = 0
 			if p.profile != nil {
-				u.InputTokens = max(1, p.profile.runtimeInputTokens)
-				if u.InputTokens == 1 {
+				u.InputTokens = max(0, p.profile.runtimeInputTokens)
+				if u.InputTokens <= 1 {
 					if normalizeCacheProtocol(p.policyConfig().Protocol) == PlatformGemini {
 						if profile := buildGeminiCacheProfile(p.profile.rawBody, p.profile.model, p.policyConfig()); profile != nil {
-							u.InputTokens = max(1, profile.runtimeInputTokens)
+							u.InputTokens = max(u.InputTokens, profile.runtimeInputTokens)
 						}
 					} else {
-						u.InputTokens = max(1, estimateKiroInputTokens(context.Background(), anthropictokenizer.AlgorithmOfficial, p.profile.rawBody))
+						u.InputTokens = max(u.InputTokens, estimateKiroInputTokens(context.Background(), anthropictokenizer.AlgorithmOfficial, p.profile.rawBody))
 					}
 				}
 			}
+			if u.InputTokens == 0 && p.policyConfig().ZeroUsageRepair != nil {
+				u.InputTokens = cacheZeroUsageFallback(p.policyConfig().ZeroUsageRepair.Input, u.OutputTokens, p.usageSeed())
+			}
+			u.InputTokens = max(1, u.InputTokens)
 		}
 	}
 	if u.OutputTokens <= 0 && p.outputEvidence != nil && (p.nonStream || p.outputEvidence.final) {
 		u.OutputTokens = p.outputEvidence.estimate()
+		// Imported fallbacks never manufacture a billable reply without response content.
+		if u.OutputTokens == 0 && (p.outputEvidence.content || p.outputEvidence.tool) && p.policyConfig().ZeroUsageRepair != nil {
+			u.OutputTokens = cacheZeroUsageFallback(p.policyConfig().ZeroUsageRepair.Output, u.InputTokens, p.usageSeed())
+		}
 	}
 	u.captureRawUsage()
 	u.rawUsage.UpstreamTokens = upstream

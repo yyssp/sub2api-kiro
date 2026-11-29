@@ -58,6 +58,8 @@ func TestMigrationsRunner_IsIdempotent_AndSchemaIsUpToDate(t *testing.T) {
 	// groups: OpenAI Live 与 Fast 强制策略都默认关闭，管理员显式开启后才生效。
 	requireColumn(t, tx, "groups", "allow_live", "boolean", 0, false)
 	requireTable(t, tx, "cache_strategies")
+	requireColumn(t, tx, "cache_strategies", "name", "character varying", 1024, false)
+	requireColumn(t, tx, "usage_logs", "cache_strategy_name", "character varying", 1024, true)
 	requireColumn(t, tx, "groups", "cache_strategy_id", "bigint", 0, true)
 	requireIndex(t, tx, "groups", "idx_groups_cache_strategy_id")
 	requireForeignKeyOnDelete(t, tx, "groups", "cache_strategy_id", "cache_strategies", "SET NULL")

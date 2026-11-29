@@ -1,5 +1,30 @@
 export default {
   cacheStrategies: {
+    compatibility: {
+      "title": "缓存寿命与零用量保护",
+      "hint": "TTL 上报方式与本地缓存寿命独立。零用量优先按真实内容估算；兜底参数只在估算不足时生效。输入最终至少为 1，真正空回始终免费；关闭附加兜底也不会关闭这些保护。",
+      "ttl": "缓存写入上报时长",
+      "entryTtl": "缓存条目寿命上限（秒，0 沿用原规则）",
+      "configureRepair": "设置零用量兜底参数",
+      "input": "输入兜底",
+      "output": "输出兜底（须有真实回复内容）",
+      "min": "最小 token",
+      "max": "最大 token",
+      "ratio": "另一侧用量百分比",
+      "ttlModes": {
+            "legacy": "现有规则：上游 → 请求 → 5 分钟",
+            "follow_request_default_5m": "跟随请求，未指定按 5 分钟",
+            "follow_request_default_1h": "跟随请求，未指定按 1 小时",
+            "force_5m": "强制 5 分钟",
+            "force_1h": "强制 1 小时",
+            "upstream_then_request_default_5m": "上游 1 小时优先，否则请求 → 5 分钟"
+      },
+      "fallbacks": {
+            "keep": "保持估算结果",
+            "range": "范围内确定性采样",
+            "ratio": "按另一侧用量比例"
+      }
+},
     multiplier: {
       "title": "按比例整形",
       "hint": "直接对上游 usage 各字段按阈值乘倍率，无需会话、缓存命中或冷热判断。仅原值严格大于阈值时，对整个字段相乘并四舍五入；最终仍受模型、请求及用量边界限制。",

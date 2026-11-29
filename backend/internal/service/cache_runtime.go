@@ -2567,6 +2567,9 @@ func (p *cacheProfile) clientTTLTier() string {
 	if p == nil {
 		return CacheTTLTierUnset
 	}
+	if p.policy.ReportedTTLMode != "" {
+		return explicitRequestCacheTTLTier(p.rawBody)
+	}
 	lastBreakpoint := p.lastCacheableBreakpoint()
 	if lastBreakpoint == nil {
 		return CacheTTLTierUnset
@@ -2608,6 +2611,25 @@ func upstreamTTLTier(fiveMin, oneHour int) string {
 func resolveReportedTTLTier(policy CacheStrategyConfig, clientTier string, upstream5m, upstream1h int) string {
 	if policy.ForcedTTLTier == CacheTTLTier5m || policy.ForcedTTLTier == CacheTTLTier1h {
 		return policy.ForcedTTLTier
+	}
+	if policy.ReportedTTLMode != "" {
+		switch policy.ReportedTTLMode {
+		case "force_5m":
+			return CacheTTLTier5m
+		case "force_1h":
+			return CacheTTLTier1h
+		case "upstream_then_request_default_5m":
+			if upstream1h > 0 {
+				return CacheTTLTier1h
+			}
+		}
+		if clientTier == CacheTTLTier5m || clientTier == CacheTTLTier1h {
+			return clientTier
+		}
+		if policy.ReportedTTLMode == "follow_request_default_1h" {
+			return CacheTTLTier1h
+		}
+		return CacheTTLTier5m
 	}
 	if trustUpstreamTTLTier(policy) {
 		if tier := upstreamTTLTier(upstream5m, upstream1h); tier != CacheTTLTierUnset {

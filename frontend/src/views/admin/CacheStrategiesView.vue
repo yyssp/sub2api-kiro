@@ -75,7 +75,7 @@
         >
           <template #cell-name="{ row }">
             <div class="min-w-0">
-              <div class="truncate font-medium text-gray-900 dark:text-white">
+              <div :title="row.name" class="max-w-lg truncate font-medium text-gray-900 dark:text-white">
                 {{ row.name }}
               </div>
               <div
@@ -385,6 +385,36 @@
         <UsageMultiplierFields v-if="editing?.config.kind === 'usage_multiplier'" v-model="editing.config" />
         <GeminiCacheStrategyFields v-if="editing?.config.protocol === 'gemini' && editing.config.kind !== 'usage_multiplier'" v-model="editing.config" />
         <template v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier'">
+        <section v-if="editing" class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700">
+          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.compatibility.title') }}</h3>
+          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.cacheStrategies.compatibility.hint') }}</p>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div v-if="cacheStrategyProtocol(editing.config) === 'anthropic'">
+              <label class="input-label">{{ t('admin.cacheStrategies.compatibility.ttl') }}</label>
+              <Select :model-value="editing.config.reported_ttl_mode ?? ''" :options="reportedTtlModeOptions" @update:model-value="setReportedTtlMode" />
+            </div>
+            <div>
+              <label class="input-label">{{ t('admin.cacheStrategies.compatibility.entryTtl') }}</label>
+              <input v-model.number="editing.config.entry_ttl_seconds" type="number" min="0" max="2592000" class="input" />
+            </div>
+          </div>
+          <button v-if="!editing.config.zero_usage_repair" type="button" class="btn btn-secondary" @click="initializeZeroUsageRepair">{{ t('admin.cacheStrategies.compatibility.configureRepair') }}</button>
+          <div v-if="editing.config.zero_usage_repair" class="grid gap-4 md:grid-cols-2">
+            <div v-for="side in zeroUsageSides" :key="side" class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="editing.config.zero_usage_repair[side].enabled" type="checkbox" class="checkbox" />
+                {{ t(`admin.cacheStrategies.compatibility.${side}`) }}
+              </label>
+              <Select v-model="editing.config.zero_usage_repair[side].fallback" :options="zeroUsageFallbackOptions" />
+              <div class="grid grid-cols-2 gap-3">
+                <label class="input-label">{{ t('admin.cacheStrategies.compatibility.min') }}<input v-model.number="editing.config.zero_usage_repair[side].min_tokens" type="number" min="1" max="1000000" class="input mt-1" /></label>
+                <label class="input-label">{{ t('admin.cacheStrategies.compatibility.max') }}<input v-model.number="editing.config.zero_usage_repair[side].max_tokens" type="number" min="1" max="1000000" class="input mt-1" /></label>
+              </div>
+              <label class="input-label">{{ t('admin.cacheStrategies.compatibility.ratio') }}<input v-model.number="editing.config.zero_usage_repair[side].ratio_percent" type="number" min="0.01" max="10000" step="0.01" class="input mt-1" /></label>
+            </div>
+          </div>
+        </section>
+
         <section
           v-if="editing"
           class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700"
@@ -1209,6 +1239,7 @@
               <Select
                 v-model="editing.config.forced_ttl_tier"
                 :options="forcedTtlTierOptions"
+                :disabled="!!editing.config.reported_ttl_mode"
               />
               <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">
                 {{ t("admin.cacheStrategies.form.forcedTtlTierHint") }}
@@ -1218,6 +1249,7 @@
               <label class="flex items-center gap-2 text-sm">
                 <input
                   v-model="editing.config.trust_upstream_ttl_tier"
+                  :disabled="!!editing.config.reported_ttl_mode"
                   type="checkbox"
                   class="checkbox"
                 />
@@ -1845,6 +1877,21 @@ const breakpointOptions = computed(() => [
 ]);
 
 // 空串 = 不强制，必须是第一项（默认值），与后端 CacheTTLTierUnset 对齐。
+const zeroUsageSides = ['input', 'output'] as const;
+const reportedTtlModes = ['', 'follow_request_default_5m', 'follow_request_default_1h', 'force_5m', 'force_1h', 'upstream_then_request_default_5m'] as const;
+const reportedTtlModeOptions = computed(() => reportedTtlModes.map(value => ({ value, label: t(`admin.cacheStrategies.compatibility.ttlModes.${value || 'legacy'}`) })));
+const zeroUsageFallbackOptions = computed(() => ['keep', 'range', 'ratio'].map(value => ({ value, label: t(`admin.cacheStrategies.compatibility.fallbacks.${value}`) })));
+function setReportedTtlMode(value: string | number | boolean | null) {
+  if (!editing.value || !reportedTtlModes.includes(value as typeof reportedTtlModes[number])) return;
+  editing.value.config.reported_ttl_mode = value as CacheStrategyConfig['reported_ttl_mode'];
+  if (value) editing.value.config.forced_ttl_tier = '';
+}
+function initializeZeroUsageRepair() {
+  if (!editing.value) return;
+  const side = { enabled: true, fallback: 'keep' as const, min_tokens: 1, max_tokens: 20, ratio_percent: 0.5 };
+  editing.value.config.zero_usage_repair = { input: { ...side }, output: { ...side } };
+}
+
 const forcedTtlTierOptions = computed(() => [
   {
     value: "",

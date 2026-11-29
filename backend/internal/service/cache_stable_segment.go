@@ -7,10 +7,13 @@ import (
 )
 
 func cacheStateTTL(c CacheStrategyConfig, display time.Duration) time.Duration {
-	if c.StateTTLSeconds <= 0 {
-		return display
+	if c.StateTTLSeconds > 0 {
+		display = minDuration(time.Duration(c.StateTTLSeconds)*time.Second, cacheDefaultTTL)
 	}
-	return minDuration(time.Duration(c.StateTTLSeconds)*time.Second, cacheDefaultTTL)
+	if c.EntryTTLSeconds > 0 {
+		display = minDuration(display, time.Duration(c.EntryTTLSeconds)*time.Second)
+	}
+	return display
 }
 
 func prepareStableSegmentProfile(p *cacheProfile, c CacheStrategyConfig) {

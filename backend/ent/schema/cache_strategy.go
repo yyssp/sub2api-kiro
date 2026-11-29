@@ -17,7 +17,7 @@ type CacheStrategy struct {
 
 func (CacheStrategy) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("name").MaxLen(100).NotEmpty().Unique(),
+		field.String("name").MaxLen(1024).NotEmpty().Unique(),
 		field.String("description").Default(""),
 		field.Bool("enabled").Default(true),
 		field.Int64("revision").Default(1),

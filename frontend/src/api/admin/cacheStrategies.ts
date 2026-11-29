@@ -3,6 +3,10 @@ import { apiClient } from "../client";
 export type CacheStrategyProtocol = Extract<import("@/types").KnownAccountPlatform, "anthropic" | "gemini">;
 
 export interface CacheStrategyConfig {
+	entry_ttl_seconds?: number;
+	zero_usage_repair?: Record<'input' | 'output', { enabled: boolean; fallback: 'keep' | 'range' | 'ratio'; min_tokens: number; max_tokens: number; ratio_percent: number }>;
+	/** Imported route TTL semantics; omitted policies retain the existing priority chain. */
+	reported_ttl_mode?: '' | 'follow_request_default_5m' | 'follow_request_default_1h' | 'force_5m' | 'force_1h' | 'upstream_then_request_default_5m'
   protocol?: CacheStrategyProtocol;
   limits?: { max_input_tokens: number; max_output_tokens: number };
   kind: "usage_multiplier" | "disabled" | "prefix" | "tool_aware" | "stable_segment_cache" | "prefix_tool_plus" | "bounded_high_cache";

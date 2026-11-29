@@ -40,4 +40,21 @@ describe('cache strategy draft transitions', () => {
     expect(completed.tool_plus?.non_stream.mode).toBe('inherit')
     expect(completed.creation_ratio).toBe(0)
   })
+  it('preserves imported TTL, entry lifetime, zero usage and independent Plus profiles', () => {
+    const config = createDefaultCacheStrategyConfig('prefix_tool_plus')
+    config.reported_ttl_mode = 'follow_request_default_1h'
+    config.entry_ttl_seconds = 86400
+    config.zero_usage_repair = {
+      input: {enabled: true, fallback: 'range', min_tokens: 1, max_tokens: 50, ratio_percent: 0.5},
+      output: {enabled: false, fallback: 'ratio', min_tokens: 1, max_tokens: 500, ratio_percent: 0.5},
+    }
+    config.tool_plus!.shaping.cache_creation.multiplier = 6
+    config.tool_plus!.non_stream.profile.cache_creation.multiplier = 4.5
+    const completed = completeCacheStrategyConfig(config)
+    expect(completed.reported_ttl_mode).toBe('follow_request_default_1h')
+    expect(completed.entry_ttl_seconds).toBe(86400)
+    expect(completed.zero_usage_repair).toEqual(config.zero_usage_repair)
+    expect(completed.tool_plus!.shaping.cache_creation.multiplier).toBe(6)
+    expect(completed.tool_plus!.non_stream.profile.cache_creation.multiplier).toBe(4.5)
+  })
 })

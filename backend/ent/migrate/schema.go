@@ -620,7 +620,7 @@ var (
 	// CacheStrategiesColumns holds the columns for the "cache_strategies" table.
 	CacheStrategiesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
-		{Name: "name", Type: field.TypeString, Unique: true, Size: 100},
+		{Name: "name", Type: field.TypeString, Unique: true, Size: 1024},
 		{Name: "description", Type: field.TypeString, Default: ""},
 		{Name: "enabled", Type: field.TypeBool, Default: true},
 		{Name: "revision", Type: field.TypeInt64, Default: 1},
@@ -1713,7 +1713,7 @@ var (
 		{Name: "billing_tier", Type: field.TypeString, Nullable: true, Size: 50},
 		{Name: "billing_mode", Type: field.TypeString, Nullable: true, Size: 20},
 		{Name: "cache_strategy_id", Type: field.TypeInt64, Nullable: true},
-		{Name: "cache_strategy_name", Type: field.TypeString, Nullable: true, Size: 100},
+		{Name: "cache_strategy_name", Type: field.TypeString, Nullable: true, Size: 1024},
 		{Name: "input_tokens", Type: field.TypeInt, Default: 0},
 		{Name: "output_tokens", Type: field.TypeInt, Default: 0},
 		{Name: "cache_creation_tokens", Type: field.TypeInt, Default: 0},

@@ -208,37 +208,39 @@ type CacheStrategyLimits struct {
 }
 
 type CacheStrategyConfig struct {
-	UsageMultiplier                  CacheUsageMultiplierPolicy `json:"usage_multiplier"`
-	Limits                           CacheStrategyLimits        `json:"limits"`
-	Protocol                         string                     `json:"protocol"`
-	HitShaping                       CacheHitShapingPolicy      `json:"hit_shaping"`
-	ColdRequestGuard                 bool                       `json:"cold_request_guard"`
-	StateTTLSeconds                  int                        `json:"state_ttl_seconds"`
-	StableSegment                    StableSegmentCachePolicy   `json:"stable_segment"`
-	ToolPlus                         CacheToolPlusPolicy        `json:"tool_plus"`
-	Kind                             string                     `json:"kind"`
-	RatioMode                        string                     `json:"ratio_mode"`
-	CoverageRatio                    float64                    `json:"coverage_ratio"`
-	UsageRatio                       float64                    `json:"usage_ratio"`
-	ReadRatio                        float64                    `json:"read_ratio"`
-	CreationRatio                    float64                    `json:"creation_ratio"`
-	CacheSystem                      bool                       `json:"cache_system"`
-	CacheTools                       bool                       `json:"cache_tools"`
-	CacheHistory                     bool                       `json:"cache_history"`
-	CacheToolResults                 bool                       `json:"cache_tool_results"`
-	CacheCurrentUserStablePrefix     bool                       `json:"cache_current_user_stable_prefix"`
-	CurrentUserStablePrefixMaxTokens int                        `json:"current_user_stable_prefix_max_tokens"`
-	BreakpointMode                   string                     `json:"breakpoint_mode"`
-	AllowDerivedSession              bool                       `json:"allow_derived_session"`
-	DynamicContentMode               string                     `json:"dynamic_content_mode"`
-	ScopeMode                        string                     `json:"scope_mode"`
-	MaxCoverageTokens                int                        `json:"max_coverage_tokens"`
-	MaxNewCreationTokensPerRequest   int                        `json:"max_new_creation_tokens_per_request"`
-	IncrementalCreateEnabled         bool                       `json:"incremental_create_enabled"`
-	MinCacheableTokens               int                        `json:"min_cacheable_tokens"`
-	ModelMinCacheableOverrides       map[string]int             `json:"model_min_cacheable_overrides,omitempty"`
-	ReportedInputMinTokens           int                        `json:"reported_input_min_tokens"`
-	ReportedInputMaxTokens           int                        `json:"reported_input_max_tokens"`
+	ZeroUsageRepair                  *CacheZeroUsageRepairPolicy `json:"zero_usage_repair,omitempty"`
+	EntryTTLSeconds                  int                         `json:"entry_ttl_seconds,omitempty"`
+	UsageMultiplier                  CacheUsageMultiplierPolicy  `json:"usage_multiplier"`
+	Limits                           CacheStrategyLimits         `json:"limits"`
+	Protocol                         string                      `json:"protocol"`
+	HitShaping                       CacheHitShapingPolicy       `json:"hit_shaping"`
+	ColdRequestGuard                 bool                        `json:"cold_request_guard"`
+	StateTTLSeconds                  int                         `json:"state_ttl_seconds"`
+	StableSegment                    StableSegmentCachePolicy    `json:"stable_segment"`
+	ToolPlus                         CacheToolPlusPolicy         `json:"tool_plus"`
+	Kind                             string                      `json:"kind"`
+	RatioMode                        string                      `json:"ratio_mode"`
+	CoverageRatio                    float64                     `json:"coverage_ratio"`
+	UsageRatio                       float64                     `json:"usage_ratio"`
+	ReadRatio                        float64                     `json:"read_ratio"`
+	CreationRatio                    float64                     `json:"creation_ratio"`
+	CacheSystem                      bool                        `json:"cache_system"`
+	CacheTools                       bool                        `json:"cache_tools"`
+	CacheHistory                     bool                        `json:"cache_history"`
+	CacheToolResults                 bool                        `json:"cache_tool_results"`
+	CacheCurrentUserStablePrefix     bool                        `json:"cache_current_user_stable_prefix"`
+	CurrentUserStablePrefixMaxTokens int                         `json:"current_user_stable_prefix_max_tokens"`
+	BreakpointMode                   string                      `json:"breakpoint_mode"`
+	AllowDerivedSession              bool                        `json:"allow_derived_session"`
+	DynamicContentMode               string                      `json:"dynamic_content_mode"`
+	ScopeMode                        string                      `json:"scope_mode"`
+	MaxCoverageTokens                int                         `json:"max_coverage_tokens"`
+	MaxNewCreationTokensPerRequest   int                         `json:"max_new_creation_tokens_per_request"`
+	IncrementalCreateEnabled         bool                        `json:"incremental_create_enabled"`
+	MinCacheableTokens               int                         `json:"min_cacheable_tokens"`
+	ModelMinCacheableOverrides       map[string]int              `json:"model_min_cacheable_overrides,omitempty"`
+	ReportedInputMinTokens           int                         `json:"reported_input_min_tokens"`
+	ReportedInputMaxTokens           int                         `json:"reported_input_max_tokens"`
 	// UncachedInput* 约束的是上报 usage 里那份「未命中缓存」的 input_tokens，
 	// 与 ReportedInput*（约束的是 input 总量）不是一回事。缓存把整个前缀吃光时
 	// input 会掉到 0，而真实 API 不存在 input=0 且 cache_read>0 的组合，
@@ -257,7 +259,8 @@ type CacheStrategyConfig struct {
 	// ""（或字段缺失）= 不强制，按后续级别解析；"5m" / "1h" = 一律按该档上报。
 	// 必须保留空串语义：存量 JSONB 记录没有这个 key，反序列化得到 ""，正好等于
 	// 「不强制」，存量策略行为零变化。
-	ForcedTTLTier string `json:"forced_ttl_tier"`
+	ForcedTTLTier   string `json:"forced_ttl_tier"`
+	ReportedTTLMode string `json:"reported_ttl_mode,omitempty"`
 	// TrustUpstreamTTLTier 是否采信上游响应实际返回的档位（优先级链第 2 级）。
 	// 用指针是必须的：存量记录缺这个 key，裸 bool 会得到 false，等于把「跟随上游」
 	// 静默关掉，让三方按 1h 计费而我们按 5m 上报，直接造成亏损。
@@ -396,6 +399,12 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 }
 
 func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, error) {
+	if in.EntryTTLSeconds < 0 || in.EntryTTLSeconds > 2592000 {
+		return in, errors.New("config.entry_ttl_seconds must be between 0 and 2592000")
+	}
+	if err := validateCacheZeroUsageRepair(in.ZeroUsageRepair); err != nil {
+		return in, err
+	}
 	in.Protocol = normalizeCacheProtocol(in.Protocol)
 	if _, ok := cacheProtocolModules[in.Protocol]; !ok {
 		return in, fmt.Errorf("config.protocol must be anthropic or gemini")
@@ -417,6 +426,11 @@ func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, 
 	}
 	if in.RatioMode == "" {
 		in.RatioMode = CacheRatioModeUniform
+	}
+	switch in.ReportedTTLMode {
+	case "", "follow_request_default_5m", "follow_request_default_1h", "force_5m", "force_1h", "upstream_then_request_default_5m":
+	default:
+		return in, errors.New("config.reported_ttl_mode is invalid")
 	}
 	if in.RatioMode != CacheRatioModeUniform && in.RatioMode != CacheRatioModeIndependent {
 		return in, fmt.Errorf("config.ratio_mode must be uniform or independent")
@@ -519,9 +533,10 @@ func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, 
 		in.CurrentUserStablePrefixMaxTokens = 0
 	}
 	if in.Kind == CacheStrategyKindDisabled {
-		protocol := in.Protocol
+		protocol, ttlMode, entryTTL, zeroRepair := in.Protocol, in.ReportedTTLMode, in.EntryTTLSeconds, in.ZeroUsageRepair
 		in = DefaultCacheStrategyConfig(CacheStrategyKindDisabled)
 		in.Protocol = protocol
+		in.ReportedTTLMode, in.EntryTTLSeconds, in.ZeroUsageRepair = ttlMode, entryTTL, zeroRepair
 	}
 	if in.RatioMode == CacheRatioModeUniform {
 		in.ReadRatio, in.CreationRatio = in.UsageRatio, in.UsageRatio

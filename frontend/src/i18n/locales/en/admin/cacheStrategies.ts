@@ -1,5 +1,30 @@
 export default {
   cacheStrategies: {
+    compatibility: {
+      "title": "Cache lifetime and zero usage protection",
+      "hint": "Reported TTL is independent of local cache lifetime. Actual content is estimated first; fallbacks only apply when estimation is insufficient. Input remains positive and truly empty replies remain free, including when additional fallbacks are off.",
+      "ttl": "Reported cache write TTL",
+      "entryTtl": "Cache entry lifetime cap (seconds; 0 uses existing rules)",
+      "configureRepair": "Configure zero usage fallbacks",
+      "input": "Input fallback",
+      "output": "Output fallback (requires actual response content)",
+      "min": "Minimum tokens",
+      "max": "Maximum tokens",
+      "ratio": "Percentage of the other usage bucket",
+      "ttlModes": {
+            "legacy": "Existing: upstream → request → 5 minutes",
+            "follow_request_default_5m": "Follow request, default to 5 minutes",
+            "follow_request_default_1h": "Follow request, default to 1 hour",
+            "force_5m": "Force 5 minutes",
+            "force_1h": "Force 1 hour",
+            "upstream_then_request_default_5m": "Upstream 1 hour first, then request → 5 minutes"
+      },
+      "fallbacks": {
+            "keep": "Keep estimated usage",
+            "range": "Deterministic sampling within range",
+            "ratio": "Ratio of the other usage bucket"
+      }
+},
     multiplier: {
       "title": "Direct usage multiplier",
       "hint": "Multiply raw upstream usage fields above their own thresholds, with no session, cache-hit or cold/hot checks. Apply the multiplier to the whole field only when its raw value strictly exceeds the threshold, then round. Model, request and final usage limits still apply.",
