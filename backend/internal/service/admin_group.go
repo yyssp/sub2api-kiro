@@ -518,13 +518,13 @@ func normalizeCacheStrategyID(id *int64) *int64 {
 	return &value
 }
 
-func (s *adminServiceImpl) validateCacheStrategyID(ctx context.Context, id *int64) (*int64, error) {
+func (s *adminServiceImpl) validateCacheStrategyID(ctx context.Context, id *int64, platform string) (*int64, error) {
 	normalized := normalizeCacheStrategyID(id)
 	if normalized == nil {
 		return nil, nil
 	}
 	if s.cacheStrategyLookup == nil {
-		return normalized, nil
+		return nil, ErrCacheStrategyNotFound
 	}
 	strategy, err := s.cacheStrategyLookup.GetByID(ctx, *normalized)
 	if err != nil {
@@ -534,6 +534,9 @@ func (s *adminServiceImpl) validateCacheStrategyID(ctx context.Context, id *int6
 		return nil, ErrCacheStrategyNotFound.WithMetadata(map[string]string{
 			"cache_strategy_id": strconv.FormatInt(*normalized, 10),
 		})
+	}
+	if err := ValidateCacheStrategyGroupPlatform(strategy, Group{Platform: platform}); err != nil {
+		return nil, err
 	}
 	return normalized, nil
 }
@@ -725,7 +728,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if err != nil {
 		return nil, err
 	}
-	cacheStrategyID, err := s.validateCacheStrategyID(ctx, input.CacheStrategyID)
+	cacheStrategyID, err := s.validateCacheStrategyID(ctx, input.CacheStrategyID, platform)
 	if err != nil {
 		return nil, err
 	}
@@ -967,7 +970,7 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		group.Platform = input.Platform
 	}
 	if input.CacheStrategyIDSet {
-		cacheStrategyID, err := s.validateCacheStrategyID(ctx, input.CacheStrategyID)
+		cacheStrategyID, err := s.validateCacheStrategyID(ctx, input.CacheStrategyID, group.Platform)
 		if err != nil {
 			return nil, err
 		}
@@ -976,6 +979,11 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 			return nil, CacheStrategyGroupConflictForRepository(*group, *cacheStrategyID)
 		}
 		group.CacheStrategyID = cacheStrategyID
+	}
+	if input.Platform != "" && input.Platform != previousPlatform && group.CacheStrategyID != nil {
+		if _, err := s.validateCacheStrategyID(ctx, group.CacheStrategyID, group.Platform); err != nil {
+			return nil, err
+		}
 	}
 	if input.RateMultiplier != nil {
 		if *input.RateMultiplier <= 0 {

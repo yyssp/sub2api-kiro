@@ -89,7 +89,7 @@ func TestKiroGroupCacheStrategySharesPrefixesAcrossInstances(t *testing.T) {
 	cfg.AllowDerivedSession = true
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: strategyID, Name: "shared prefix", Enabled: true, Revision: 4, Config: cfg})
 	t.Cleanup(func() { GlobalCacheStrategyRegistry().Delete(strategyID) })
-	group := &Group{ID: 9002, Platform: PlatformKiro, CacheStrategyID: &strategyID}
+	group := &Group{ID: 9002, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9003, Platform: PlatformKiro}
 	body := cacheRequestBody("remote shared prefix", false)
 	remote := &cacheStrategyRemoteStub{}
@@ -106,7 +106,7 @@ func TestKiroGroupCacheStrategySharesPrefixesAcrossInstances(t *testing.T) {
 	require.Positive(t, second.result().CacheReadInputTokens)
 	second.commit()
 
-	otherGroup := &Group{ID: 9004, Platform: PlatformKiro, CacheStrategyID: &strategyID}
+	otherGroup := &Group{ID: 9004, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	resetCacheTracker()
 	isolated := (&GatewayService{kiroCacheEmulationRemote: remote}).prepareCacheEmulationUsage(ctx, account, otherGroup, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, isolated)
@@ -158,7 +158,7 @@ func (s *cacheStrategyRepoStub) Create(context.Context, *CacheStrategy) error {
 
 func (s *cacheStrategyRepoStub) GetByID(_ context.Context, id int64) (*CacheStrategy, error) {
 	if s.strategies == nil {
-		panic("unexpected GetByID call")
+		return &CacheStrategy{ID: id, Config: DefaultCacheStrategyConfig(CacheStrategyKindPrefix)}, nil
 	}
 	return s.strategies[id], nil
 }
@@ -192,6 +192,9 @@ func (s *cacheStrategyRepoStub) ListBoundGroups(context.Context, int64) ([]Group
 func (s *cacheStrategyRepoStub) GetGroupBindings(_ context.Context, groupIDs []int64) ([]Group, error) {
 	byID := make(map[int64]Group, len(s.listBoundGroups))
 	for _, group := range s.listBoundGroups {
+		if group.Platform == "" {
+			group.Platform = PlatformAnthropic
+		}
 		byID[group.ID] = group
 	}
 	out := make([]Group, 0, len(groupIDs))
@@ -281,6 +284,7 @@ func TestCacheStrategyBindGroupsInvalidatesOldAndNewGroupAuthSnapshots(t *testin
 		listBoundGroups: []Group{
 			{ID: 11},
 			{ID: 12},
+			{ID: 13},
 		},
 	}
 	invalidator := &cacheStrategyAuthInvalidatorStub{}
@@ -448,7 +452,7 @@ func TestCacheTrackerFallsBackToOlderBreakpointWhenCreationIsCapped(t *testing.T
 	})
 	defer GlobalCacheStrategyRegistry().Delete(strategyID)
 
-	group := &Group{ID: 9007, Platform: PlatformOpenAI, CacheStrategyID: &strategyID}
+	group := &Group{ID: 9007, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9008, Platform: PlatformOpenAI}
 	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"bounded-older-breakpoint"},"messages":[]}`)
 
@@ -508,7 +512,7 @@ func TestCacheStrategyDisabledBindingSkipsReadAndWrite(t *testing.T) {
 	strategyID := int64(900002)
 	cfg := smallPayloadCacheConfig(CacheStrategyKindDisabled)
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: strategyID, Name: "disabled", Enabled: true, Revision: 1, Config: cfg})
-	group := &Group{ID: 9003, Platform: PlatformKiro, CacheStrategyID: &strategyID}
+	group := &Group{ID: 9003, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9004, Platform: PlatformKiro}
 	require.Nil(t, (&GatewayService{}).buildCacheEmulationUsage(context.Background(), account, group, cacheRequestBody("disabled binding", false), "claude-sonnet-4-6", 2000))
 }
@@ -523,7 +527,7 @@ func TestCacheStrategySnapshotKeepsExplicitDisabledBinding(t *testing.T) {
 		Revision: 1,
 		Config:   cfg,
 	})
-	group := &Group{ID: 9004, Platform: PlatformKiro, CacheStrategyID: &strategyID}
+	group := &Group{ID: 9004, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	apiKey := &APIKey{ID: 9005, Group: group}
 
 	id, name := cacheStrategySnapshotForAPIKey(apiKey)

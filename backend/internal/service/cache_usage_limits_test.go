@@ -270,6 +270,7 @@ func TestCacheUsageGeminiDefaultNativeExtremeWire(t *testing.T) {
 
 func TestCacheUsageNoBreakpointStillEnforcesLimits(t *testing.T) {
 	group, account := geminiCacheTestGroup(t, CacheStrategyKindPrefix)
+	group.Platform = PlatformAnthropic
 	c := DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
 	c.Limits = CacheStrategyLimits{MaxInputTokens: 1000, MaxOutputTokens: 50}
 	c.AllowDerivedSession = false

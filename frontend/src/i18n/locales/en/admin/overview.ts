@@ -1016,6 +1016,7 @@ export default {
       failedToLoad: 'Failed to load groups',
       failedToCreate: 'Failed to create group',
       failedToUpdate: 'Failed to update group',
+      CACHE_STRATEGY_PLATFORM_MISMATCH: 'The cache strategy platform must match the group platform. Select a matching strategy or unbind it first.',
       CACHE_STRATEGY_NOT_FOUND: 'The selected cache strategy does not exist. Refresh and choose it again.',
       CACHE_STRATEGY_GROUP_CONFLICT:
         'Group {group_name} (ID {group_id}) is already bound to cache strategy {current_strategy_id} and cannot be rebound to strategy {requested_strategy_id}. Unbind it from the current strategy first.',

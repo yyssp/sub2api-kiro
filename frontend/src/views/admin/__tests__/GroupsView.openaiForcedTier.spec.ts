@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminGroup } from "@/types";
 import GroupsView from "@/views/admin/GroupsView.vue";
+import { createDefaultCacheStrategyConfig } from "@/views/admin/cacheStrategyTemplates";
 
 const {
   listGroups,
@@ -14,6 +15,7 @@ const {
   getLiveCapability,
   createGroup,
   updateGroup,
+  listCacheStrategies,
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
@@ -22,10 +24,12 @@ const {
   getLiveCapability: vi.fn(),
   createGroup: vi.fn(),
   updateGroup: vi.fn(),
+  listCacheStrategies: vi.fn(),
 }));
 
 vi.mock("@/api/admin", () => ({
   adminAPI: {
+    cacheStrategies: { list: listCacheStrategies },
     groups: {
       list: listGroups,
       getAll: vi.fn(),
@@ -238,12 +242,39 @@ describe("GroupsView OpenAI forced service tier", () => {
     getLiveCapability.mockReset();
     createGroup.mockReset();
     updateGroup.mockReset();
+    listCacheStrategies.mockResolvedValue([
+      { id: 71, name: "Claude strategy", config: createDefaultCacheStrategyConfig("prefix", "anthropic") },
+      { id: 72, name: "Gemini strategy", config: createDefaultCacheStrategyConfig("prefix", "gemini") },
+    ]);
 
     getModelAllowlistCandidates.mockResolvedValue([]);
     getUsageSummary.mockResolvedValue([]);
     getCapacitySummary.mockResolvedValue([]);
     getLiveCapability.mockResolvedValue({ supported: false });
     updateGroup.mockResolvedValue({});
+  });
+
+  it.each([['anthropic', 71], ['gemini', 72], ['openai', null]] as const)("filters strategy choices for %s groups", async (platform, strategyID) => {
+    const wrapper = await openEditDialog({ ...sourceGroup, platform });
+    const select = wrapper.findComponent('#edit-group-cache-strategy');
+    const options = select.props('options') as Array<{value: number|null}>;
+    expect(options.map(option => option.value)).toEqual(strategyID === null ? [null] : [null, strategyID]);
+    wrapper.unmount();
+  });
+
+  it("clears a strategy when the group platform changes", async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, platform: 'anthropic', cache_strategy_id: 71 });
+    const selectors = wrapper.get('#edit-group-form').findAllComponents({name:'Select'});
+    const platformSelect = selectors.find(select => {
+      const options = select.props('options') as Array<{value: unknown}> | undefined;
+      return options?.some(option => option.value === 'anthropic') && options.some(option => option.value === 'gemini');
+    });
+    expect(platformSelect).toBeTruthy();
+    platformSelect!.vm.$emit('update:modelValue','gemini');await flushPromises();
+    const select = wrapper.findComponent('#edit-group-cache-strategy');
+    expect(select.props('modelValue')).toBeNull();
+    expect((select.props('options') as Array<{value: number|null}>).map(option=>option.value)).toEqual([null,72]);
+    wrapper.unmount();
   });
 
   it("shows both switches off for a group that follows the client", async () => {

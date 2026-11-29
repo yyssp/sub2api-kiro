@@ -634,6 +634,10 @@ func cachePlanForProtocol(ctx context.Context, account *Account, group *Group, b
 }
 
 func prepareCachePlanForContext(ctx context.Context, c *gin.Context, account *Account, group *Group, body []byte, model, protocol string, inputTokens int, services ...*GatewayService) (plan *cacheEmulationPlan) {
+	if group != nil && group.CacheStrategyID != nil && effectiveCacheStrategyForGroup(group) == nil {
+		setCachePlanContext(c, nil)
+		return nil
+	}
 	if existing := cachePlanFromContext(c); existing != nil {
 		return existing
 	}
@@ -661,7 +665,7 @@ func prepareCachePlanForContext(ctx context.Context, c *gin.Context, account *Ac
 		}
 	}
 	if plan == nil && group != nil && group.CacheStrategyID != nil {
-		if strategy := GlobalCacheStrategyRegistry().Get(*group.CacheStrategyID); strategy != nil {
+		if strategy := effectiveCacheStrategyForGroup(group); strategy != nil {
 			if cfg := strategy.Config; cacheProtocolMatches(cfg.Protocol, protocol) {
 				plan = &cacheEmulationPlan{profile: &cacheProfile{model: model, rawBody: append([]byte(nil), body...), policy: cfg, protocolFamily: protocol}, guardOnly: true, nonStream: !requestBodyWantsStream(body)}
 			}

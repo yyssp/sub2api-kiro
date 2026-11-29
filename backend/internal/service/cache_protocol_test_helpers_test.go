@@ -39,7 +39,7 @@ func cacheGroup(id int64) *Group {
 	strategyID := cacheProtocolTestStrategyID
 	return &Group{
 		ID:              id,
-		Platform:        PlatformKiro,
+		Platform:        PlatformAnthropic,
 		CacheStrategyID: &strategyID,
 	}
 }

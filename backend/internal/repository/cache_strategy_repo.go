@@ -174,20 +174,29 @@ func (r *cacheStrategyRepository) setGroupBindings(ctx context.Context, id int64
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var strategyExists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM cache_strategies WHERE id = $1)", id).Scan(&strategyExists); err != nil {
+	var rawConfig []byte
+	if err := tx.QueryRowContext(ctx, "SELECT config FROM cache_strategies WHERE id = $1 FOR SHARE", id).Scan(&rawConfig); err != nil {
+		if err == sql.ErrNoRows {
+			return service.ErrCacheStrategyNotFound
+		}
 		return err
 	}
-	if !strategyExists {
-		return fmt.Errorf("cache strategy not found")
+	var config map[string]any
+	if err := json.Unmarshal(rawConfig, &config); err != nil {
+		return err
 	}
+	strategyConfig, err := service.ParseCacheStrategyConfig(config)
+	if err != nil {
+		return err
+	}
+	strategy := &service.CacheStrategy{ID: id, Config: strategyConfig}
 
 	// Lock target rows and reject any existing ownership before mutating
 	// bindings. This is the race-safe backstop for the service preflight.
 	ids := service.SortCacheStrategyIDs(groupIDs)
 	if len(ids) > 0 {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT id, name, cache_strategy_id
+			SELECT id, name, platform, cache_strategy_id
 			FROM groups
 			WHERE id = ANY($1) AND deleted_at IS NULL
 			ORDER BY id
@@ -202,9 +211,13 @@ func (r *cacheStrategyRepository) setGroupBindings(ctx context.Context, id int64
 			var (
 				groupID         int64
 				groupName       string
+				platform        string
 				currentStrategy sql.NullInt64
 			)
-			if err := rows.Scan(&groupID, &groupName, &currentStrategy); err != nil {
+			if err := rows.Scan(&groupID, &groupName, &platform, &currentStrategy); err != nil {
+				return err
+			}
+			if err := service.ValidateCacheStrategyGroupPlatform(strategy, service.Group{ID: groupID, Platform: platform}); err != nil {
 				return err
 			}
 			found[groupID] = true

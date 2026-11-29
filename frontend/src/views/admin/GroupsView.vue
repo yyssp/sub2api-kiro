@@ -509,7 +509,7 @@
           }}</label>
           <Select
             v-model="createForm.cache_strategy_id"
-            :options="cacheStrategyOptions"
+            :options="createCacheStrategyOptions"
             id="create-group-cache-strategy"
             :placeholder="t('admin.groups.form.noCacheStrategy')"
             :match-trigger-width="true"
@@ -2227,7 +2227,7 @@
           }}</label>
           <Select
             v-model="editForm.cache_strategy_id"
-            :options="cacheStrategyOptions"
+            :options="editCacheStrategyOptions"
             id="edit-group-cache-strategy"
             :placeholder="t('admin.groups.form.noCacheStrategy')"
             :match-trigger-width="true"
@@ -4409,6 +4409,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { adminAPI } from "@/api/admin";
 import type { CacheStrategy } from "@/api/admin/cacheStrategies";
+import { cacheStrategyProtocol } from "./cacheStrategyProtocols";
 import type {
   AdminGroup,
   CodexModelsManifestConfig,
@@ -5058,17 +5059,19 @@ type ReasoningEffortPolicyFieldsExpose = {
 const createReasoningEffortPolicyRef = ref<ReasoningEffortPolicyFieldsExpose | null>(null);
 const editReasoningEffortPolicyRef = ref<ReasoningEffortPolicyFieldsExpose | null>(null);
 const cacheStrategies = ref<CacheStrategy[]>([]);
-const cacheStrategyOptions = computed(() => [
+const cacheStrategyOptionsForPlatform = (platform: string) => [
   {
     value: null,
     label: t("admin.groups.form.noCacheStrategy"),
   },
-  ...cacheStrategies.value.map((strategy) => ({
+  ...cacheStrategies.value.filter(strategy => cacheStrategyProtocol(strategy.config) === platform).map((strategy) => ({
     value: strategy.id,
     label: strategy.name,
     description: strategy.description,
   })),
-]);
+];
+const createCacheStrategyOptions = computed(() => cacheStrategyOptionsForPlatform(createForm.platform));
+const editCacheStrategyOptions = computed(() => cacheStrategyOptionsForPlatform(editForm.platform));
 
 // 固定账号获取 Codex Model Manifest（仅 openai 分组编辑对话框）
 type CodexManifestAccountsFieldExpose = {
@@ -6312,7 +6315,9 @@ const handleEdit = async (group: AdminGroup) => {
     ]),
   );
   editForm.platform = group.platform;
-  editForm.cache_strategy_id = group.cache_strategy_id ?? null;
+  editForm.cache_strategy_id = cacheStrategies.value.some(strategy =>
+    strategy.id === group.cache_strategy_id && cacheStrategyProtocol(strategy.config) === group.platform,
+  ) ? group.cache_strategy_id ?? null : null;
   editForm.rate_multiplier = group.rate_multiplier;
   editForm.is_exclusive = group.is_exclusive;
   editForm.status = group.status;
@@ -6984,6 +6989,9 @@ watch(
 watch(
   () => createForm.platform,
   (newVal) => {
+    if (!createCacheStrategyOptions.value.some(option => option.value === createForm.cache_strategy_id)) {
+      createForm.cache_strategy_id = null;
+    }
     if (!["anthropic", "antigravity"].includes(newVal)) {
       createForm.fallback_group_id_on_invalid_request = null;
     }
@@ -7042,6 +7050,9 @@ watch(
 watch(
   () => editForm.platform,
   (newVal) => {
+    if (!editCacheStrategyOptions.value.some(option => option.value === editForm.cache_strategy_id)) {
+      editForm.cache_strategy_id = null;
+    }
     if (!["anthropic", "antigravity"].includes(newVal)) {
       editForm.fallback_group_id_on_invalid_request = null;
     }

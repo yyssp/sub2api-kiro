@@ -51,7 +51,7 @@ func geminiCacheTestGroup(t *testing.T, kind string) (*Group, *Account) {
 	c.Usage.OutputUpliftEnabled = boolPtr(false)
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Name: "Gemini test", Enabled: true, Revision: 1, Config: c})
 	t.Cleanup(func() { GlobalCacheStrategyRegistry().Delete(id); resetCacheTracker() })
-	return &Group{ID: 8541, CacheStrategyID: &id}, geminiSignalTestAccount()
+	return &Group{ID: 8541, Platform: PlatformGemini, CacheStrategyID: &id}, geminiSignalTestAccount()
 }
 
 func geminiCacheTestBody(extra string) []byte {

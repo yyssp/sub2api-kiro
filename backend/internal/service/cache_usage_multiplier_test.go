@@ -103,7 +103,7 @@ func TestCacheUsageMultiplierNoTrackerOrSession(t *testing.T) {
 	cfg.UsageMultiplier.Output = CacheUsageMultiplierRule{ThresholdTokens: 100, Multiplier: 2}
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Enabled: true, Config: cfg})
 	t.Cleanup(func() { GlobalCacheStrategyRegistry().Delete(id) })
-	p := cachePlanForProtocol(context.Background(), nil, &Group{ID: id, CacheStrategyID: &id}, []byte(`{}`), "claude-sonnet-4-6", "anthropic_messages", 0)
+	p := cachePlanForProtocol(context.Background(), nil, &Group{ID: id, Platform: PlatformAnthropic, CacheStrategyID: &id}, []byte(`{}`), "claude-sonnet-4-6", "anthropic_messages", 0)
 	require.NotNil(t, p)
 	require.Zero(t, p.cacheKey)
 	require.Nil(t, p.result())
@@ -113,7 +113,7 @@ func TestCacheUsageMultiplierNoTrackerOrSession(t *testing.T) {
 	p.commit()
 	require.Empty(t, globalCacheTracker.entries)
 	require.Empty(t, globalCacheTracker.controls)
-	require.Nil(t, cachePlanForProtocol(context.Background(), nil, &Group{ID: id, CacheStrategyID: &id}, []byte(`{}`), "claude-sonnet-4-6", "gemini_generate_content", 0))
+	require.Nil(t, cachePlanForProtocol(context.Background(), nil, &Group{ID: id, Platform: PlatformAnthropic, CacheStrategyID: &id}, []byte(`{}`), "claude-sonnet-4-6", "gemini_generate_content", 0))
 }
 
 func TestCacheUsageMultiplierValidation(t *testing.T) {
@@ -133,7 +133,7 @@ func TestCacheUsageMultiplierLegacyPrepareEntryPoints(t *testing.T) {
 	cfg.Usage.SkipNonStreamUsageProjection = true
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Enabled: true, Config: cfg})
 	t.Cleanup(func() { GlobalCacheStrategyRegistry().Delete(id) })
-	group := &Group{ID: id, CacheStrategyID: &id}
+	group := &Group{ID: id, Platform: PlatformAnthropic, CacheStrategyID: &id}
 	svc := &GatewayService{}
 	for _, prepare := range []func(context.Context, *Account, *Group, []byte, string, int) *cacheEmulationPlan{svc.prepareCacheEmulationUsage, svc.prepareResponsesCacheUsage, svc.prepareChatCompletionsCacheUsage} {
 		p := prepare(context.Background(), nil, group, []byte(`{}`), "claude-sonnet-4-6", 0)

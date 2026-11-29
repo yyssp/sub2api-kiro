@@ -1059,6 +1059,7 @@ export default {
       groupDeleted: '分组删除成功',
       failedToCreate: '创建分组失败',
       failedToUpdate: '更新分组失败',
+      CACHE_STRATEGY_PLATFORM_MISMATCH: '缓存策略平台与分组平台必须一致，请选择同平台策略或先解除绑定。',
       CACHE_STRATEGY_NOT_FOUND: '所选缓存策略不存在，请刷新后重新选择。',
       CACHE_STRATEGY_GROUP_CONFLICT:
         '分组 {group_name}（ID {group_id}）已绑定缓存策略 {current_strategy_id}，不能改绑到策略 {requested_strategy_id}。请先在原策略页面解除绑定。',

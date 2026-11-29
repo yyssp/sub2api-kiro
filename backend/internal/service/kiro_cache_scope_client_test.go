@@ -44,7 +44,7 @@ func kiroCacheRequestBody(label string, oneHour bool) []byte { return cacheReque
 
 func kiroCacheGroup(id int64) *Group {
 	strategyID := int64(990001)
-	return &Group{ID: id, Platform: PlatformKiro, CacheStrategyID: &strategyID}
+	return &Group{ID: id, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 }
 
 func kiroCacheAccount(id int64, _, _ string) *Account {

@@ -73,7 +73,7 @@ func openAIPassthroughCacheStrategyTestSetup(t *testing.T, strategyID int64) fun
 func openAIPassthroughCacheStrategyGroup(strategyID, groupID int64) *Group {
 	return &Group{
 		ID:              groupID,
-		Platform:        PlatformOpenAI,
+		Platform:        PlatformAnthropic,
 		CacheStrategyID: &strategyID,
 	}
 }

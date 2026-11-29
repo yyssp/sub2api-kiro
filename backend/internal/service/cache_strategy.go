@@ -54,7 +54,28 @@ var (
 		"CACHE_STRATEGY_NOT_FOUND",
 		"cache strategy not found",
 	)
+	ErrCacheStrategyPlatformMismatch = infraerrors.BadRequest(
+		"CACHE_STRATEGY_PLATFORM_MISMATCH",
+		"cache strategy platform must match the group platform; unbind incompatible groups before changing platform",
+	)
 )
+
+func CacheStrategyMatchesGroupPlatform(config CacheStrategyConfig, platform string) bool {
+	protocol := normalizeCacheProtocol(config.Protocol)
+	return (protocol == PlatformAnthropic || protocol == PlatformGemini) && protocol == platform
+}
+
+func ValidateCacheStrategyGroupPlatform(strategy *CacheStrategy, group Group) error {
+	if strategy != nil && CacheStrategyMatchesGroupPlatform(strategy.Config, group.Platform) {
+		return nil
+	}
+	metadata := map[string]string{"group_id": strconv.FormatInt(group.ID, 10), "group_platform": group.Platform}
+	if strategy != nil {
+		metadata["cache_strategy_id"] = strconv.FormatInt(strategy.ID, 10)
+		metadata["strategy_platform"] = normalizeCacheProtocol(strategy.Config.Protocol)
+	}
+	return ErrCacheStrategyPlatformMismatch.WithMetadata(metadata)
+}
 
 // ErrCacheStrategyBoundToGroups is returned when an administrator attempts to
 // delete a strategy that is still referenced by one or more groups. Keeping
@@ -757,6 +778,25 @@ func (s *CacheStrategyService) Update(ctx context.Context, strategy *CacheStrate
 	if err != nil {
 		return nil, err
 	}
+	previous, err := s.repo.GetByID(ctx, strategy.ID)
+	if err != nil {
+		return nil, err
+	}
+	if previous == nil {
+		return nil, ErrCacheStrategyNotFound
+	}
+	if normalizeCacheProtocol(previous.Config.Protocol) != c.Protocol {
+		groups, err := s.repo.ListBoundGroups(ctx, strategy.ID)
+		if err != nil {
+			return nil, err
+		}
+		candidate := &CacheStrategy{ID: strategy.ID, Config: c}
+		for _, group := range groups {
+			if err := ValidateCacheStrategyGroupPlatform(candidate, group); err != nil {
+				return nil, err
+			}
+		}
+	}
 	strategy.Config, strategy.Revision = c, strategy.Revision+1
 	if casRepo, ok := s.repo.(cacheStrategyCASRepository); ok && expectedRevision > 0 {
 		updated, err := casRepo.UpdateIfRevision(ctx, strategy, expectedRevision)
@@ -805,6 +845,9 @@ func (s *CacheStrategyService) SetEnabled(ctx context.Context, id int64, enabled
 }
 
 func (s *CacheStrategyService) BindGroups(ctx context.Context, id int64, groupIDs []int64) error {
+	if err := s.validateGroupPlatforms(ctx, id, groupIDs); err != nil {
+		return err
+	}
 	// Perform a friendly preflight before entering the repository transaction.
 	// The repository repeats this check under row locks so concurrent bind
 	// requests cannot bypass the one-strategy-per-group invariant. Reapplying
@@ -855,6 +898,9 @@ func (s *CacheStrategyService) BindGroups(ctx context.Context, id int64, groupID
 // strict BindGroups operation. The repository performs the replacement
 // atomically under row locks.
 func (s *CacheStrategyService) ReplaceGroups(ctx context.Context, id int64, groupIDs []int64) error {
+	if err := s.validateGroupPlatforms(ctx, id, groupIDs); err != nil {
+		return err
+	}
 	var oldGroupIDs []int64
 	if s.authCacheInvalidator != nil {
 		oldGroups, err := s.repo.ListBoundGroups(ctx, id)
@@ -894,6 +940,33 @@ func (s *CacheStrategyService) ReplaceGroups(ctx context.Context, id int64, grou
 	// Replacement can remove bindings as well as add them. Invalidate both the
 	// old and desired sets so auth/group snapshots cannot retain stale policy.
 	s.invalidateAuthCacheForGroupIDs(ctx, oldGroupIDs, groupIDs)
+	return nil
+}
+
+func (s *CacheStrategyService) validateGroupPlatforms(ctx context.Context, id int64, groupIDs []int64) error {
+	strategy, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if strategy == nil {
+		return ErrCacheStrategyNotFound
+	}
+	groups, err := s.repo.GetGroupBindings(ctx, groupIDs)
+	if err != nil {
+		return err
+	}
+	found := make(map[int64]bool, len(groups))
+	for _, group := range groups {
+		found[group.ID] = true
+		if err := ValidateCacheStrategyGroupPlatform(strategy, group); err != nil {
+			return err
+		}
+	}
+	for _, id := range groupIDs {
+		if id > 0 && !found[id] {
+			return ErrGroupNotFound
+		}
+	}
 	return nil
 }
 

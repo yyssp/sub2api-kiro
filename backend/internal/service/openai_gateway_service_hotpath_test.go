@@ -368,7 +368,7 @@ func TestOpenAIGatewayService_Forward_ResponsesCachePlanUsesResponsesEstimator(t
 	})
 	defer GlobalCacheStrategyRegistry().Delete(strategyID)
 
-	group := &Group{ID: 99011, Platform: PlatformOpenAI, CacheStrategyID: &strategyID}
+	group := &Group{ID: 99011, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	body := []byte(`{"model":"gpt-5.4","instructions":"You are a stable coding assistant for cache regression.","input":[{"role":"user","content":"Keep the Responses prefix stable."}],"metadata":{"session_id":"responses-estimator"},"stream":false}`)
 	require.Greater(t, estimateOpenAIResponsesInputTokens(context.Background(), body), estimateKiroInputTokens(context.Background(), anthropictokenizer.AlgorithmOfficial, body))
 

@@ -114,7 +114,7 @@ func remoteTestCacheGroup(t *testing.T) *Group {
 	cfg.MinCacheableTokens = 0
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: strategyID, Name: "Kiro remote test", Enabled: true, Revision: 1, Config: cfg})
 	t.Cleanup(func() { GlobalCacheStrategyRegistry().Delete(strategyID) })
-	return &Group{ID: 992102, Platform: PlatformKiro, CacheStrategyID: &strategyID}
+	return &Group{ID: 992102, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 }
 
 // 双节点：节点 A 写入远端后，无本地状态的节点 B 通过远端命中；

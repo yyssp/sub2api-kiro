@@ -64,7 +64,7 @@ func TestCursorAccountGetsCachePlan(t *testing.T) {
 	strategyID := int64(970101)
 	putCursorCacheStrategy(t, strategyID)
 
-	group := &Group{ID: 9702, Platform: PlatformCursor, CacheStrategyID: &strategyID}
+	group := &Group{ID: 9702, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9703, Platform: PlatformCursor}
 	svc := &GatewayService{}
 
@@ -80,7 +80,7 @@ func TestCursorCacheActuallyHitsAcrossTurns(t *testing.T) {
 	strategyID := int64(970201)
 	putCursorCacheStrategy(t, strategyID)
 
-	group := &Group{ID: 9704, Platform: PlatformCursor, CacheStrategyID: &strategyID}
+	group := &Group{ID: 9704, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9705, Platform: PlatformCursor}
 	svc := &GatewayService{}
 
@@ -108,7 +108,7 @@ func TestCursorCacheTokensReachUsage(t *testing.T) {
 	strategyID := int64(970301)
 	putCursorCacheStrategy(t, strategyID)
 
-	group := &Group{ID: 9706, Platform: PlatformCursor, CacheStrategyID: &strategyID}
+	group := &Group{ID: 9706, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9707, Platform: PlatformCursor}
 
 	var merged ClaudeUsage

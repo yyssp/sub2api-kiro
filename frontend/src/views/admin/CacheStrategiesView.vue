@@ -1661,7 +1661,7 @@
 
           <GroupSelector
             v-model="selectedGroupIds"
-            :groups="groups"
+            :groups="compatibleGroups"
             :label="t('admin.cacheStrategies.boundGroups')"
             :disabled-group-ids="disabledGroupIds"
             searchable="auto"
@@ -1951,6 +1951,14 @@ const filteredItems = computed(() => {
 });
 
 const editingStrategyId = computed(() => editing.value?.id ?? 0);
+const compatibleGroups = computed(() => groups.value.filter(
+  group => editing.value && group.platform === cacheStrategyProtocol(editing.value.config),
+));
+
+watch(compatibleGroups, (available) => {
+  const allowed = new Set(available.map(group => group.id));
+  selectedGroupIds.value = selectedGroupIds.value.filter(id => allowed.has(id));
+});
 
 const disabledGroupIds = computed(() =>
   groups.value
@@ -2140,7 +2148,9 @@ async function edit(item: CacheStrategy) {
   try {
     const bound = await api.groups(item.id);
     if (bindingLoadVersion.value !== loadVersion) return;
-    selectedGroupIds.value = bound.map(group => group.id);
+    selectedGroupIds.value = bound
+      .filter(group => editing.value && group.platform === cacheStrategyProtocol(editing.value.config))
+      .map(group => group.id);
     bindingsReady.value = true;
   } catch (e: any) {
     if (bindingLoadVersion.value !== loadVersion) return;
@@ -2225,7 +2235,8 @@ async function save() {
 
   try {
     const item = editing.value;
-    const desiredGroupIds = [...selectedGroupIds.value];
+    const allowedGroupIds = new Set(compatibleGroups.value.map(group => group.id));
+    const desiredGroupIds = selectedGroupIds.value.filter(id => allowedGroupIds.has(id));
     const payload = {
       name: item.name,
       description: item.description,

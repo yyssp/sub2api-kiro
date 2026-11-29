@@ -138,7 +138,7 @@ func TestAdvancedCacheStableSegmentPartialWriteAndSuccess(t *testing.T) {
 	cfg.AllowDerivedSession = true
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Name: "stable", Enabled: true, Revision: 1, Config: cfg})
 	t.Cleanup(func() { GlobalCacheStrategyRegistry().Delete(id) })
-	group := &Group{ID: 98137, CacheStrategyID: &id}
+	group := &Group{ID: 98137, Platform: PlatformAnthropic, CacheStrategyID: &id}
 	account := &Account{ID: 98137, Platform: PlatformAnthropic}
 	system := make([]map[string]any, 8)
 	for i := range system {

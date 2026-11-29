@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CacheStrategiesView from '../CacheStrategiesView.vue'
 import { createDefaultCacheStrategyConfig } from '../cacheStrategyTemplates'
 
-const { api, showError } = vi.hoisted(() => ({api: {list: vi.fn(), groups: vi.fn(), create: vi.fn(), update: vi.fn(), replaceGroups: vi.fn(), bindGroups: vi.fn()}, showError: vi.fn()}))
+const { api, showError, listGroups } = vi.hoisted(() => ({api: {list: vi.fn(), groups: vi.fn(), create: vi.fn(), update: vi.fn(), replaceGroups: vi.fn(), bindGroups: vi.fn()}, showError: vi.fn(), listGroups: vi.fn()}))
 vi.mock('@/api/admin/cacheStrategies', () => ({default: api}))
-vi.mock('@/api/admin/groups', () => ({default: {getAllIncludingInactive: vi.fn().mockResolvedValue([])}}))
+vi.mock('@/api/admin/groups', () => ({default: {getAllIncludingInactive: listGroups}}))
 vi.mock('@/stores/app', () => ({useAppStore: () => ({showSuccess: vi.fn(),showError})}))
 vi.mock('vue-i18n', async () => ({...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),useI18n: () => ({t: (key: string) => key})}))
 const passthrough = defineComponent({template: '<div><slot/><slot name="filters"/><slot name="table"/><slot name="footer"/></div>'})
@@ -21,7 +21,7 @@ async function clickText(wrapper: ReturnType<typeof mountView>, text: string) {
  const button=wrapper.findAll('button').find(b=>b.text()===text)
  expect(button).toBeTruthy();await button!.trigger('click');await flushPromises()
 }
-beforeEach(()=>{vi.clearAllMocks();api.list.mockResolvedValue([]);api.groups.mockResolvedValue([]);api.create.mockResolvedValue(row(20));api.update.mockResolvedValue(row(20,2));api.replaceGroups.mockResolvedValue(undefined)})
+beforeEach(()=>{vi.clearAllMocks();listGroups.mockResolvedValue([{id:8,name:'Claude',platform:'anthropic'},{id:9,name:'Gemini',platform:'gemini'},{id:10,name:'OpenAI',platform:'openai'}]);api.list.mockResolvedValue([]);api.groups.mockResolvedValue([]);api.create.mockResolvedValue(row(20));api.update.mockResolvedValue(row(20,2));api.replaceGroups.mockResolvedValue(undefined)})
 describe('cache strategy editor recovery',()=>{
  it('retries binding after create without creating a second strategy',async()=>{
   const w=mountView();await flushPromises();await clickText(w,'admin.cacheStrategies.create')
@@ -31,7 +31,7 @@ describe('cache strategy editor recovery',()=>{
   w.unmount()
  })
  it('uses the new revision when update succeeds but bindings fail',async()=>{
-  api.list.mockResolvedValue([row(20)]);api.groups.mockResolvedValue([{id:8}]);const w=mountView();await flushPromises();await clickText(w,'common.edit')
+  api.list.mockResolvedValue([row(20)]);api.groups.mockResolvedValue([{id:8,platform:'anthropic'}]);const w=mountView();await flushPromises();await clickText(w,'common.edit')
   api.replaceGroups.mockRejectedValueOnce(new Error('conflict'));await w.find('form').trigger('submit');await flushPromises();await w.find('form').trigger('submit');await flushPromises()
   expect(api.update.mock.calls[1][1].expected_revision).toBe(2);expect(api.replaceGroups.mock.calls[1]).toEqual([20,[8]]);w.unmount()
  })
@@ -76,4 +76,31 @@ it('ignores hidden jitter settings when saving a multiplier strategy', async () 
  await w.find('form').trigger('submit');await flushPromises()
  expect(api.update).toHaveBeenCalled()
  w.unmount()
+})
+
+it('shows only groups on the selected platform and removes selections when switching', async () => {
+ const w=mountView();await flushPromises();await clickText(w,'admin.cacheStrategies.create')
+ const groups=w.findComponent({name:'GroupSelector'})
+ expect(groups.props('groups').map((g: {id:number})=>g.id)).toEqual([8])
+ groups.vm.$emit('update:modelValue',[8]);await flushPromises()
+ const platform=w.find('#cache-strategy-platform')
+ await platform.setValue('gemini');await flushPromises()
+ expect(groups.props('groups').map((g: {id:number})=>g.id)).toEqual([9])
+ expect(groups.props('modelValue')).toEqual([])
+ await platform.setValue('anthropic');await flushPromises()
+ expect(groups.props('groups').map((g: {id:number})=>g.id)).toEqual([8])
+ expect(groups.props('modelValue')).toEqual([])
+ w.unmount()
+})
+
+it('drops legacy bindings to other platforms when editing and saving', async () => {
+ const item=row(20);item.config=createDefaultCacheStrategyConfig('prefix','gemini')
+ api.list.mockResolvedValue([item]);api.groups.mockResolvedValue([{id:8,platform:'anthropic'},{id:9,platform:'gemini'}])
+ api.update.mockResolvedValue({...item,revision:2})
+ const w=mountView();await flushPromises();await clickText(w,'common.edit')
+ const groups=w.findComponent({name:'GroupSelector'})
+ expect(groups.props('groups').map((g: {id:number})=>g.id)).toEqual([9])
+ expect(groups.props('modelValue')).toEqual([9])
+ await w.find('form').trigger('submit');await flushPromises()
+ expect(api.replaceGroups).toHaveBeenCalledWith(20,[9]);w.unmount()
 })

@@ -54,7 +54,7 @@ func TestCacheParameterAnthropicModelOverrideChangesEligibility(t *testing.T) {
 	id := int64(907771)
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Name: "parameter gate", Enabled: true, Revision: 1, Config: cfg})
 	defer GlobalCacheStrategyRegistry().Delete(id)
-	group := &Group{ID: 907771, CacheStrategyID: &id}
+	group := &Group{ID: 907771, Platform: PlatformAnthropic, CacheStrategyID: &id}
 	account := &Account{ID: 907771, Platform: PlatformAnthropic}
 	body, _ := json.Marshal(map[string]any{"metadata": map[string]any{"session_id": "minimum"}, "system": strings.Repeat("stable prefix ", 500), "messages": []any{map[string]any{"role": "user", "content": "question"}}})
 	plan := (&GatewayService{}).prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-5", 4000)

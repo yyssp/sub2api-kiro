@@ -25,8 +25,8 @@ func (s *cacheStrategyHandlerRepoStub) Create(context.Context, *service.CacheStr
 	panic("unexpected Create call")
 }
 
-func (s *cacheStrategyHandlerRepoStub) GetByID(context.Context, int64) (*service.CacheStrategy, error) {
-	panic("unexpected GetByID call")
+func (s *cacheStrategyHandlerRepoStub) GetByID(_ context.Context, id int64) (*service.CacheStrategy, error) {
+	return &service.CacheStrategy{ID: id, Config: service.DefaultCacheStrategyConfig(service.CacheStrategyKindPrefix)}, nil
 }
 
 func (s *cacheStrategyHandlerRepoStub) List(context.Context, string) ([]service.CacheStrategy, error) {
@@ -55,6 +55,9 @@ func (s *cacheStrategyHandlerRepoStub) ListBoundGroups(context.Context, int64) (
 func (s *cacheStrategyHandlerRepoStub) GetGroupBindings(_ context.Context, groupIDs []int64) ([]service.Group, error) {
 	byID := make(map[int64]service.Group, len(s.boundGroups))
 	for _, group := range s.boundGroups {
+		if group.Platform == "" {
+			group.Platform = service.PlatformAnthropic
+		}
 		byID[group.ID] = group
 	}
 	out := make([]service.Group, 0, len(groupIDs))

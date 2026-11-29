@@ -16,7 +16,11 @@ func effectiveCacheStrategyForGroup(group *Group) *CacheStrategy {
 	if group == nil || group.CacheStrategyID == nil || *group.CacheStrategyID <= 0 {
 		return nil
 	}
-	return GlobalCacheStrategyRegistry().Get(*group.CacheStrategyID)
+	strategy := GlobalCacheStrategyRegistry().Get(*group.CacheStrategyID)
+	if strategy == nil || !CacheStrategyMatchesGroupPlatform(strategy.Config, group.Platform) {
+		return nil
+	}
+	return strategy
 }
 
 func effectiveCacheStrategyConfig(group *Group) (CacheStrategyConfig, bool) {
@@ -36,7 +40,8 @@ func effectiveCacheStrategyConfig(group *Group) (CacheStrategyConfig, bool) {
 // reclassify any input as cache_read after an account switch; that is not a
 // real cache hit and must not override the new group-bound policy.
 func hasBoundCacheStrategy(group *Group) bool {
-	return effectiveCacheStrategyForGroup(group) != nil
+	return group != nil && group.CacheStrategyID != nil && *group.CacheStrategyID > 0 &&
+		GlobalCacheStrategyRegistry().Get(*group.CacheStrategyID) != nil
 }
 
 // cacheStrategySnapshotForAPIKey returns the effective strategy identity that
