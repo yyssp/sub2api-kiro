@@ -232,3 +232,9 @@ func TestContentModerationHandlerGetCyberPolicyRequestAuditRejectsInvalidID(t *t
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
 	require.Zero(t, repo.calls)
 }
+
+func TestContentModerationHandlerGroupPolicyActionsAreFilterable(t *testing.T) {
+	for _, action := range []string{service.SecurityPolicyActionBlock, service.SecurityPolicyActionSessionBlock} {
+		require.True(t, isValidContentModerationAction(action))
+	}
+}

@@ -278,6 +278,21 @@ describe('admin RiskControlView', () => {
     expect(badge!.classes()).not.toContain('bg-amber-100')
   })
 
+  it.each([
+    ['security_policy_block', false, 'blockRequest', 'bg-red-100'],
+    ['security_policy_session_block', false, 'blockSession', 'bg-red-100'],
+    ['security_policy_block', true, 'overturned', 'bg-amber-100'],
+  ] as const)('renders group policy outcome %s (overturned=%s)', async (action, overturned, label, color) => {
+    const row = {id: 81, action, overturned, flagged: true, category_scores: {}, threshold_snapshot: {}, created_at: '2026-11-30T00:00:00Z'};
+    listLogs.mockResolvedValue({items: [row], total: 1, page: 1, page_size: 20, pages: 1});
+    const wrapper = mount(RiskControlView, {global: {stubs: {AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true}}});
+    await flushPromises();
+    const badge = wrapper.get('[data-test="result-badge-81"]');
+    expect(badge.text()).toBe(`admin.riskControl.secpol.${label}`);
+    expect(badge.classes()).toContain(color);
+    wrapper.unmount();
+  });
+
   it('shows an empty key panel for an unconfigured draft engine', async () => {
     getStatus.mockResolvedValue({ ...runtimeStatus(), api_key_statuses: [{ masked: '********oa01', configured: true, status: 'ok' }] })
     const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
