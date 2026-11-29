@@ -33,6 +33,8 @@ Kiro 只是其中一个 Claude Code-compatible 协议入口。策略名称、类
 
 [configuration-simplification.md](configuration-simplification.md) 记录重复边界、TTL 与流式例外的精简建议。当前为设计建议，不替代已发布策略的运行行为。
 
+[新的 worktree 精简验证](simplification-validation.md) 记录实验状态、范围与证据。
+
 ## 阅读顺序
 
 1. `design.md`：最终领域模型、参考策略拆解、公式、scope、协议差异、页面和后端设计。
