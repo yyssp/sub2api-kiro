@@ -11,7 +11,14 @@ try:
  for protocol in ['anthropic','gemini']:
   for stream in [False,True]:
    case=r.setup(protocol,'usage_multiplier','security-'+str(stream),patch={'usage_multiplier':{'input':{'multiplier':0.5},'output':{'threshold_tokens':1000,'multiplier':1.5}}})
-   gid=case['group']['id'];sid=case['id'];r.api('PUT',f'/admin/groups/{gid}',{'security_policy_enabled':True,'security_policy_mode':'block_session','security_policy_email_enabled':False})
+   gid=case['group']['id'];sid=case['id']
+   cfg=r.api('GET',f'/admin/cache-strategies/defaults?protocol={protocol}&kind=prefix')
+   other=r.api('POST','/admin/cache-strategies',{'name':case['name']+'-other','config':cfg,'enabled':True});r.resources.append(('strategy',other['id']))
+   for binding_path in [f'/admin/cache-strategies/{other["id"]}/groups',f'/admin/cache-strategies/{other["id"]}/groups/replace',f'/admin/groups/{gid}']:
+    payload={'cache_strategy_id':other['id']} if binding_path.startswith('/admin/groups/') else {'group_ids':[gid]}
+    status,_,_=r.request('PUT','/api/v1'+binding_path,payload,token=r.admin);assert status==409,(binding_path,status)
+   group=r.api('GET',f'/admin/groups/{gid}');assert group['cache_strategy_id']==case['strategy']['id']
+   r.api('PUT',f'/admin/groups/{gid}',{'security_policy_enabled':True,'security_policy_mode':'block_session','security_policy_email_enabled':False})
    # A custom token keeps the fixture independent from the builtin keyword package.
    word=r.api('POST','/admin/security-policy/keywords',{'group_id':gid,'keyword':'isolationdeny987','category':'custom'})
    clean=r.body(case,stream,sid)
@@ -37,7 +44,7 @@ try:
    r.api('PUT',f'/admin/groups/{gid}',{'security_policy_enabled':False})
    rec3=r.forward(case,stream,sid,body=hit);r.verify_db(case,[rec,rec2,rec3])
    r.api('DELETE',f'/admin/security-policy/keywords/{word["id"]}')
-   r.checkpoints.append({'protocol':protocol,'stream':stream,'blockedBeforeDispatch':True,'noBlockedUsage':True,'unblock':True,'requestMode':True,'disabledBypass':True,'wireDbConsistent':True})
+   r.checkpoints.append({'protocol':protocol,'stream':stream,'blockedBeforeDispatch':True,'noBlockedUsage':True,'unblock':True,'requestMode':True,'disabledBypass':True,'singleStrategyBinding':True,'wireDbConsistent':True})
    print('PASS',protocol,stream,'block/session/unblock/request-only/wire=db',flush=True)
  # Reject malformed configuration and preserve the stored mode.
  status,_,_=r.request('PUT',f'/api/v1/admin/groups/{gid}',{'security_policy_mode':'invalid'},token=r.admin);assert status==400,status

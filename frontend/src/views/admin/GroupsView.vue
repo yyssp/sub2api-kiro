@@ -5036,7 +5036,13 @@ const cacheStrategyOptionsForPlatform = (platform: string) => [
   })),
 ];
 const createCacheStrategyOptions = computed(() => cacheStrategyOptionsForPlatform(createForm.platform));
-const editCacheStrategyOptions = computed(() => cacheStrategyOptionsForPlatform(editForm.platform));
+const editCacheStrategyOptions = computed(() => {
+  const currentStrategyId = editingGroup.value?.cache_strategy_id;
+  return cacheStrategyOptionsForPlatform(editForm.platform).map(option => ({
+    ...option,
+    disabled: !!currentStrategyId && option.value !== null && option.value !== currentStrategyId,
+  }));
+});
 
 // 固定账号获取 Codex Model Manifest（仅 openai 分组编辑对话框）
 type CodexManifestAccountsFieldExpose = {

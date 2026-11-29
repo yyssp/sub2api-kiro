@@ -1305,3 +1305,26 @@ func (s *GroupRepoSuite) TestDelete_SoftDeletedGroup_lockForUpdate() {
 	s.Require().Error(err, "should fail to get soft-deleted group")
 	s.Require().ErrorIs(err, service.ErrGroupNotFound)
 }
+
+func (s *GroupRepoSuite) TestCacheStrategyCannotOverwriteConcurrentOwner() {
+	first, err := s.tx.Client().CacheStrategy.Create().SetName("binding-first").SetConfig(map[string]any{"kind": "disabled", "protocol": "anthropic"}).Save(s.ctx)
+	s.Require().NoError(err)
+	second, err := s.tx.Client().CacheStrategy.Create().SetName("binding-second").SetConfig(map[string]any{"kind": "disabled", "protocol": "anthropic"}).Save(s.ctx)
+	s.Require().NoError(err)
+	candidate := &service.Group{Name: "binding-cas", Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 1, SubscriptionType: service.SubscriptionTypeStandard}
+	s.Require().NoError(s.repo.Create(s.ctx, candidate))
+	stale, err := s.repo.GetByIDLite(s.ctx, candidate.ID)
+	s.Require().NoError(err)
+	candidate.CacheStrategyID = &first.ID
+	s.Require().NoError(s.repo.Update(s.ctx, candidate))
+	stale.CacheStrategyID = &second.ID
+	err = s.repo.Update(s.ctx, stale)
+	s.Require().ErrorIs(err, service.ErrCacheStrategyGroupConflict)
+	actual, err := s.repo.GetByIDLite(s.ctx, candidate.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(first.ID, *actual.CacheStrategyID)
+	actual.CacheStrategyID = nil
+	s.Require().NoError(s.repo.Update(s.ctx, actual))
+	actual.CacheStrategyID = &second.ID
+	s.Require().NoError(s.repo.Update(s.ctx, actual))
+}

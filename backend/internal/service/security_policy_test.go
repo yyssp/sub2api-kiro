@@ -610,7 +610,10 @@ func TestSecurityPolicyTranscriptBlockKeepsCleanSharedPrefix(t *testing.T) {
 			if err := json.Unmarshal(blocked, &payload); err != nil {
 				t.Fatal(err)
 			}
-			messages := payload["messages"].([]any)
+			messages, ok := payload["messages"].([]any)
+			if !ok {
+				t.Fatal("missing messages")
+			}
 			for i := 0; i < 300; i++ {
 				messages = append(messages, map[string]string{"role": "assistant", "content": "padding"}, map[string]string{"role": "user", "content": "continue"})
 			}
