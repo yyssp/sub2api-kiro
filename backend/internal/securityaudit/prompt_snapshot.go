@@ -21,39 +21,75 @@ var (
 	phonePattern  = regexp.MustCompile(`(?:\+?\d[\d\s().-]{8,}\d)`)
 )
 
+// Kept only so workers can finish jobs enqueued by versions that moved the
+// latest user segment ahead of the original message order.
 const promptAuditPrioritySeparator = "\x00SUB2API_PROMPT_AUDIT_PRIORITY_END\x00"
 
 type promptSegment struct {
-	text string
-	user bool
-	role string
+	text              string
+	user              bool
+	role              string
+	auditContinuation bool
+	safeguardExcluded bool
 }
 
 func ExtractPromptSnapshot(req Request) (PromptSnapshot, error) {
-	return extractPromptSnapshot(req, false)
+	return extractPromptSnapshot(req, false, false)
+}
+
+func ExtractPromptSnapshotForEndpoints(req Request, endpoints []ActiveEndpoint) (PromptSnapshot, error) {
+	return extractPromptSnapshot(req, promptAuditPoolExcludesToolAndAttachments(endpoints), false)
 }
 
 // ExtractBlockingPromptSnapshot builds the narrow, low-latency blocking input
 // when configured. Asynchronous auditing always uses ExtractPromptSnapshot so
 // the complete client-controlled transcript is retained for review.
 func ExtractBlockingPromptSnapshot(req Request, latestTurnOnly bool) (PromptSnapshot, error) {
-	return extractPromptSnapshot(req, latestTurnOnly)
+	return extractPromptSnapshot(req, false, latestTurnOnly)
 }
 
-func extractPromptSnapshot(req Request, latestTurnOnly bool) (PromptSnapshot, error) {
+// ExtractBlockingPromptSnapshotForEndpoints applies both the endpoint-specific
+// structured-message safety filter and the optional low-latency turn scope.
+func ExtractBlockingPromptSnapshotForEndpoints(req Request, endpoints []ActiveEndpoint, latestTurnOnly bool) (PromptSnapshot, error) {
+	return extractPromptSnapshot(req, promptAuditPoolExcludesToolAndAttachments(endpoints), latestTurnOnly)
+}
+
+func extractPromptSnapshot(req Request, excludeToolAndAttachments, latestTurnOnly bool) (PromptSnapshot, error) {
 	var document any
 	if err := json.Unmarshal(req.Body, &document); err != nil {
 		return PromptSnapshot{}, errors.New("prompt audit request JSON is invalid")
 	}
 	extracted := extractProtocolSegments(req.Protocol, document)
-	segments := normalizeSegmentsLatestUserFirst(extracted)
-	if latestTurnOnly {
-		segments = blockingSegmentsLatestUserAndPreviousOutput(extracted)
+	if excludeToolAndAttachments {
+		extracted = safeguardAuditableSegments(extracted)
 	}
-	if len(segments) == 0 {
+	normalized := normalizePromptSegments(extracted)
+	if len(normalized) == 0 {
 		return PromptSnapshot{}, ErrNoPromptText
 	}
-	scanText, metadataText := buildPrioritizedScanText(segments)
+	// System One has no ordered conversation; keep its evaluated state first.
+	if strings.EqualFold(strings.TrimSpace(req.Protocol), "typesafe_systemone") && len(normalized) > 1 {
+		normalized = append([]promptSegment{normalized[len(normalized)-1]}, normalized[:len(normalized)-1]...)
+	}
+	selected := normalized
+	prioritizeScan := false
+	if latestTurnOnly {
+		if latestUserSegmentStart(normalized) >= 0 {
+			selected = blockingPromptSegmentsLatestUserAndPreviousOutput(normalized)
+			prioritizeScan = true
+		}
+	}
+	if len(selected) == 0 {
+		return PromptSnapshot{}, ErrNoPromptText
+	}
+	orderedText := make([]string, 0, len(selected))
+	for _, segment := range selected {
+		orderedText = append(orderedText, segment.text)
+	}
+	scanText, metadataText := strings.Join(orderedText, "\n\n"), strings.Join(orderedText, "\n\n")
+	if prioritizeScan {
+		scanText, metadataText = buildPrioritizedScanText(orderedText)
+	}
 	digest := sha256.Sum256([]byte(metadataText))
 	stage := strings.TrimSpace(req.Stage)
 	if stage == "" {
@@ -66,9 +102,28 @@ func extractPromptSnapshot(req Request, latestTurnOnly bool) (PromptSnapshot, er
 		Endpoint: req.Endpoint, Protocol: req.Protocol, Model: req.Model,
 		PromptHash: hex.EncodeToString(digest[:]), RedactedPreview: BuildPromptPreview(metadataText, DefaultPromptPreviewMaxRunes),
 		FullPrompt:   BuildFullPrompt(metadataText, DefaultFullPromptMaxRunes),
-		PromptLength: utf8.RuneCountInString(metadataText), MessageCount: len(segments), Stage: stage,
-		ScanText: scanText,
+		PromptLength: utf8.RuneCountInString(metadataText), MessageCount: len(selected), Stage: stage,
+		ScanText: scanText, AuditMessages: promptAuditMessages(selected),
 	}, nil
+}
+
+// Prompt Audit persists one transient scan payload for the whole priority pool.
+// When GPT-OSS Safeguard is enabled anywhere in that pool, exclude tool output
+// and attachment blocks for every failover target so they can never reach the
+// Safeguard endpoint. Text from user, system, developer, and assistant messages
+// remains auditable.
+func promptAuditPoolExcludesToolAndAttachments(endpoints []ActiveEndpoint) bool {
+	return promptAuditPoolUsesStructuredMessages(endpoints)
+}
+
+func safeguardAuditableSegments(segments []promptSegment) []promptSegment {
+	result := make([]promptSegment, 0, len(segments))
+	for _, segment := range segments {
+		if !segment.safeguardExcluded {
+			result = append(result, segment)
+		}
+	}
+	return result
 }
 
 // DefaultPromptPreviewMaxRunes caps how much sanitized prompt text may be
@@ -227,8 +282,14 @@ func extractMessages(value any, wantedRoles ...string) []promptSegment {
 			continue
 		}
 		texts := contentTexts(message["content"])
-		for _, text := range texts {
-			result = append(result, promptSegment{text: text, user: role == "user", role: role})
+		for index, text := range texts {
+			result = append(result, promptSegment{
+				text:              text,
+				user:              role == "user",
+				role:              role,
+				auditContinuation: index > 0,
+				safeguardExcluded: isToolRole(role),
+			})
 		}
 	}
 	return result
@@ -238,12 +299,12 @@ func extractInstructions(value any) []promptSegment {
 	switch typed := value.(type) {
 	case string:
 		if text := strings.TrimSpace(typed); text != "" {
-			return []promptSegment{{text: text, role: "system"}}
+			return []promptSegment{{text: text, role: "developer"}}
 		}
 	case []any:
-		return systemPromptSegments(contentTexts(typed))
+		return developerPromptSegments(contentTexts(typed))
 	case map[string]any:
-		return systemPromptSegments(contentTexts(typed))
+		return developerPromptSegments(contentTexts(typed))
 	}
 	return nil
 }
@@ -277,12 +338,26 @@ func extractResponses(value any) []promptSegment {
 				if role != "" && !isClientInstructionRole(role) {
 					continue
 				}
+				typeName := strings.ToLower(stringValue(entry["type"]))
+				safeguardExcluded := isToolRole(role) || isResponseToolOutputType(typeName)
+				auditRole := responseAuditRole(role, typeName)
 				if content, exists := entry["content"]; exists {
-					for _, text := range contentTexts(content) {
-						result = append(result, promptSegment{text: text, user: role == "" || role == "user", role: role})
+					for index, text := range contentTexts(content) {
+						result = append(result, promptSegment{
+							text:              text,
+							user:              auditRole == "user",
+							role:              auditRole,
+							auditContinuation: index > 0,
+							safeguardExcluded: safeguardExcluded,
+						})
 					}
 				} else if text := stringValue(entry["text"]); text != "" {
-					result = append(result, promptSegment{text: text, user: role == "" || role == "user", role: role})
+					result = append(result, promptSegment{
+						text:              text,
+						user:              auditRole == "user",
+						role:              auditRole,
+						safeguardExcluded: safeguardExcluded,
+					})
 				}
 			}
 		}
@@ -292,10 +367,46 @@ func extractResponses(value any) []promptSegment {
 		if role != "" && !isClientInstructionRole(role) {
 			return nil
 		}
-		return promptSegmentsForRole(contentTexts(typed["content"]), role)
+		typeName := strings.ToLower(stringValue(typed["type"]))
+		texts := contentTexts(typed["content"])
+		auditRole := responseAuditRole(role, typeName)
+		result := make([]promptSegment, 0, len(texts))
+		for index, text := range texts {
+			result = append(result, promptSegment{
+				text:              text,
+				user:              auditRole == "user",
+				role:              auditRole,
+				auditContinuation: index > 0,
+				safeguardExcluded: isToolRole(role) || isResponseToolOutputType(typeName),
+			})
+		}
+		return result
 	default:
 		return nil
 	}
+}
+
+func responseAuditRole(role, typeName string) string {
+	role = strings.ToLower(strings.TrimSpace(role))
+	switch role {
+	case "model":
+		return "assistant"
+	case "system", "developer", "assistant", "user", "tool":
+		return role
+	}
+	if strings.EqualFold(strings.TrimSpace(typeName), "output_text") {
+		return "assistant"
+	}
+	return "user"
+}
+
+func isResponseToolOutputType(typeName string) bool {
+	typeName = strings.ToLower(strings.TrimSpace(typeName))
+	return typeName == "tool_result" || strings.HasSuffix(typeName, "_call_output")
+}
+
+func isToolRole(role string) bool {
+	return strings.EqualFold(strings.TrimSpace(role), "tool")
 }
 
 func isClientInstructionRole(role string) bool {
@@ -328,15 +439,47 @@ func extractGemini(value any) []promptSegment {
 			continue
 		}
 		parts, _ := content["parts"].([]any)
+		textIndex := 0
+		auditRole := geminiAuditRole(role)
 		for _, part := range parts {
 			if object, ok := part.(map[string]any); ok {
 				if text := stringValue(object["text"]); text != "" {
-					result = append(result, promptSegment{text: text, user: role == "" || role == "user", role: role})
+					result = append(result, promptSegment{
+						text:              text,
+						user:              auditRole == "user",
+						role:              auditRole,
+						auditContinuation: textIndex > 0,
+						safeguardExcluded: isToolRole(role) || isGeminiSafeguardExcludedPart(object),
+					})
+					textIndex++
 				}
 			}
 		}
 	}
 	return result
+}
+
+func geminiAuditRole(role string) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "model", "assistant":
+		return "assistant"
+	case "system", "developer":
+		return strings.ToLower(strings.TrimSpace(role))
+	default:
+		return "user"
+	}
+}
+
+func isGeminiSafeguardExcludedPart(part map[string]any) bool {
+	for _, key := range []string{
+		"inlineData", "inline_data", "fileData", "file_data",
+		"functionResponse", "function_response",
+	} {
+		if _, exists := part[key]; exists {
+			return true
+		}
+	}
+	return false
 }
 
 func extractGeminiRoot(root map[string]any) []promptSegment {
@@ -373,10 +516,17 @@ func extractGeminiSystemInstruction(value any) []promptSegment {
 	case map[string]any:
 		if parts, ok := typed["parts"].([]any); ok {
 			result := make([]promptSegment, 0, len(parts))
+			textIndex := 0
 			for _, part := range parts {
 				if object, ok := part.(map[string]any); ok {
 					if text := stringValue(object["text"]); text != "" {
-						result = append(result, promptSegment{text: text, role: "system"})
+						result = append(result, promptSegment{
+							text:              text,
+							role:              "system",
+							auditContinuation: textIndex > 0,
+							safeguardExcluded: isGeminiSafeguardExcludedPart(object),
+						})
+						textIndex++
 					}
 				}
 			}
@@ -494,7 +644,7 @@ func contentTexts(value any) []string {
 				continue
 			}
 			typeName := strings.ToLower(stringValue(object["type"]))
-			if typeName != "" && typeName != "text" && typeName != "input_text" && typeName != "output_text" {
+			if !isTextContentType(typeName) {
 				continue
 			}
 			if text := stringValue(object["text"]); text != "" {
@@ -503,6 +653,9 @@ func contentTexts(value any) []string {
 		}
 		return result
 	case map[string]any:
+		if !isTextContentType(stringValue(typed["type"])) {
+			return nil
+		}
 		if text := stringValue(typed["text"]); text != "" {
 			return []string{text}
 		}
@@ -510,39 +663,56 @@ func contentTexts(value any) []string {
 	return nil
 }
 
-func normalizeSegmentsLatestUserFirst(values []promptSegment) []string {
-	normalized := normalizedPromptSegments(values)
-	if len(normalized) == 0 {
-		return nil
+func isTextContentType(typeName string) bool {
+	switch strings.ToLower(strings.TrimSpace(typeName)) {
+	case "", "text", "input_text", "output_text":
+		return true
+	default:
+		return false
 	}
-	priorityIndex := len(normalized) - 1
-	for index := len(normalized) - 1; index >= 0; index-- {
-		if isUserSegment(normalized[index]) {
-			priorityIndex = index
-			break
-		}
-	}
-	result := make([]string, 0, len(normalized))
-	result = append(result, normalized[priorityIndex].text)
-	for index, segment := range normalized {
-		if index != priorityIndex {
-			result = append(result, segment.text)
-		}
-	}
-	return result
 }
 
-// blockingSegmentsLatestUserAndPreviousOutput limits synchronous guard input to
+func normalizePromptSegments(values []promptSegment) []promptSegment {
+	normalized := make([]promptSegment, 0, len(values))
+	for _, value := range values {
+		value.text = strings.TrimSpace(value.text)
+		if value.text != "" {
+			normalized = append(normalized, value)
+		}
+	}
+	return normalized
+}
+
+func promptAuditMessages(segments []promptSegment) []PromptAuditMessage {
+	messages := make([]PromptAuditMessage, 0, len(segments))
+	for _, segment := range segments {
+		role := strings.ToLower(strings.TrimSpace(segment.role))
+		if role == "model" {
+			role = "assistant"
+		}
+		if !isPromptAuditRole(role) {
+			continue
+		}
+		if segment.auditContinuation && len(messages) > 0 && messages[len(messages)-1].Role == role {
+			messages[len(messages)-1].Content += "\n\n" + segment.text
+			continue
+		}
+		messages = append(messages, PromptAuditMessage{Role: role, Content: segment.text})
+	}
+	return messages
+}
+
+// blockingPromptSegmentsLatestUserAndPreviousOutput limits synchronous guard input to
 // the current user turn and the nearest preceding assistant/model turn. It is
 // deliberately opt-in because full transcript scanning remains stronger at
 // finding client-controlled content placed in older or non-user messages.
-func blockingSegmentsLatestUserAndPreviousOutput(values []promptSegment) []string {
-	normalized := normalizedPromptSegments(values)
+func blockingPromptSegmentsLatestUserAndPreviousOutput(values []promptSegment) []promptSegment {
+	normalized := normalizePromptSegments(values)
 	latestUserStart := latestUserSegmentStart(normalized)
 	if latestUserStart < 0 {
 		// A request without user content cannot be narrowed safely. Preserve the
 		// established full-snapshot behavior for unusual protocol payloads.
-		return normalizeSegmentsLatestUserFirst(values)
+		return normalized
 	}
 	latestUserEnd := latestUserStart
 	for latestUserEnd < len(normalized) && isUserSegment(normalized[latestUserEnd]) {
@@ -567,18 +737,7 @@ func blockingSegmentsLatestUserAndPreviousOutput(values []promptSegment) []strin
 		selected = append(selected, normalized[start:index+1]...)
 		break
 	}
-	return promptSegmentTexts(selected)
-}
-
-func normalizedPromptSegments(values []promptSegment) []promptSegment {
-	normalized := make([]promptSegment, 0, len(values))
-	for _, value := range values {
-		value.text = strings.TrimSpace(value.text)
-		if value.text != "" {
-			normalized = append(normalized, value)
-		}
-	}
-	return normalized
+	return selected
 }
 
 func latestUserSegmentStart(values []promptSegment) int {
@@ -603,14 +762,6 @@ func isAssistantOutputSegment(segment promptSegment) bool {
 	return segment.role == "assistant" || segment.role == "model"
 }
 
-func promptSegmentTexts(values []promptSegment) []string {
-	result := make([]string, 0, len(values))
-	for _, value := range values {
-		result = append(result, value.text)
-	}
-	return result
-}
-
 func buildPrioritizedScanText(segments []string) (scanText string, metadataText string) {
 	metadataText = strings.Join(segments, "\n\n")
 	if len(segments) <= 1 {
@@ -621,8 +772,14 @@ func buildPrioritizedScanText(segments []string) (scanText string, metadataText 
 
 func promptSegmentsForRole(texts []string, role string) []promptSegment {
 	result := make([]promptSegment, 0, len(texts))
-	for _, text := range texts {
-		result = append(result, promptSegment{text: text, user: role == "" || role == "user", role: role})
+	for index, text := range texts {
+		result = append(result, promptSegment{
+			text:              text,
+			user:              role == "" || role == "user",
+			role:              role,
+			auditContinuation: index > 0,
+			safeguardExcluded: isToolRole(role),
+		})
 	}
 	return result
 }
@@ -633,6 +790,10 @@ func userPromptSegments(texts []string) []promptSegment {
 
 func systemPromptSegments(texts []string) []promptSegment {
 	return promptSegmentsForRole(texts, "system")
+}
+
+func developerPromptSegments(texts []string) []promptSegment {
+	return promptSegmentsForRole(texts, "developer")
 }
 
 func RedactPreview(value string, maxRunes int) string {
@@ -714,10 +875,9 @@ func BuildFullPrompt(value string, maxRunes int) string {
 	return TrimRunes(strings.TrimSpace(value), maxRunes)
 }
 
-// FullPromptFromScanText reconstructs the display prompt from the worker scan
-// payload. buildPrioritizedScanText inserts exactly one priority separator
-// between the prioritized segment and the remainder, so replacing it with the
-// metadata joiner yields the original multi-segment text.
+// FullPromptFromScanText reconstructs display text from a transient worker
+// payload. New payloads already use source order; replacing the legacy
+// separator keeps queued jobs from older versions readable.
 func FullPromptFromScanText(scanText string) string {
 	return BuildFullPrompt(strings.ReplaceAll(scanText, promptAuditPrioritySeparator, "\n\n"), DefaultFullPromptMaxRunes)
 }

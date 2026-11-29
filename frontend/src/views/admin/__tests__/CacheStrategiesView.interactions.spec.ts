@@ -104,3 +104,18 @@ it('drops legacy bindings to other platforms when editing and saving', async () 
  await w.find('form').trigger('submit');await flushPromises()
  expect(api.replaceGroups).toHaveBeenCalledWith(20,[9]);w.unmount()
 })
+
+it('disables groups owned by another strategy while retaining the current owner', async () => {
+ api.list.mockResolvedValue([row(20)]);
+ listGroups.mockResolvedValue([
+  {id:8,name:'other owner',platform:'anthropic',cache_strategy_id:21},
+  {id:9,name:'own',platform:'anthropic',cache_strategy_id:20},
+  {id:10,name:'free',platform:'anthropic',cache_strategy_id:null},
+ ]);
+ api.groups.mockResolvedValue([{id:9,platform:'anthropic'}]);
+ const w=mountView();await flushPromises();await clickText(w,'common.edit');
+ const groups=w.findComponent({name:'GroupSelector'});
+ expect(groups.props('disabledGroupIds')).toEqual([8]);
+ expect(groups.props('modelValue')).toEqual([9]);
+ w.unmount();
+});

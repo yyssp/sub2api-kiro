@@ -190,6 +190,9 @@ func groupFromServiceBase(g *service.Group) Group {
 		Platform:                        g.Platform,
 		RateMultiplier:                  g.RateMultiplier,
 		IsExclusive:                     g.IsExclusive,
+		SecurityPolicyEnabled:           g.SecurityPolicyEnabled,
+		SecurityPolicyMode:              g.SecurityPolicyMode,
+		SecurityPolicyEmailEnabled:      g.SecurityPolicyEmailEnabled,
 		Status:                          g.Status,
 		SubscriptionType:                g.SubscriptionType,
 		DailyLimitUSD:                   g.DailyLimitUSD,
@@ -1030,4 +1033,36 @@ func PromoCodeUsageFromService(u *service.PromoCodeUsage) *PromoCodeUsage {
 		UsedAt:      u.UsedAt,
 		User:        UserFromServiceShallow(u.User),
 	}
+}
+
+// SecurityPolicyKeywordFromService converts a service keyword to admin DTO.
+func SecurityPolicyKeywordFromService(w *service.SecurityPolicyKeyword) *SecurityPolicyKeyword {
+	if w == nil {
+		return nil
+	}
+	return &SecurityPolicyKeyword{
+		ID:        w.ID,
+		GroupID:   w.GroupID,
+		Keyword:   w.Keyword,
+		Category:  w.Category,
+		Enabled:   w.Enabled,
+		CreatedAt: w.CreatedAt,
+		UpdatedAt: w.UpdatedAt,
+	}
+}
+
+// SecurityPolicyKeywordsFromService converts a service keyword list to admin DTOs.
+func SecurityPolicyKeywordsFromService(words []service.SecurityPolicyKeyword) []SecurityPolicyKeyword {
+	out := make([]SecurityPolicyKeyword, 0, len(words))
+	for i := range words {
+		if dto := SecurityPolicyKeywordFromService(&words[i]); dto != nil {
+			out = append(out, *dto)
+		}
+	}
+	return out
+}
+
+// SecurityPolicyKeywordSeedFromService converts a builtin seed to admin DTO.
+func SecurityPolicyKeywordSeedFromService(seed service.SecurityPolicyKeywordSeed) SecurityPolicyKeywordSeed {
+	return SecurityPolicyKeywordSeed{Keyword: seed.Keyword, Category: seed.Category}
 }

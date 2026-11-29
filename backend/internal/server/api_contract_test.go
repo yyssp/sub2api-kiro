@@ -351,6 +351,9 @@ func TestAPIContracts(t *testing.T) {
 					{
 						"id": 10,
 						"name": "Group One",
+						"security_policy_enabled": false,
+						"security_policy_mode": "",
+						"security_policy_email_enabled": false,
 						"description": "desc",
 						"platform": "anthropic",
 						"rate_multiplier": 1.5,

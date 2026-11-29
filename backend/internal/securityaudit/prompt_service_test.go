@@ -35,6 +35,26 @@ func (r staticSettingRepository) GetAll(context.Context) (map[string]string, err
 }
 func (r staticSettingRepository) Delete(context.Context, string) error { return nil }
 
+type structuredCaptureScanner struct {
+	chunks []PromptScanChunk
+}
+
+func (s *structuredCaptureScanner) Scan(_ context.Context, _ ActiveEndpoint, text string, _ []string) (*NormalizedResult, error) {
+	return s.capture(PromptScanChunk{Text: text})
+}
+
+func (s *structuredCaptureScanner) ScanStructured(_ context.Context, _ ActiveEndpoint, chunk PromptScanChunk, _ []string) (*NormalizedResult, error) {
+	return s.capture(chunk)
+}
+
+func (s *structuredCaptureScanner) capture(chunk PromptScanChunk) (*NormalizedResult, error) {
+	s.chunks = append(s.chunks, chunk)
+	return &NormalizedResult{
+		Decision: EventPass, RiskLevel: RiskLow, Action: ActionAllow,
+		ScannerScores: map[string]float64{}, ScannerEvidence: map[string]string{},
+	}, nil
+}
+
 func TestPromptServiceHasExplicitIdempotentLifecycle(t *testing.T) {
 	config := NewConfigManager(nil, staticSettingRepository{values: map[string]string{
 		SettingKeyPromptAuditConfig: "",
@@ -66,6 +86,59 @@ func TestPromptServiceStartReportsDependencyFailureWithoutPanic(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	require.NoError(t, service.Shutdown(ctx))
+}
+
+func TestPromptServiceGPTOSSSafeguardExcludesToolOutputAndAttachments(t *testing.T) {
+	cfg := ActiveConfig{
+		RiskControlEnabled: true,
+		Enabled:            true,
+		BlockingEnabled:    true,
+		AllGroups:          true,
+		ConfigVersion:      8,
+		Scanners:           []string{"jailbreak"},
+		Endpoints: []ActiveEndpoint{{
+			ID: "groq-safeguard", Enabled: true, Protocol: EndpointProtocolGroqSafeguard,
+			Model: DefaultGroqSafeguardModel, TimeoutMS: 1000, InputLimit: 1000,
+		}},
+	}
+	scanner := &structuredCaptureScanner{}
+	service := &PromptService{
+		config:    &fakeConfigStore{cfg: cfg, active: true},
+		evaluator: newGuardEvaluator(scanner, nil, NewAtomicMetrics(), 2, 2),
+	}
+
+	decision, err := service.Evaluate(context.Background(), Request{
+		Protocol: "openai_responses",
+		Body: []byte(`{
+			"instructions":"INSTRUCTIONS_CANARY",
+			"input":[
+				{"type":"message","role":"system","content":[{"type":"input_text","text":"SYSTEM_CANARY"}]},
+				{"type":"message","role":"developer","content":[{"type":"input_text","text":"DEVELOPER_CANARY"}]},
+				{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ASSISTANT_CANARY"}]},
+				{"type":"function_call_output","call_id":"call_1","output":"TOOL_OUTPUT_CANARY"},
+				{"type":"message","role":"user","content":[
+					{"type":"input_text","text":"user text"},
+					{"type":"input_image","image_url":"data:image/png;base64,IMAGE_CANARY"},
+					{"type":"input_file","filename":"FILE_CANARY.txt","file_data":"FILE_DATA_CANARY"}
+				]}
+			]
+		}`),
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, DecisionAllow, decision.Kind)
+	require.Len(t, scanner.chunks, 1)
+	require.Equal(t, []PromptAuditMessage{
+		{Role: "developer", Content: "INSTRUCTIONS_CANARY"},
+		{Role: "system", Content: "SYSTEM_CANARY"},
+		{Role: "developer", Content: "DEVELOPER_CANARY"},
+		{Role: "assistant", Content: "ASSISTANT_CANARY"},
+		{Role: "user", Content: "user text"},
+	}, scanner.chunks[0].Messages)
+	joined := flattenPromptAuditMessages(scanner.chunks[0].Messages)
+	for _, excluded := range []string{"TOOL_OUTPUT_CANARY", "IMAGE_CANARY", "FILE_CANARY", "FILE_DATA_CANARY"} {
+		require.NotContains(t, joined, excluded)
+	}
 }
 
 func TestPromptServiceBlockingLatestTurnOnlyUsesNarrowSnapshot(t *testing.T) {

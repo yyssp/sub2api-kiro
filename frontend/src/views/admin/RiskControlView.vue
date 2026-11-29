@@ -20,6 +20,10 @@
               <Icon name="cog" size="sm" />
               {{ t('admin.riskControl.openSettings') }}
             </button>
+            <button type="button" class="btn btn-secondary inline-flex items-center gap-2" @click="openSecpol">
+              <Icon name="shield" size="sm" />
+              {{ t('admin.riskControl.secpol.open') }}
+            </button>
           </div>
         </div>
 
@@ -272,8 +276,8 @@
 
             <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
               <Select v-model="filters.result" :options="resultOptions" @change="reloadLogsFromFirstPage" />
-              <Select v-model="filters.group_id" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
-              <Select v-model="filters.endpoint" :options="endpointOptions" @change="reloadLogsFromFirstPage" />
+              <Select v-model="filters.action" :options="actionOptions" data-test="action-filter" @change="reloadLogsFromFirstPage" />
+              <input v-model.trim="filters.user_email" type="search" class="input" :placeholder="t('admin.riskControl.filters.userEmail')" @keyup.enter="reloadLogsFromFirstPage" />
               <input v-model.trim="filters.search" type="search" class="input" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" />
               <input v-model="filters.from" type="datetime-local" class="input" :title="t('admin.riskControl.filters.from')" @change="reloadLogsFromFirstPage" />
               <input v-model="filters.to" type="datetime-local" class="input" :title="t('admin.riskControl.filters.to')" @change="reloadLogsFromFirstPage" />
@@ -317,7 +321,7 @@
                       <div class="text-xs text-gray-400">{{ row.provider || '-' }} / {{ row.model || '-' }}</div>
                     </td>
                     <td class="whitespace-nowrap px-5 py-4">
-                      <span class="inline-flex rounded-md px-2 py-1 text-xs font-medium" :class="resultBadgeClass(row)">
+                      <span :data-test="`result-badge-${row.id}`" class="inline-flex rounded-md px-2 py-1 text-xs font-medium" :class="resultBadgeClass(row)">
                         {{ resultLabel(row) }}
                       </span>
                     </td>
@@ -1079,6 +1083,100 @@
       </BaseDialog>
 
       <BaseDialog
+        :show="secpolOpen"
+        :title="t('admin.riskControl.secpol.title')"
+        width="wide"
+        @close="secpolOpen = false"
+      >
+        <div class="space-y-4">
+          <p class="text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.riskControl.secpol.description', { count: secpolBuiltinCount }) }}
+          </p>
+          <fieldset class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
+            <legend class="px-1 text-sm font-semibold">{{ t('admin.riskControl.secpol.unblock') }}</legend>
+            <p class="text-xs text-gray-500">{{ t('admin.riskControl.secpol.unblockHint') }}</p>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="text-sm">{{ t('admin.riskControl.secpol.group') }}<Select v-model="secpolUnblockGroupId" :options="secpolGroupOptions" class="mt-1" /></label>
+              <label class="text-sm">{{ t('admin.riskControl.secpol.apiKeyId') }}<input v-model.number="secpolUnblockKeyId" type="number" min="1" class="input mt-1" /></label>
+            </div>
+            <button type="button" class="btn btn-secondary" :disabled="secpolSaving || !secpolUnblockGroupId || secpolUnblockKeyId < 1" @click="unblockSecpolSessions">{{ t('admin.riskControl.secpol.unblock') }}</button>
+          </fieldset>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label class="input-label">{{ t('admin.riskControl.secpol.scope') }}</label>
+              <Select v-model="secpolScope" :options="secpolScopeOptions" />
+            </div>
+            <div v-if="secpolScope === 'group'">
+              <label class="input-label">{{ t('admin.riskControl.secpol.group') }}</label>
+              <Select v-model="secpolGroupId" :options="secpolGroupOptions" />
+            </div>
+            <div>
+              <label class="input-label">{{ t('admin.riskControl.secpol.category') }}</label>
+              <Select v-model="secpolNewCategory" :options="secpolCategoryOptions" />
+            </div>
+          </div>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <input
+              v-model="secpolNewKeyword"
+              type="text"
+              class="input flex-1"
+              :placeholder="t('admin.riskControl.secpol.keywordPlaceholder')"
+              maxlength="200"
+              @keyup.enter="createSecpolKeyword"
+            />
+            <button
+              type="button"
+              class="btn btn-primary shrink-0"
+              :disabled="secpolSaving || !secpolNewKeyword.trim() || (secpolScope === 'group' && secpolGroupId === null)"
+              @click="createSecpolKeyword"
+            >
+              {{ t('admin.riskControl.secpol.add') }}
+            </button>
+          </div>
+          <div v-if="secpolLoading" class="flex items-center justify-center py-8">
+            <div class="h-6 w-6 animate-spin rounded-full border-b-2 border-primary-600"></div>
+          </div>
+          <div v-else-if="secpolKeywords.length === 0" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+            {{ t('admin.riskControl.secpol.empty') }}
+          </div>
+          <div v-else class="overflow-x-auto rounded-lg border border-gray-100 dark:border-dark-700">
+            <table class="min-w-full divide-y divide-gray-100 text-sm dark:divide-dark-700">
+              <thead class="bg-gray-50 dark:bg-dark-800">
+                <tr>
+                  <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.secpol.keyword') }}</th>
+                  <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.secpol.category') }}</th>
+                  <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.secpol.scope') }}</th>
+                  <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.secpol.enabled') }}</th>
+                  <th class="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">{{ t('common.delete') }}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
+                <tr v-for="word in secpolKeywords" :key="word.id">
+                  <td class="max-w-64 truncate px-3 py-2 font-mono text-gray-900 dark:text-white" :title="word.keyword">{{ word.keyword }}</td>
+                  <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ secpolCategoryLabel(word.category) }}</td>
+                  <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ secpolScopeLabel(word) }}</td>
+                  <td class="px-3 py-2">
+                    <Toggle :model-value="word.enabled" @update:model-value="(v: boolean) => toggleSecpolKeyword(word, v)" />
+                  </td>
+                  <td class="px-3 py-2 text-right">
+                    <button type="button" class="text-red-500 hover:text-red-700" @click="deleteSecpolKeyword(word)">
+                      <Icon name="trash" size="sm" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <template #footer>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn btn-secondary" @click="secpolOpen = false">{{ t('common.close') }}</button>
+          </div>
+        </template>
+      </BaseDialog>
+
+      <BaseDialog
         :show="inputDetailRow !== null"
         :title="t('admin.riskControl.inputDetailTitle')"
         width="wide"
@@ -1120,19 +1218,60 @@
             </div>
           </div>
 
-          <div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm dark:border-dark-700 dark:bg-dark-800">
+          <div class="rounded-lg border border-gray-100 bg-white p-4 dark:border-dark-700 dark:bg-dark-800">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.inputDetailContent') }}</p>
+                <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                  {{ inputDetailRow.action === 'cyber_policy' ? t('admin.riskControl.cyberRequestContent') : t('admin.riskControl.inputDetailContent') }}
+                </p>
                 <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                   {{ inputDetailRow.endpoint || '-' }} · {{ inputDetailRow.provider || '-' }} / {{ inputDetailRow.model || '-' }}
                 </p>
               </div>
-              <span v-if="inputDetailRow.group_name" class="inline-flex rounded-md bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 dark:bg-sky-900/20 dark:text-sky-300">
-                {{ inputDetailRow.group_name }}
-              </span>
+              <div class="flex items-center gap-2">
+                <span v-if="inputDetailRow.group_name" class="inline-flex rounded-md bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 dark:bg-sky-900/20 dark:text-sky-300">
+                  {{ inputDetailRow.group_name }}
+                </span>
+                <button
+                  v-if="detailCopyAvailable"
+                  type="button"
+                  class="btn btn-secondary btn-sm inline-flex items-center gap-1.5"
+                  :data-test="inputDetailRow.action === 'cyber_policy' ? 'cyber-audit-copy' : 'input-detail-copy'"
+                  @click="copyInputDetail"
+                >
+                  <Icon :name="detailCopied ? 'check' : 'copy'" size="sm" />
+                  {{ detailCopyLabel }}
+                </button>
+              </div>
             </div>
-            <pre class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100 shadow-inner dark:bg-black/50">{{ inputDetailText }}</pre>
+            <template v-if="inputDetailRow.action === 'cyber_policy'">
+              <div v-if="cyberAuditLoading" data-test="cyber-audit-loading" class="mt-4 flex min-h-28 items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                <Icon name="refresh" size="sm" class="animate-spin" />
+                {{ t('admin.riskControl.cyberRequestLoading') }}
+              </div>
+              <div v-else-if="cyberAuditError" data-test="cyber-audit-error" class="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-900/20 dark:text-red-300">
+                {{ cyberAuditError }}
+              </div>
+              <div v-else-if="!cyberRequestAudit" data-test="cyber-audit-unavailable" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-300">
+                {{ t('admin.riskControl.cyberRequestUnavailable') }}
+              </div>
+              <template v-else>
+                <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                  <span>{{ t('admin.riskControl.cyberRequestProtocol') }}: {{ cyberRequestAudit.protocol || '-' }}</span>
+                  <span>{{ t('admin.riskControl.cyberRequestSize', { stored: cyberRequestAudit.stored_bytes, original: cyberRequestAudit.original_bytes }) }}</span>
+                </div>
+                <div v-if="cyberRequestAudit.truncated" data-test="cyber-audit-truncated" class="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-300">
+                  {{ t('admin.riskControl.cyberRequestTruncated') }}
+                </div>
+                <pre data-test="cyber-audit-body" class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-950 p-4 text-sm leading-6 text-gray-100 dark:bg-black/50">{{ cyberRequestBodyText }}</pre>
+              </template>
+            </template>
+            <pre v-else class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-950 p-4 text-sm leading-6 text-gray-100 dark:bg-black/50">{{ inputDetailText }}</pre>
+          </div>
+
+          <div v-if="inputDetailRow.action === 'cyber_policy' && inputDetailRow.error" class="rounded-lg border border-gray-100 bg-white p-4 dark:border-dark-700 dark:bg-dark-800">
+            <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.cyberUpstreamEvidence') }}</p>
+            <pre class="mt-4 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-950 p-4 text-sm leading-6 text-gray-100 dark:bg-black/50">{{ inputDetailRow.error }}</pre>
           </div>
         </div>
 
@@ -1148,7 +1287,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, toRaw } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1161,6 +1300,7 @@ import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import { adminAPI } from '@/api/admin'
 import type {
+  ContentModerationAction,
   ContentModerationAPIKeyLoad,
   ContentModerationAPIKeyStatus,
   ContentModerationConfig,
@@ -1169,14 +1309,16 @@ import type {
   ContentModerationModelFilterType,
   ContentModerationRuntimeStatus,
   ContentModerationTestAuditResult,
+  CyberPolicyRequestAudit,
   KeywordBlockingMode,
   ModerationMode,
   ModerationEngine,
   UpdateModerationEngineConfig,
   UpdateContentModerationConfig,
 } from '@/api/admin/riskControl'
-import type { AdminGroup, Proxy, SelectOption } from '@/types'
+import type { AdminGroup, Proxy, SecurityPolicyKeyword, SelectOption } from '@/types'
 import { useAppStore } from '@/stores/app'
+import { useClipboard } from '@/composables/useClipboard'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime as formatDateTimeValue } from '@/utils/format'
 
@@ -1229,6 +1371,7 @@ const riskThresholdCategories = Object.keys(riskThresholdDefaults)
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const { copied: detailCopied, copyToClipboard, resetCopied } = useClipboard()
 const defaultBlockMessage = () => t('admin.riskControl.defaultBlockMessage')
 
 const loading = ref(true)
@@ -1253,6 +1396,10 @@ const moderationTestPrompt = ref('')
 const moderationTestImages = ref<string[]>([])
 const moderationTestResult = ref<ContentModerationTestAuditResult | null>(null)
 const inputDetailRow = ref<ContentModerationLog | null>(null)
+const cyberRequestAudit = ref<CyberPolicyRequestAudit | null>(null)
+const cyberAuditLoading = ref(false)
+const cyberAuditError = ref('')
+let cyberAuditRequestSequence = 0
 const savedEngine = ref<ModerationEngine>('openai')
 const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
 const engineLabel = (engine: ModerationEngine) => engine === 'typesafe' ? 'TypeSafe AI' : 'OpenAI'
@@ -1354,8 +1501,10 @@ const pagination = reactive({
 
 const filters = reactive({
   result: '',
+  action: '' as ContentModerationAction | '',
   group_id: 0,
   endpoint: '',
+  user_email: '',
   search: '',
   from: '',
   to: '',
@@ -1475,23 +1624,16 @@ const resultOptions = computed<SelectOption[]>(() => [
   { value: 'error', label: t('admin.riskControl.result.error') },
 ])
 
-const endpointOptions = computed<SelectOption[]>(() => [
-  { value: '', label: t('admin.riskControl.filters.allEndpoints') },
-  { value: '/v1/messages', label: '/v1/messages' },
-  { value: '/v1/responses', label: '/v1/responses' },
-  { value: '/v1/chat/completions', label: '/v1/chat/completions' },
-  { value: '/v1beta/models', label: '/v1beta/models' },
-  { value: '/v1/images/generations', label: '/v1/images/generations' },
-  { value: '/v1/images/edits', label: '/v1/images/edits' },
+const actionOptions = computed<SelectOption[]>(() => [
+  { value: '', label: t('admin.riskControl.actionFilter.all') },
+  { value: 'keyword_block', label: t('admin.riskControl.actionFilter.keywordBlock') },
+  { value: 'block', label: t('admin.riskControl.actionFilter.block') },
+  { value: 'cyber_policy', label: t('admin.riskControl.actionFilter.cyberPolicy') },
+  { value: 'hash_block', label: t('admin.riskControl.actionFilter.hashBlock') },
+  { value: 'security_policy_block', label: t('admin.riskControl.secpol.blockRequest') },
+  { value: 'security_policy_session_block', label: t('admin.riskControl.secpol.blockSession') },
 ])
 
-const groupFilterOptions = computed<SelectOption[]>(() => [
-  { value: 0, label: t('admin.riskControl.filters.allGroups') },
-  ...groups.value.map((group) => ({
-    value: group.id,
-    label: `${group.name} (${group.platform})`,
-  })),
-])
 
 const selectedGroupCount = computed(() => String(configForm.group_ids.length))
 
@@ -1671,6 +1813,47 @@ const inputDetailText = computed(() => {
   if (!inputDetailRow.value) return '-'
   return inputDetailRow.value.input_excerpt || inputDetailRow.value.error || '-'
 })
+
+const cyberRequestBodyText = computed(() => {
+  const body = cyberRequestAudit.value?.request_body || '-'
+  if (cyberRequestAudit.value?.truncated) return body
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2)
+  } catch {
+    return body
+  }
+})
+
+const detailCopyAvailable = computed(() => {
+  if (!inputDetailRow.value) return false
+  if (inputDetailRow.value.action === 'cyber_policy') {
+    return Boolean(cyberRequestAudit.value?.request_body)
+  }
+  return Boolean(inputDetailRow.value.input_excerpt)
+})
+
+const detailCopyLabel = computed(() => {
+  if (inputDetailRow.value?.action === 'cyber_policy') {
+    return detailCopied.value
+      ? t('admin.riskControl.cyberRequestCopied')
+      : t('admin.riskControl.cyberRequestCopy')
+  }
+  return detailCopied.value
+    ? t('admin.riskControl.detailCopied')
+    : t('admin.riskControl.detailCopy')
+})
+
+async function copyInputDetail(): Promise<void> {
+  if (!detailCopyAvailable.value || !inputDetailRow.value) return
+  const isCyberRequest = inputDetailRow.value.action === 'cyber_policy'
+  const text = isCyberRequest
+    ? cyberRequestBodyText.value
+    : inputDetailRow.value.input_excerpt
+  await copyToClipboard(
+    text,
+    t(isCyberRequest ? 'admin.riskControl.cyberRequestCopied' : 'admin.riskControl.detailCopied'),
+  )
+}
 
 const queueUsagePercent = computed(() => `${Math.min(100, Math.max(0, status.value?.queue_usage_percent ?? 0)).toFixed(1)}%`)
 
@@ -1952,8 +2135,10 @@ async function loadLogs() {
       page: pagination.page,
       page_size: pagination.page_size,
       result: filters.result || undefined,
+      action: filters.action || undefined,
       group_id: filters.group_id || undefined,
       endpoint: filters.endpoint || undefined,
+      user_email: filters.user_email || undefined,
       search: filters.search || undefined,
       from: normalizeDateTimeLocal(filters.from),
       to: normalizeDateTimeLocal(filters.to),
@@ -1976,15 +2161,47 @@ function canUnbanRow(row: ContentModerationLog): boolean {
 }
 
 function inputSummaryText(row: ContentModerationLog): string {
+  if (row.action === 'cyber_policy') {
+    return row.cyber_request_available
+      ? t('admin.riskControl.cyberRequestSaved')
+      : t('admin.riskControl.cyberRequestUnavailable')
+  }
   return row.input_excerpt || row.error || '-'
 }
 
-function openInputDetail(row: ContentModerationLog) {
+async function openInputDetail(row: ContentModerationLog) {
+  resetCopied()
   inputDetailRow.value = row
+  cyberRequestAudit.value = null
+  cyberAuditError.value = ''
+  cyberAuditLoading.value = false
+  const sequence = ++cyberAuditRequestSequence
+  if (row.action !== 'cyber_policy' || !row.cyber_request_available) return
+
+  cyberAuditLoading.value = true
+  try {
+    const audit = await adminAPI.riskControl.getCyberPolicyRequestAudit(row.id)
+    if (sequence === cyberAuditRequestSequence && inputDetailRow.value?.id === row.id) {
+      cyberRequestAudit.value = audit
+    }
+  } catch (err: unknown) {
+    if (sequence === cyberAuditRequestSequence && inputDetailRow.value?.id === row.id) {
+      cyberAuditError.value = extractApiErrorMessage(err, t('admin.riskControl.cyberRequestLoadFailed'))
+    }
+  } finally {
+    if (sequence === cyberAuditRequestSequence) {
+      cyberAuditLoading.value = false
+    }
+  }
 }
 
 function closeInputDetail() {
+  cyberAuditRequestSequence++
+  resetCopied()
   inputDetailRow.value = null
+  cyberRequestAudit.value = null
+  cyberAuditLoading.value = false
+  cyberAuditError.value = ''
 }
 
 async function unbanUser(row: ContentModerationLog) {
@@ -2041,6 +2258,147 @@ async function confirmClearFlaggedHashes() {
 function openSettings() {
   activeSettingsTab.value = 'basic'
   settingsOpen.value = true
+}
+
+// ---- 安全策略词包管理 ----
+const secpolOpen = ref(false)
+const secpolLoading = ref(false)
+const secpolSaving = ref(false)
+const secpolKeywords = ref<SecurityPolicyKeyword[]>([])
+let secpolLoadVersion = 0
+const secpolBuiltinCount = ref(0)
+const secpolScope = ref<'all' | 'global' | 'group'>('all')
+const secpolGroupId = ref<number | null>(null)
+const secpolUnblockGroupId = ref<number | null>(null)
+const secpolUnblockKeyId = ref(0)
+async function unblockSecpolSessions() {
+ if (!secpolUnblockGroupId.value || !Number.isSafeInteger(secpolUnblockKeyId.value) || secpolUnblockKeyId.value < 1 || secpolSaving.value) return
+ secpolSaving.value = true
+ try {
+  const result = await adminAPI.securityPolicy.unblockSession({group_id: secpolUnblockGroupId.value, api_key_id: secpolUnblockKeyId.value})
+  appStore.showSuccess(t(result.unblocked ? 'admin.riskControl.secpol.unblocked' : 'admin.riskControl.secpol.noBlockedSession'))
+ } catch {appStore.showError(t('admin.riskControl.secpol.saveFailed'))}
+ finally {secpolSaving.value = false}
+}
+const secpolNewKeyword = ref('')
+const secpolNewCategory = ref('custom')
+
+const secpolCategories = ['crack', 'reverse', 'pentest', 'privesc', 'evasion', 'custom'] as const
+
+const secpolScopeOptions = computed(() => [
+  { value: 'all', label: t('admin.riskControl.secpol.scopeAll') },
+  { value: 'global', label: t('admin.riskControl.secpol.scopeGlobal') },
+  { value: 'group', label: t('admin.riskControl.secpol.scopeGroup') },
+])
+
+const secpolGroupOptions = computed(() => [
+  { value: null, label: t('admin.riskControl.secpol.selectGroup') },
+  ...groups.value.map((group) => ({ value: group.id, label: group.name })),
+])
+
+const secpolCategoryOptions = computed(() =>
+  secpolCategories.map((category) => ({
+    value: category,
+    label: t(`admin.riskControl.secpol.cat_${category}`),
+  }))
+)
+
+function secpolCategoryLabel(category: string): string {
+  const key = `admin.riskControl.secpol.cat_${category}`
+  const label = t(key)
+  return label === key ? category : (label as string)
+}
+
+function secpolScopeLabel(word: SecurityPolicyKeyword): string {
+  if (word.group_id === null || word.group_id === undefined) {
+    return t('admin.riskControl.secpol.scopeGlobal') as string
+  }
+  const group = groups.value.find((g) => g.id === word.group_id)
+  return group ? group.name : `#${word.group_id}`
+}
+
+function openSecpol() {
+  secpolOpen.value = true
+  void loadSecpolKeywords()
+  void loadSecpolBuiltinCount()
+}
+
+watch([secpolScope, secpolGroupId], () => {
+  if (secpolOpen.value) void loadSecpolKeywords()
+})
+
+async function loadSecpolBuiltinCount() {
+  try {
+    const result = await adminAPI.securityPolicy.listBuiltin()
+    secpolBuiltinCount.value = result.count
+  } catch {
+    secpolBuiltinCount.value = 0
+  }
+}
+
+async function loadSecpolKeywords() {
+  const version = ++secpolLoadVersion
+  if (secpolScope.value === 'group' && secpolGroupId.value === null) {
+    secpolKeywords.value = []
+    secpolLoading.value = false
+    return
+  }
+  secpolLoading.value = true
+  try {
+    const params: { group_id?: number; include_disabled?: boolean } = {
+      include_disabled: true,
+    }
+    if (secpolScope.value === 'global') {
+      params.group_id = 0
+    } else if (secpolScope.value === 'group' && secpolGroupId.value !== null) {
+      params.group_id = secpolGroupId.value
+    }
+    const result = await adminAPI.securityPolicy.listKeywords(params)
+    if (version === secpolLoadVersion) secpolKeywords.value = result.keywords
+  } catch (err: unknown) {
+    if (version === secpolLoadVersion) appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.secpol.loadFailed')))
+  } finally {
+    if (version === secpolLoadVersion) secpolLoading.value = false
+  }
+}
+
+async function createSecpolKeyword() {
+  const keyword = secpolNewKeyword.value.trim()
+  if (!keyword || secpolSaving.value || (secpolScope.value === 'group' && secpolGroupId.value === null)) return
+  secpolSaving.value = true
+  try {
+    await adminAPI.securityPolicy.createKeyword({
+      group_id: secpolScope.value === 'group' ? secpolGroupId.value : null,
+      keyword,
+      category: secpolNewCategory.value,
+    })
+    secpolNewKeyword.value = ''
+    appStore.showSuccess(t('admin.riskControl.secpol.created'))
+    await loadSecpolKeywords()
+  } catch (err: unknown) {
+    appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.secpol.saveFailed')))
+  } finally {
+    secpolSaving.value = false
+  }
+}
+
+async function toggleSecpolKeyword(word: SecurityPolicyKeyword, enabled: boolean) {
+  try {
+    await adminAPI.securityPolicy.updateKeyword(word.id, { enabled })
+    word.enabled = enabled
+  } catch (err: unknown) {
+    appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.secpol.saveFailed')))
+  }
+}
+
+async function deleteSecpolKeyword(word: SecurityPolicyKeyword) {
+  try {
+    await adminAPI.securityPolicy.deleteKeyword(word.id)
+    secpolKeywords.value = secpolKeywords.value.filter((item) => item.id !== word.id)
+    appStore.showSuccess(t('admin.riskControl.secpol.deleted'))
+  } catch (err: unknown) {
+    appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.secpol.saveFailed')))
+  }
 }
 
 function reloadLogsFromFirstPage() {
@@ -2235,9 +2593,13 @@ function modeDescription(mode: ModerationMode): string {
 }
 
 function resultLabel(row: ContentModerationLog): string {
+  if (row.overturned) return t('admin.riskControl.secpol.overturned')
+  if (row.action === 'security_policy_block') return t('admin.riskControl.secpol.blockRequest')
+  if (row.action === 'security_policy_session_block') return t('admin.riskControl.secpol.blockSession')
   if (row.action === 'cyber_policy') return t('admin.riskControl.action.cyberPolicy')
   if (row.action === 'image_safety') return t('admin.riskControl.action.imageSafety')
   if (row.action === 'keyword_block') return t('admin.riskControl.action.keywordBlock')
+  if (row.action === 'hash_block') return t('admin.riskControl.action.hashBlock')
   if (row.action === 'block') return t('admin.riskControl.action.block')
   if (row.action === 'error' || row.error) return t('admin.riskControl.action.error')
   if (row.flagged) return t('admin.riskControl.result.hit')
@@ -2245,7 +2607,9 @@ function resultLabel(row: ContentModerationLog): string {
 }
 
 function resultBadgeClass(row: ContentModerationLog): string {
-  if (row.action === 'block' || row.action === 'keyword_block' || row.action === 'cyber_policy') return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+  if (row.overturned) return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+  if (row.action === 'security_policy_block' || row.action === 'security_policy_session_block') return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+  if (row.action === 'block' || row.action === 'keyword_block' || row.action === 'hash_block' || row.action === 'cyber_policy') return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
   // image_safety stores the upstream rejection in `error`; it is a log-only hit, not an audit failure.
   if (row.action === 'image_safety') return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300'
   if (row.action === 'error' || row.error) return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'

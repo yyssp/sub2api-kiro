@@ -12,6 +12,16 @@ import (
 // directly; polling still picks up retries that come due and jobs enqueued by other replicas.
 const workerIdlePoll = 500 * time.Millisecond
 
+const promptAuditLeaseRefreshInterval = 30 * time.Second
+
+// promptAuditLeaseFailureTolerance is how long transient lease-refresh
+// failures (storage timeouts and the like, not definitive claim loss) are
+// tolerated before an in-flight scan is cancelled. It must stay comfortably
+// below the reclaimer's 90s processing_started_at cutoff: with 30s refresh
+// ticks this cancels after the second consecutive failure, ~25s before the
+// job could be reclaimed.
+const promptAuditLeaseFailureTolerance = 60 * time.Second
+
 type WorkerRuntime struct {
 	active           atomic.Int64
 	processed        atomic.Int64
@@ -166,32 +176,51 @@ func (r *Runner) processSafely(ctx context.Context, workerID int, cfg ActiveConf
 func (r *Runner) processJob(ctx context.Context, workerID int, cfg ActiveConfig, job *Job) error {
 	baseFields := jobLogFields(job)
 	LogInfo(EventAuditStarted, mergeLogFields(baseFields, map[string]any{"worker_id": workerID, "attempts": job.Attempts, "status": "processing"}))
-	scanText, err := r.payload.Get(ctx, job.ID)
+	storedPayload, err := r.payload.Get(ctx, job.ID)
 	if err != nil {
 		return r.finishFailure(ctx, job, &GuardError{Code: "payload_missing", Retryable: false, Cause: err})
 	}
+	auditPayload, err := decodePromptAuditPayload(storedPayload)
+	if err != nil {
+		return r.finishFailure(ctx, job, &GuardError{Code: "payload_invalid", Retryable: false, Cause: err})
+	}
 	// The job row only carries redacted metadata; the full prompt for the audit
 	// event is reconstructed here from the transient scan payload.
-	job.Snapshot.FullPrompt = FullPromptFromScanText(scanText)
+	job.Snapshot.FullPrompt = FullPromptFromScanText(auditPayload.ScanText)
+	job.Snapshot.ScanText = auditPayload.ScanText
+	job.Snapshot.AuditMessages = auditPayload.Messages
 	endpoints := cfg.EnabledEndpoints()
 	if len(endpoints) == 0 {
 		return r.finishFailure(ctx, job, &GuardError{Code: "no_enabled_endpoint", Retryable: true})
 	}
-	chunks := SplitRunes(scanText, minimumInputLimit(endpoints))
+	inputLimit := minimumInputLimit(endpoints)
+	chunks, err := buildPromptScanChunks(job.Snapshot, endpoints, inputLimit)
+	if err != nil {
+		return r.finishFailure(ctx, job, &GuardError{Code: ErrorCodeUnavailable, Retryable: false, Cause: err})
+	}
 	results := make([]*NormalizedResult, 0, len(chunks))
 	started := r.clock.Now()
 	for index, chunk := range chunks {
-		if err := r.repo.RefreshLease(ctx, job.ID, job.ClaimVersion, r.clock.Now()); err != nil {
-			return err
-		}
 		chunkStarted := r.clock.Now()
-		LogInfo(EventChunkStarted, mergeLogFields(baseFields, map[string]any{"worker_id": workerID, "chunk_index": index + 1, "chunk_total": len(chunks), "chunk_chars": len([]rune(chunk)), "input_chars": job.Snapshot.PromptLength, "input_limit": minimumInputLimit(endpoints), "status": "started"}))
-		result, scanErr := scanWithFailover(ctx, r.scanner, cfg.Scanners, endpoints, chunk, r.metrics)
+		LogInfo(EventChunkStarted, mergeLogFields(baseFields, map[string]any{
+			"worker_id": workerID, "chunk_index": index + 1, "chunk_total": len(chunks),
+			"chunk_chars": chunk.RuneCount(), "input_chars": job.Snapshot.PromptLength, "input_limit": inputLimit,
+			"original_tokens": chunk.OriginalTokenCount, "retained_tokens": chunk.RetainedTokenCount,
+			"truncated_messages": chunk.TruncatedMessageCount, "deduplicated_messages": chunk.DeduplicatedMessageCount,
+			"omitted_messages": chunk.OmittedMessageCount, "status": "started",
+		}))
+		result, scanErr, leaseErr := r.scanWithLeaseRefresh(ctx, job, cfg.Scanners, endpoints, chunk)
+		if leaseErr != nil {
+			return leaseErr
+		}
 		if scanErr != nil {
 			LogWarn(EventChunkFailed, mergeLogFields(baseFields, map[string]any{
 				"worker_id": workerID, "chunk_index": index + 1, "chunk_total": len(chunks),
-				"chunk_chars": len([]rune(chunk)), "input_chars": job.Snapshot.PromptLength,
-				"input_limit": minimumInputLimit(endpoints), "latency_ms": r.clock.Now().Sub(chunkStarted).Milliseconds(),
+				"chunk_chars": chunk.RuneCount(), "input_chars": job.Snapshot.PromptLength,
+				"original_tokens": chunk.OriginalTokenCount, "retained_tokens": chunk.RetainedTokenCount,
+				"truncated_messages": chunk.TruncatedMessageCount, "deduplicated_messages": chunk.DeduplicatedMessageCount,
+				"omitted_messages": chunk.OmittedMessageCount,
+				"input_limit":      inputLimit, "latency_ms": r.clock.Now().Sub(chunkStarted).Milliseconds(),
 				"error_code": guardErrorCode(scanErr), "status": "failed",
 			}))
 			r.observeAsyncFailure(scanErr, r.clock.Now().Sub(started))
@@ -231,6 +260,104 @@ func (r *Runner) processJob(ctx context.Context, workerID int, cfg ActiveConfig,
 		LogWarn(EventFindingRecorded, mergeLogFields(baseFields, map[string]any{"worker_id": workerID, "event_id": event.ID, "decision": aggregated.Decision, "risk_level": aggregated.RiskLevel, "action": aggregated.Action, "guard_endpoint_id": aggregated.GuardEndpointID, "status": "recorded"}))
 	}
 	return nil
+}
+
+func (r *Runner) scanWithLeaseRefresh(
+	ctx context.Context,
+	job *Job,
+	scanners []string,
+	endpoints []ActiveEndpoint,
+	chunk PromptScanChunk,
+) (*NormalizedResult, error, error) {
+	if err := r.repo.RefreshLease(ctx, job.ID, job.ClaimVersion, r.clock.Now()); err != nil {
+		if errors.Is(err, ErrLeaseLost) {
+			return nil, nil, err
+		}
+		// Transient storage error: the heartbeat is still fresh from the claim
+		// or the previous chunk and the refresher below keeps retrying, so a
+		// single hiccup must not burn the whole job (Groq jobs are
+		// single-attempt) before any tokens were spent.
+	}
+	scanCtx, cancelScan := context.WithCancel(ctx)
+	defer cancelScan()
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+	leaseErr := make(chan error, 1)
+	var cleanupOnce sync.Once
+	cleanup := func() {
+		cleanupOnce.Do(func() {
+			close(stop)
+			cancelScan()
+			<-stopped
+		})
+	}
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(promptAuditLeaseRefreshInterval)
+		defer ticker.Stop()
+		lastSuccess := r.clock.Now()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				cancelScan()
+				return
+			case <-ticker.C:
+				refreshCtx, cancelRefresh := context.WithTimeout(ctx, 5*time.Second)
+				err := r.repo.RefreshLease(refreshCtx, job.ID, job.ClaimVersion, r.clock.Now())
+				cancelRefresh()
+				if err == nil {
+					lastSuccess = r.clock.Now()
+					continue
+				}
+				if !promptAuditLeaseRefreshFailureFatal(err, r.clock.Now().Sub(lastSuccess)) {
+					// Transient failure with a recent successful heartbeat:
+					// keep the (possibly expensive, single-attempt) model call
+					// running and retry at the next tick.
+					continue
+				}
+				select {
+				case leaseErr <- err:
+				default:
+				}
+				cancelScan()
+				return
+			}
+		}
+	}()
+	defer cleanup()
+
+	result, scanErr := scanWithFailover(scanCtx, r.scanner, scanners, endpoints, chunk, r.metrics)
+	cleanup()
+	if scanErr == nil {
+		// The scan finished. Complete's claim_version guard is the authority on
+		// whether the result may still be committed, so a pending lease-refresh
+		// failure must not discard a finished (possibly single-attempt Groq)
+		// result.
+		return result, nil, nil
+	}
+	select {
+	case err := <-leaseErr:
+		return nil, nil, err
+	default:
+		return result, scanErr, nil
+	}
+}
+
+// promptAuditLeaseRefreshFailureFatal reports whether a failed lease refresh
+// must abort the in-flight scan. Definitive claim loss always aborts; other
+// errors (storage timeouts and the like) abort only once no refresh has
+// succeeded within promptAuditLeaseFailureTolerance, staying ahead of the
+// reclaimer's processing_started_at cutoff.
+func promptAuditLeaseRefreshFailureFatal(err error, sinceLastSuccess time.Duration) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrLeaseLost) {
+		return true
+	}
+	return sinceLastSuccess >= promptAuditLeaseFailureTolerance
 }
 
 func (r *Runner) observeAsyncFailure(err error, latency time.Duration) {
@@ -337,19 +464,16 @@ func (r *Runner) setLastError(code, _ string) {
 	r.runtime.lastErrorMu.Unlock()
 }
 
-func scanWithFailover(ctx context.Context, scanner PromptScanner, scanners []string, endpoints []ActiveEndpoint, chunk string, metrics Metrics) (*NormalizedResult, error) {
+func scanWithFailover(ctx context.Context, scanner PromptScanner, scanners []string, endpoints []ActiveEndpoint, chunk PromptScanChunk, metrics Metrics) (*NormalizedResult, error) {
 	var lastErr error
 	for index, endpoint := range endpoints {
-		result, err := scanner.Scan(ctx, endpoint, chunk, scanners)
-		if err == nil && result != nil {
-			return result, nil
-		}
+		result, err := scanPromptScannerWithMetrics(ctx, scanner, endpoint, chunk, scanners, metrics)
 		if err == nil {
-			err = &GuardError{Code: ErrorCodeInvalidResponse, Retryable: false}
+			return result, nil
 		}
 		lastErr = err
 		var guardErr *GuardError
-		if !errors.As(err, &guardErr) || !guardErr.Retryable {
+		if !errors.As(err, &guardErr) || (!guardErr.Retryable && !guardErrorAllowsEndpointFailover(guardErr)) {
 			return nil, err
 		}
 		if index < len(endpoints)-1 && metrics != nil {
@@ -360,6 +484,40 @@ func scanWithFailover(ctx context.Context, scanner PromptScanner, scanners []str
 		lastErr = &GuardError{Code: ErrorCodeUnavailable}
 	}
 	return nil, lastErr
+}
+
+// guardErrorAllowsEndpointFailover reports whether a non-retryable error is
+// still specific to one endpoint rather than to the whole job. A request that
+// can never fit one endpoint's per-credential TPM budget says nothing about
+// lower-priority endpoints with larger budgets or without TPM limits, so the
+// pool keeps failing over; job-level retry stays disallowed because the
+// shortfall is deterministic for the endpoint that reported it.
+func guardErrorAllowsEndpointFailover(err *GuardError) bool {
+	return err != nil && err.Code == ErrorCodeTPMBudgetExceeded
+}
+
+func scanPromptScannerWithMetrics(ctx context.Context, scanner PromptScanner, endpoint ActiveEndpoint, chunk PromptScanChunk, scanners []string, metrics Metrics) (result *NormalizedResult, err error) {
+	started := time.Now()
+	if metrics != nil {
+		metrics.EndpointStarted(endpoint)
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if metrics != nil {
+				metrics.EndpointFinished(endpoint, time.Since(started), &GuardError{Code: "worker_panic", Retryable: false})
+			}
+			panic(recovered)
+		}
+		if metrics != nil {
+			metrics.EndpointFinished(endpoint, time.Since(started), err)
+		}
+	}()
+
+	result, err = scanPromptScanner(ctx, scanner, endpoint, chunk, scanners)
+	if err == nil && result == nil {
+		err = &GuardError{Code: ErrorCodeInvalidResponse, Retryable: false}
+	}
+	return result, err
 }
 
 func retryBackoff(attempt int) time.Duration {

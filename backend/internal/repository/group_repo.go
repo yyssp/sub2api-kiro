@@ -102,6 +102,9 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetRateMultiplier(groupIn.RateMultiplier).
 		SetSortOrder(groupIn.SortOrder).
 		SetIsExclusive(groupIn.IsExclusive).
+		SetSecurityPolicyEnabled(groupIn.SecurityPolicyEnabled).
+		SetSecurityPolicyMode(service.NormalizeSecurityPolicyMode(groupIn.SecurityPolicyMode)).
+		SetSecurityPolicyEmailEnabled(groupIn.SecurityPolicyEmailEnabled).
 		SetStatus(groupIn.Status).
 		SetSubscriptionType(groupIn.SubscriptionType).
 		SetNillableDailyLimitUsd(groupIn.DailyLimitUSD).
@@ -300,6 +303,9 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetPlatform(groupIn.Platform).
 		SetRateMultiplier(groupIn.RateMultiplier).
 		SetIsExclusive(groupIn.IsExclusive).
+		SetSecurityPolicyEnabled(groupIn.SecurityPolicyEnabled).
+		SetSecurityPolicyMode(service.NormalizeSecurityPolicyMode(groupIn.SecurityPolicyMode)).
+		SetSecurityPolicyEmailEnabled(groupIn.SecurityPolicyEmailEnabled).
 		SetStatus(groupIn.Status).
 		SetSubscriptionType(groupIn.SubscriptionType).
 		SetNillableDailyLimitUsd(groupIn.DailyLimitUSD).
@@ -425,7 +431,9 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		builder = builder.ClearAudioSttPricePerHour()
 	}
 	if groupIn.CacheStrategyID != nil {
-		builder = builder.SetCacheStrategyID(*groupIn.CacheStrategyID)
+		builder = builder.SetCacheStrategyID(*groupIn.CacheStrategyID).Where(
+			group.Or(group.CacheStrategyIDIsNil(), group.CacheStrategyIDEQ(*groupIn.CacheStrategyID)),
+		)
 	} else {
 		builder = builder.ClearCacheStrategyID()
 	}
@@ -461,6 +469,12 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 
 	updated, err := builder.Save(ctx)
 	if err != nil {
+		if dbent.IsNotFound(err) && groupIn.CacheStrategyID != nil {
+			current, lookupErr := r.GetByIDLite(ctx, groupIn.ID)
+			if lookupErr == nil && current.CacheStrategyID != nil && *current.CacheStrategyID != *groupIn.CacheStrategyID {
+				return service.CacheStrategyGroupConflictForRepository(*current, *groupIn.CacheStrategyID)
+			}
+		}
 		return translatePersistenceError(err, service.ErrGroupNotFound, service.ErrGroupExists)
 	}
 	groupIn.UpdatedAt = updated.UpdatedAt

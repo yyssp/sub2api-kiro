@@ -1,4 +1,4 @@
-export default {
+const translations = {
     // Dashboard
     dashboard: {
       title: 'Admin Dashboard',
@@ -1371,3 +1371,12 @@ export default {
 
     // Available Channels (aggregated read-only view)
 }
+
+export default {...translations, groups: {...translations.groups, securityPolicy: {
+  "title": "Security Policy",
+  "hint": "When enabled, requests hitting sensitive topics (cracking, reversing, pentesting, etc.) are blocked. Off by default.",
+  "mode": "On-hit action",
+  "modeSession": "Terminate session (new session required)",
+  "modeRequest": "Block this request only",
+  "email": "Email the user on violation"
+}}}

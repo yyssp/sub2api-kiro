@@ -30,7 +30,7 @@ func TestCyberSessionExplicitBlockKey(t *testing.T) {
 	k1 := CyberSessionExplicitBlockKey(101, c1, b1)
 	require.NotEmpty(t, k1)
 
-	// Same session, different apiKey → different key (isolation).
+	// 按 API Key 的会话隔离已移除：同一 session 在不同 apiKey 下得到同一个 key。
 	c2, b2 := newCyberBlockTestCtx(map[string]string{"session_id": "sess-abc"}, `{}`)
 	require.NotEqual(t, k1, CyberSessionExplicitBlockKey(202, c2, b2))
 
@@ -42,7 +42,8 @@ func TestCyberSessionExplicitBlockKey(t *testing.T) {
 	c4, b4 := newCyberBlockTestCtx(nil, `{"prompt_cache_key":"pck-1"}`)
 	require.NotEmpty(t, CyberSessionExplicitBlockKey(101, c4, b4))
 
-	// No explicit signal → empty key → caller must skip blocking entirely.
+	// The shared explicit-session primitive stays empty without an identity;
+	// CyberPolicyBlockKey adds the message fallback separately.
 	c5, b5 := newCyberBlockTestCtx(nil, `{"input":"hello world"}`)
 	require.Empty(t, CyberSessionExplicitBlockKey(101, c5, b5))
 
@@ -107,15 +108,20 @@ func TestCyberTranscriptKeysAtRecomputesRecordedLengthsInOrder(t *testing.T) {
 // --- fakes ---
 
 type fakeCyberBlockStore struct {
-	blocked  map[string]bool
-	scopes   map[string]bool
-	lengths  map[int64][]int
-	findKeys [][]string
+	blocked      map[string]bool
+	scopes       map[string]bool
+	lengths      map[int64][]int
+	findKeys     [][]string
+	keywordBlock map[string]bool
+	lastWriteErr error
+	lastWriteTTL time.Duration
 }
 
 var _ CyberSessionBlockStore = (*fakeCyberBlockStore)(nil)
 
-func (f *fakeCyberBlockStore) SetCyberSessionBlocked(_ context.Context, block CyberSessionBlock, _ time.Duration) error {
+func (f *fakeCyberBlockStore) SetCyberSessionBlocked(_ context.Context, block CyberSessionBlock, ttl time.Duration) error {
+	f.lastWriteErr = nil
+	f.lastWriteTTL = ttl
 	if f.blocked == nil {
 		f.blocked = map[string]bool{}
 	}
@@ -131,6 +137,21 @@ func (f *fakeCyberBlockStore) SetCyberSessionBlocked(_ context.Context, block Cy
 		f.lengths[block.APIKeyID] = append(f.lengths[block.APIKeyID], block.TranscriptLengths...)
 	}
 	return nil
+}
+
+func (f *fakeCyberBlockStore) ClaimKeywordSessionBlocked(_ context.Context, key string, _ time.Duration) (bool, error) {
+	if f.keywordBlock == nil {
+		f.keywordBlock = map[string]bool{}
+	}
+	if f.keywordBlock[key] {
+		return false, nil
+	}
+	f.keywordBlock[key] = true
+	return true, nil
+}
+
+func (f *fakeCyberBlockStore) IsKeywordSessionBlocked(_ context.Context, key string) (bool, error) {
+	return f.keywordBlock[key], nil
 }
 
 func (f *fakeCyberBlockStore) CyberSessionTranscriptLengths(_ context.Context, apiKeyID int64, scopeKey string) ([]int, error) {
@@ -189,11 +210,14 @@ var _ SettingRepository = (*fakeSettingRepo)(nil)
 // CyberSessionBlockStore (delegates to fakeCyberBlockStore) so it can be
 // injected as s.cache and successfully type-asserted to CyberSessionBlockStore.
 type comboCacheAndStore struct {
-	store fakeCyberBlockStore
+	store              fakeCyberBlockStore
+	keywordStore       fakeCyberBlockStore
+	keywordClaimCtxErr error
 }
 
 var _ GatewayCache = (*comboCacheAndStore)(nil)
 var _ CyberSessionBlockStore = (*comboCacheAndStore)(nil)
+var _ KeywordSessionBlockStore = (*comboCacheAndStore)(nil)
 
 func (c *comboCacheAndStore) GetSessionAccountID(_ context.Context, _ int64, _ string) (int64, error) {
 	return 0, errors.New("stub")
@@ -238,6 +262,17 @@ func (c *comboCacheAndStore) CyberSessionTranscriptLengths(ctx context.Context, 
 func (c *comboCacheAndStore) FindCyberSessionBlocked(ctx context.Context, keys []string) (string, error) {
 	return c.store.FindCyberSessionBlocked(ctx, keys)
 }
+func (c *comboCacheAndStore) ClaimKeywordSessionBlocked(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	c.keywordClaimCtxErr = ctx.Err()
+	blocked, err := c.keywordStore.IsKeywordSessionBlocked(ctx, key)
+	if err != nil || blocked {
+		return false, err
+	}
+	return c.keywordStore.ClaimKeywordSessionBlocked(ctx, key, ttl)
+}
+func (c *comboCacheAndStore) IsKeywordSessionBlocked(ctx context.Context, key string) (bool, error) {
+	return c.keywordStore.IsKeywordSessionBlocked(ctx, key)
+}
 
 // --- tests ---
 
@@ -255,6 +290,66 @@ func TestFindCyberSessionBlocked_EmptyAndNilService(t *testing.T) {
 // TestCyberSessionBlock_RoundTrip exercises the type-assertion success path:
 // mark a session blocked via a combo cache+store, then confirm IsCyberSessionBlocked
 // returns true, and an unrelated key returns false.
+func TestKeywordSessionBlock_RoundTripWhenCyberSwitchDisabled(t *testing.T) {
+	settingSvc := &SettingService{
+		settingRepo: &fakeSettingRepo{
+			vals: map[string]string{
+				SettingKeyCyberSessionBlockEnabled:    "false",
+				SettingKeyCyberSessionBlockTTLSeconds: "60",
+			},
+		},
+	}
+	combo := &comboCacheAndStore{}
+	svc := &OpenAIGatewayService{cache: combo, settingService: settingSvc}
+
+	ctx := context.Background()
+	const testKey = "keyword-deadbeef"
+	require.False(t, svc.IsKeywordSessionBlocked(ctx, testKey))
+	claimed, available := svc.ClaimKeywordSessionBlocked(ctx, testKey)
+	require.True(t, available)
+	require.True(t, claimed)
+	require.True(t, svc.IsKeywordSessionBlocked(ctx, testKey))
+	require.False(t, svc.IsCyberSessionBlocked(ctx, testKey), "keyword state must not leak into cyber namespace")
+}
+
+func TestKeywordSessionBlockClaimSurvivesCanceledRequestContext(t *testing.T) {
+	settingSvc := &SettingService{
+		settingRepo: &fakeSettingRepo{vals: map[string]string{
+			SettingKeyCyberSessionBlockEnabled:    "false",
+			SettingKeyCyberSessionBlockTTLSeconds: "60",
+		}},
+	}
+	combo := &comboCacheAndStore{}
+	svc := &OpenAIGatewayService{cache: combo, settingService: settingSvc}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	claimed, available := svc.ClaimKeywordSessionBlocked(ctx, "canceled-request")
+	require.True(t, available)
+	require.True(t, claimed)
+	require.NoError(t, combo.keywordClaimCtxErr, "the store must receive a context detached from request cancellation")
+	require.True(t, svc.IsKeywordSessionBlocked(context.Background(), "canceled-request"))
+}
+
+func TestCyberSessionBlockWriteUsesConfiguredTTLAndDetachedContext(t *testing.T) {
+	settingSvc := &SettingService{
+		settingRepo: &fakeSettingRepo{vals: map[string]string{
+			SettingKeyCyberSessionBlockEnabled:    "true",
+			SettingKeyCyberSessionBlockTTLSeconds: "36000",
+		}},
+	}
+	combo := &comboCacheAndStore{}
+	svc := &OpenAIGatewayService{cache: combo, settingService: settingSvc}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	svc.MarkCyberSessionBlocked(ctx, CyberSessionBlock{Keys: []string{"message:v1:test"}})
+
+	require.NoError(t, combo.store.lastWriteErr)
+	require.Equal(t, 10*time.Hour, combo.store.lastWriteTTL)
+	require.True(t, svc.IsCyberSessionBlocked(context.Background(), "message:v1:test"))
+}
+
 func TestCyberSessionBlock_RoundTrip(t *testing.T) {
 	// SettingService with only settingRepo set — GetCyberSessionBlockRuntime needs
 	// nothing else (cfg/proxyRepo/etc. are not touched by this code path).

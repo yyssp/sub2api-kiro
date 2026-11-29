@@ -3,10 +3,12 @@ import { defineComponent } from 'vue'
 import { mount } from '@vue/test-utils'
 import EndpointPool from '../components/EndpointPool.vue'
 import PolicyPanel from '../components/PolicyPanel.vue'
+import SafeguardPolicyPanel from '../components/SafeguardPolicyPanel.vue'
+import RuntimeOverview from '../components/RuntimeOverview.vue'
 import EventWorkspace from '../components/EventWorkspace.vue'
 import EventDetailDialog from '../components/EventDetailDialog.vue'
 import FilterDeleteDialog from '../components/FilterDeleteDialog.vue'
-import type { PromptAuditDraft, PromptAuditEndpointDraft, PromptAuditEvent, PromptEventFilters } from '../types'
+import type { PromptAuditDraft, PromptAuditEndpointDraft, PromptAuditEvent, PromptAuditRuntime, PromptEventFilters } from '../types'
 import { emptyEventFilters, resolveDeleteRangeFilters, SCANNER_CATALOG } from '../viewModel'
 
 vi.mock('vue-i18n', async () => {
@@ -40,12 +42,73 @@ const SelectStub = defineComponent({
 
 const endpoint = (): PromptAuditEndpointDraft => ({
   id: 'guard-1', name: 'Guard One', protocol: 'openai_compatible', base_url: 'http://127.0.0.1:8000',
-  model: 'guard-model', timeout_ms: 3000, input_limit: 4000, enabled: true,
+  model: 'guard-model', timeout_ms: 3000, input_limit: 4000, tpm_limit: 0, enabled: true,
   has_token: true, token_status: 'configured', token: '', clear_token: false,
 })
 
 describe('Prompt Audit components', () => {
   beforeEach(() => vi.restoreAllMocks())
+
+  it('matches the content-audit runtime density and shows masked per-node Key load', () => {
+    const runtime: PromptAuditRuntime = {
+      process_status: 'running',
+      effective_mode: 'blocking',
+      expected_config_version: 9,
+      active_config_version: 9,
+      worker_total: 4,
+      worker_active: 2,
+      queue_capacity: 100,
+      queue: { staging: 0, queued: 3, processing: 2, retry: 1, done: 40, failed: 2, active: 6 },
+      processed_total: 42,
+      failed_total: 2,
+      enqueued_total: 48,
+      dropped_total: 1,
+      last_processed_at: '2026-07-28T00:00:00Z',
+      database_status: 'ok',
+      redis_status: 'ok',
+      endpoints: {
+        'groq-primary': {
+          ok: true, status: 'healthy', message: 'ok', latency_ms: 18, http_status: 200,
+          retryable: false, checked_at: '2026-07-28T00:00:00Z', token_applied: true,
+        },
+      },
+      endpoint_loads: [{
+        index: 0,
+        endpoint_id: 'groq-primary',
+        endpoint_name: 'Groq primary',
+        protocol: 'groq_safeguard',
+        model: 'openai/gpt-oss-safeguard-20b',
+        enabled: true,
+        key_configured: true,
+        masked_key: 'gsk_12****cdef',
+        status: 'healthy',
+        active: 2,
+        total: 48,
+        success: 46,
+        errors: 2,
+        avg_latency_ms: 21,
+        last_latency_ms: 18,
+        last_http_status: 200,
+      }],
+      guard_metrics: {
+        total: 42, allowed: 35, flagged: 3, blocked: 4, unavailable: 0, invalid: 0,
+        timeouts: 1, failovers: 2, bulkhead_full: 0, record_failed: 0, latency_p95_ms: 32,
+      },
+    }
+
+    const wrapper = mount(RuntimeOverview, {
+      props: { runtime, loading: false, error: '' },
+    })
+
+    expect(wrapper.findAll('[data-test="prompt-runtime-overview-cards"] > div')).toHaveLength(4)
+    expect(wrapper.find('[data-test="prompt-worker-runtime-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="prompt-api-key-load-card"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test="prompt-api-key-load-row"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="prompt-api-key-load-row"]').text()).toContain('gsk_12****cdef')
+    expect(wrapper.get('[data-test="prompt-api-key-load-row"]').text()).toContain('openai/gpt-oss-safeguard-20b')
+    expect(wrapper.get('[data-test="prompt-api-key-load-row"]').text()).not.toContain('gsk_1234567890abcdef')
+    expect(wrapper.find('[data-test="prompt-guard-metrics-card"]').exists()).toBe(true)
+  })
 
   it('edits a saved endpoint with blank-secret keep, explicit clear, replacement, and probe actions', async () => {
     const wrapper = mount(EndpointPool, {
@@ -53,22 +116,83 @@ describe('Prompt Audit components', () => {
       global: { stubs: { BaseDialog: DialogStub, Select: SelectStub } },
     })
     expect(wrapper.text()).toContain('admin.promptAudit.pool.configured')
-    const edit = wrapper.findAll('button').find((button) => button.text().includes('common.edit'))
-    expect(edit).toBeTruthy()
-    await edit!.trigger('click')
+    await wrapper.get('[aria-label="common.edit"]').trigger('click')
     const token = wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.apiKey"]')
     expect(token.element.value).toBe('')
     expect(token.attributes('placeholder')).toContain('admin.promptAudit.pool.keepSecret')
 
     await wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.clearSecret"]').setValue(true)
     await token.setValue('replacement-canary')
-    await wrapper.get('[data-test="save-endpoint"]').trigger('click')
+    await wrapper.get('[data-test="endpoint-editor"]').trigger('submit')
     const updated = wrapper.emitted('update:endpoints')?.at(-1)?.[0] as PromptAuditEndpointDraft[]
     expect(updated[0]).toMatchObject({ token: 'replacement-canary', clear_token: false })
 
     const probe = wrapper.findAll('button').find((button) => button.text().includes('admin.promptAudit.pool.probe'))
     await probe!.trigger('click')
     expect(wrapper.emitted('probe')?.[0]?.[0]).toMatchObject({ id: 'guard-1' })
+  })
+
+  it('selects the Groq Safeguard preset in the endpoint editor', async () => {
+    const wrapper = mount(EndpointPool, {
+      props: { endpoints: [endpoint()], probeResults: {}, probingIds: [] },
+      global: { stubs: { BaseDialog: DialogStub } },
+    })
+    await wrapper.get('[aria-label="common.edit"]').trigger('click')
+    await wrapper.get('[data-test="endpoint-protocol-groq_safeguard"]').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.baseUrl"]').element.value).toBe('https://api.groq.com/openai')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.model"]').element.value).toBe('openai/gpt-oss-safeguard-20b')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.model"]').attributes()).toHaveProperty('readonly')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.timeout"]').element.value).toBe('10000')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.sessionTokenBudget"]').element.value).toBe('4000')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.tpmLimit"]').element.value).toBe('8000')
+    expect(wrapper.find('[data-test="groq-safeguard-notice"]').exists()).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.apiKey"]').attributes('placeholder')).toBe('gsk_...')
+    expect(wrapper.get('[data-test="endpoint-editor-error"]').text()).toBe('admin.promptAudit.pool.validation.groqCredential')
+
+    await wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.apiKey"]').setValue('new-groq-key')
+
+    await wrapper.get('[data-test="endpoint-editor"]').trigger('submit')
+    const updated = wrapper.emitted('update:endpoints')?.at(-1)?.[0] as PromptAuditEndpointDraft[]
+    expect(updated[0]).toMatchObject({
+      protocol: 'groq_safeguard',
+      base_url: 'https://api.groq.com/openai',
+      model: 'openai/gpt-oss-safeguard-20b',
+      tpm_limit: 8000,
+      timeout_ms: 10000,
+      token: 'new-groq-key',
+      clear_token: false,
+    })
+  })
+
+  it('requires a credential for enabled Groq nodes and allows probing once supplied', async () => {
+    const missingCredential = { ...endpoint(), protocol: 'groq_safeguard' as const, model: 'openai/gpt-oss-safeguard-20b', has_token: false, token_status: 'missing' }
+    const wrapper = mount(EndpointPool, {
+      props: { endpoints: [missingCredential], probeResults: {}, probingIds: [] },
+      global: { stubs: { BaseDialog: DialogStub } },
+    })
+    expect(wrapper.text()).toContain('admin.promptAudit.pool.credentialRequired')
+    expect(wrapper.findAll('button').find((button) => button.text().includes('admin.promptAudit.pool.probe'))?.attributes()).toHaveProperty('disabled')
+
+    await wrapper.get('[aria-label="common.edit"]').trigger('click')
+    expect(wrapper.get('[data-test="endpoint-editor-error"]').text()).toBe('admin.promptAudit.pool.validation.groqCredential')
+    expect(wrapper.get('[data-test="save-endpoint"]').attributes()).toHaveProperty('disabled')
+    await wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.apiKey"]').setValue('temporary-groq-key')
+    expect(wrapper.find('[data-test="endpoint-editor-error"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="probe-endpoint-editor"]').attributes()).not.toHaveProperty('disabled')
+  })
+
+  it('keeps credentials optional for enabled Qwen-compatible nodes', async () => {
+    const missingCredential = { ...endpoint(), has_token: false, token_status: 'missing' }
+    const wrapper = mount(EndpointPool, {
+      props: { endpoints: [missingCredential], probeResults: {}, probingIds: [] },
+      global: { stubs: { BaseDialog: DialogStub } },
+    })
+
+    expect(wrapper.text()).toContain('admin.promptAudit.pool.credentialOptional')
+    await wrapper.get('[aria-label="common.edit"]').trigger('click')
+    expect(wrapper.find('[data-test="endpoint-editor-error"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="save-endpoint"]').attributes()).not.toHaveProperty('disabled')
+    expect(wrapper.get('[data-test="probe-endpoint-editor"]').attributes()).not.toHaveProperty('disabled')
   })
 
   it('surfaces an undecryptable saved credential and prompts for re-entry', async () => {
@@ -80,8 +204,7 @@ describe('Prompt Audit components', () => {
     expect(wrapper.text()).toContain('admin.promptAudit.pool.invalid')
     expect(wrapper.text()).not.toContain('admin.promptAudit.pool.configured')
 
-    const edit = wrapper.findAll('button').find((button) => button.text().includes('common.edit'))
-    await edit!.trigger('click')
+    await wrapper.get('[aria-label="common.edit"]').trigger('click')
     const token = wrapper.get<HTMLInputElement>('[aria-label="admin.promptAudit.pool.apiKey"]')
     expect(token.attributes('placeholder')).toContain('admin.promptAudit.pool.reenterSecret')
   })
@@ -89,20 +212,73 @@ describe('Prompt Audit components', () => {
   it('supports group search, stale configured groups, nine scanners, and bounded worker inputs', async () => {
     const draft: PromptAuditDraft = {
       enabled: true, blocking_enabled: false, blocking_latest_turn_only: false, store_pass_events: false, effective_mode: 'async_audit', strategy: 'priority',
+      groq_safeguard_policy: 'Default safeguard classification policy with enough detail for validation.',
+      groq_safeguard_default_policy: 'Default safeguard classification policy with enough detail for validation.',
       worker_count: 4, queue_capacity: 100, scanners: SCANNER_CATALOG.map((item) => item.id), all_groups: false, group_ids: [1, 99],
       endpoints: [endpoint()], config_version: 1, updated_at: '', updated_by: 0, change_summary: '',
     }
-    const wrapper = mount(PolicyPanel, {
-      props: { draft, groups: [{ id: 1, name: 'Alpha', platform: 'openai', status: 'active' }, { id: 2, name: 'Beta', platform: 'claude', status: 'inactive' }] },
+    const groups = [{ id: 1, name: 'Alpha', platform: 'openai', status: 'active' }, { id: 2, name: 'Beta', platform: 'claude', status: 'inactive' }]
+    const scope = mount(PolicyPanel, {
+      props: { section: 'scope', draft, groups },
     })
-    expect(wrapper.text()).toContain('99')
-    expect(wrapper.findAll('input[type="checkbox"]').filter((input) => SCANNER_CATALOG.some((scanner) => input.attributes('aria-label') === `admin.promptAudit.scanners.${scanner.id}`))).toHaveLength(9)
-    await wrapper.get('[aria-label="admin.promptAudit.policy.searchGroups"]').setValue('Beta')
-    expect(wrapper.text()).toContain('Beta')
-    expect(wrapper.text()).not.toContain('Alpha')
-    await wrapper.get('[aria-label="admin.promptAudit.policy.workerCount"]').setValue('6')
-    const emitted = wrapper.emitted('update:draft')?.at(-1)?.[0] as PromptAuditDraft
+    expect(scope.text()).toContain('99')
+    expect(scope.findAll('input[type="checkbox"]').filter((input) => SCANNER_CATALOG.some((scanner) => input.attributes('aria-label') === `admin.promptAudit.scanners.${scanner.id}`))).toHaveLength(9)
+    await scope.get('[aria-label="admin.promptAudit.policy.searchGroups"]').setValue('Beta')
+    expect(scope.text()).toContain('Beta')
+    expect(scope.text()).not.toContain('Alpha')
+
+    const runtime = mount(PolicyPanel, { props: { section: 'runtime', draft, groups } })
+    await runtime.get('[aria-label="admin.promptAudit.policy.workerCount"]').setValue('6')
+    const emitted = runtime.emitted('update:draft')?.at(-1)?.[0] as PromptAuditDraft
     expect(emitted.worker_count).toBe(6)
+  })
+
+  it('edits, restores, and previews the shared Groq Safeguard classification policy', async () => {
+    const defaultPolicy = 'Default safeguard classification policy with enough detail for validation.'
+    const customPolicy = 'Custom safeguard classification policy with enough detail for validation.'
+    const wrapper = mount(SafeguardPolicyPanel, {
+      props: {
+        policy: customPolicy,
+        defaultPolicy,
+        scanners: ['pii', 'jailbreak'],
+        hasGroq: true,
+        hasQwen: true,
+        preview: null,
+        previewing: false,
+        previewError: '',
+      },
+    })
+
+    expect(wrapper.find('[data-test="safeguard-policy-editor"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="qwen-builtin-policy-note"]').exists()).toBe(true)
+    await wrapper.get<HTMLTextAreaElement>('[data-test="safeguard-policy-editor"]').setValue('Another valid custom safeguard classification policy body.')
+    expect(wrapper.emitted('update:policy')?.at(-1)?.[0]).toContain('Another valid custom')
+    await wrapper.get('[data-test="restore-safeguard-policy"]').trigger('click')
+    expect(wrapper.emitted('update:policy')?.at(-1)?.[0]).toBe(defaultPolicy)
+    await wrapper.get('[data-test="preview-safeguard-policy"]').trigger('click')
+    expect(wrapper.emitted('preview')).toHaveLength(1)
+
+    await wrapper.setProps({
+      preview: {
+        policy: customPolicy,
+        prompt: 'backend-rendered final system prompt',
+        policy_character_count: customPolicy.length,
+        prompt_character_count: 36,
+        using_default: false,
+      },
+    })
+    expect(wrapper.get('[data-test="safeguard-policy-preview"]').text()).toContain('backend-rendered final system prompt')
+  })
+
+  it('shows Qwen3Guard model policy without exposing a prompt editor', () => {
+    const wrapper = mount(SafeguardPolicyPanel, {
+      props: {
+        policy: '', defaultPolicy: '', scanners: ['pii'], hasGroq: false, hasQwen: true,
+        preview: null, previewing: false, previewError: '',
+      },
+    })
+    expect(wrapper.find('[data-test="qwen-builtin-policy-only"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="safeguard-policy-editor"]').exists()).toBe(false)
   })
 
   it('keeps identity fields separate, supports selection, and opens filter deletion from the toolbar', async () => {

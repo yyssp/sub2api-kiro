@@ -11,6 +11,7 @@ import type {
   PromptEventPage,
   PromptProbeResult,
   PromptAuditEndpointDraft,
+  PromptSafeguardPolicyPreview,
 } from './types'
 import { eventFilterPayload, eventQueryParams } from './viewModel'
 
@@ -26,17 +27,29 @@ export async function updateConfig(payload: PromptAuditUpdateRequest): Promise<P
   return data
 }
 
+export async function previewSafeguardPolicy(
+  policy: string,
+  scanners: string[],
+): Promise<PromptSafeguardPolicyPreview> {
+  const { data } = await apiClient.post<PromptSafeguardPolicyPreview>(
+    `${basePath}/policy/preview`,
+    { policy, scanners },
+  )
+  return data
+}
+
 export async function probeEndpoint(endpoint: PromptAuditEndpointDraft): Promise<PromptProbeResult> {
   const { data } = await apiClient.post<PromptProbeResult>(`${basePath}/endpoints/probe`, {
     endpoint: {
       id: endpoint.id,
       name: endpoint.name,
-      protocol: 'openai_compatible',
+      protocol: endpoint.protocol,
       base_url: endpoint.base_url,
       model: endpoint.model,
       token: endpoint.token || undefined,
       timeout_ms: endpoint.timeout_ms,
       input_limit: endpoint.input_limit,
+      tpm_limit: endpoint.tpm_limit,
       enabled: endpoint.enabled,
     },
   })
@@ -106,6 +119,7 @@ export async function listGroups(): Promise<PromptAuditGroup[]> {
 export const promptAuditAPI = {
   getConfig,
   updateConfig,
+  previewSafeguardPolicy,
   probeEndpoint,
   getRuntime,
   listEvents,

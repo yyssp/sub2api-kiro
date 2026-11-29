@@ -45,10 +45,11 @@ func TestRecordCyberPolicyEventLogOnlyPreservesEvidenceWithoutSideEffects(t *tes
 		repo, nil, nil, nil, nil, nil, &EmailService{},
 	)
 	// An unconfigured email service must never be invoked in log-only mode.
-	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
+	_, err := svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		LogOnly: true, UserID: 12, UserEmail: "test@example.com", Model: "gpt-5",
 		UpstreamMessage: "blocked", UpstreamBody: `{"error":{"code":"cyber_policy"}}`,
 	})
+	require.NoError(t, err)
 	logs := repo.snapshotLogs()
 	require.Len(t, logs, 1)
 	require.Equal(t, ContentModerationModeCyberLogOnly, logs[0].Mode)

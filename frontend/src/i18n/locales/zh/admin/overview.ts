@@ -1,4 +1,4 @@
-export default {
+const translations = {
     // Dashboard
     dashboard: {
       title: '管理控制台',
@@ -1370,3 +1370,12 @@ export default {
 
     // Available Channels (aggregated read-only view)
 }
+
+export default {...translations, groups: {...translations.groups, securityPolicy: {
+  "title": "安全策略",
+  "hint": "开启后，涉及敏感话题（破解、逆向、渗透等）的请求将被拦截。默认关闭。",
+  "mode": "命中后处置",
+  "modeSession": "断开会话（需新建会话）",
+  "modeRequest": "仅拦截当次请求",
+  "email": "违规时邮件提醒用户"
+}}}

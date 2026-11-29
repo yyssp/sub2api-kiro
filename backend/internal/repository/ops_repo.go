@@ -40,6 +40,8 @@ INSERT INTO ops_error_logs (
   severity,
   status_code,
   is_business_limited,
+  is_sla_excluded,
+  sla_exclusion_reason,
   is_count_tokens,
   error_message,
   error_body,
@@ -57,7 +59,7 @@ INSERT INTO ops_error_logs (
   created_at,
   api_key_prefix
 ) VALUES (
-  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38
+  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40
 )`
 
 func NewOpsRepository(db *sql.DB) service.OpsRepository {
@@ -151,6 +153,8 @@ func opsInsertErrorLogArgs(input *service.OpsInsertErrorLogInput) []any {
 		opsNullString(input.Severity),
 		opsNullInt(input.StatusCode),
 		input.IsBusinessLimited,
+		input.IsSLAExcluded,
+		opsNullString(input.SLAExclusionReason),
 		input.IsCountTokens,
 		opsNullString(input.ErrorMessage),
 		opsNullString(input.ErrorBody),
@@ -266,6 +270,9 @@ SELECT
   COALESCE(e.upstream_model, ''),
   COALESCE(e.user_agent, ''),
   e.request_type,
+  COALESCE(e.is_business_limited, false),
+  COALESCE(e.is_sla_excluded, false),
+  COALESCE(e.sla_exclusion_reason, ''),
   COALESCE(ak.name, ''),
   ak.deleted_at
 FROM ops_error_logs e
@@ -336,6 +343,9 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 			&item.UpstreamModel,
 			&item.UserAgent,
 			&requestType,
+			&item.IsBusinessLimited,
+			&item.IsSLAExcluded,
+			&item.SLAExclusionReason,
 			&apiKeyName,
 			&apiKeyDeletedAt,
 		); err != nil {
@@ -446,6 +456,8 @@ SELECT
   COALESCE(e.upstream_error_detail, ''),
   COALESCE(e.upstream_errors::text, ''),
   e.is_business_limited,
+  e.is_sla_excluded,
+  COALESCE(e.sla_exclusion_reason, ''),
   e.user_id,
   COALESCE(u.email, ''),
   e.api_key_id,
@@ -520,6 +532,8 @@ LIMIT 1`
 		&out.UpstreamErrorDetail,
 		&out.UpstreamErrors,
 		&out.IsBusinessLimited,
+		&out.IsSLAExcluded,
+		&out.SLAExclusionReason,
 		&userID,
 		&out.UserEmail,
 		&apiKeyID,
@@ -905,6 +919,21 @@ INSERT INTO ops_system_log_cleanup_audits (
 
 var likePatternReplacer = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
+// opsOperationalErrorPredicate keeps client-visible failures separate from
+// recovered provider-health rows. Explicit business/SLA markers cover in-band
+// SSE failures whose HTTP status was already committed as 200. cyber_policy is
+// retained for legacy rows created before the independent SLA marker existed.
+func opsOperationalErrorPredicate(alias string) string {
+	prefix := ""
+	if alias = strings.TrimSpace(alias); alias != "" {
+		prefix = alias + "."
+	}
+	return fmt.Sprintf(
+		"(COALESCE(%[1]sstatus_code, 0) >= 400 OR %[1]serror_type = 'cyber_policy' OR COALESCE(%[1]sis_business_limited, false) = true OR COALESCE(%[1]sis_sla_excluded, false) = true)",
+		prefix,
+	)
+}
+
 // escapeLikePattern 转义 LIKE/ILIKE 通配符（\ % _），避免用户输入被当作通配符。
 // Postgres 默认以反斜杠为转义符，无需额外 ESCAPE 子句。
 func escapeLikePattern(s string) string {
@@ -920,8 +949,9 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	if filter != nil {
 		phaseFilter = strings.TrimSpace(strings.ToLower(filter.Phase))
 	}
-	// ops_error_logs stores client-visible error requests (status>=400),
-	// but we also persist "recovered" upstream errors (status<400) for upstream health visibility.
+	// ops_error_logs stores client-visible error requests (normally status>=400,
+	// with explicit markers for in-band SSE failures), but we also persist
+	// "recovered" upstream errors (status<400) for upstream health visibility.
 	// If Resolved is not specified, do not filter by resolved state (backward-compatible).
 	resolvedFilter := (*bool)(nil)
 	if filter != nil {
@@ -930,12 +960,11 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	// Keep list endpoints scoped to client errors unless the caller explicitly opts
 	// into recovered provider-health rows (upstream/account_auth). Request-error
 	// endpoints never set the opt-in and retain this guard.
-	// cyber_policy is exempt from the status >= 400 guard: streaming cyber hits arrive with
-	// status 200 (the SSE stream opened successfully before upstream returned response.failed),
-	// but they are always client-visible blocked requests that belong in admin + user error
-	// lists.  Without the exemption the entire streaming-path cyber sink would be invisible.
+	// In-band SSE failures can arrive with wire status 200. Explicit business/SLA
+	// markers keep those client-visible failures in admin + user error lists while
+	// recovered provider-health rows remain behind the opt-in.
 	if !opsFilterIncludesRecoveredProviderRows(filter, phaseFilter) {
-		clauses = append(clauses, "(COALESCE(e.status_code, 0) >= 400 OR e.error_type = 'cyber_policy')")
+		clauses = append(clauses, opsOperationalErrorPredicate("e"))
 	}
 
 	if filter.StartTime != nil && !filter.StartTime.IsZero() {
@@ -979,8 +1008,10 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	}
 
 	// View filter: errors vs excluded vs all.
-	// Excluded = business-limited errors (quota/concurrency/billing).
-	// Upstream 429/529 are included in errors view to match SLA calculation.
+	// The errors view is the operational error feed: it hides business-limited
+	// noise, but keeps explicitly SLA-excluded errors visible for diagnosis.
+	// The excluded view is the SLA-excluded subset (business-limited or explicit).
+	// Upstream 429/529 remain visible in the errors view.
 	view := ""
 	if filter != nil {
 		view = strings.ToLower(strings.TrimSpace(filter.View))
@@ -989,9 +1020,11 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	case "", "errors":
 		clauses = append(clauses, "COALESCE(e.is_business_limited,false) = false")
 	case "excluded":
-		clauses = append(clauses, "COALESCE(e.is_business_limited,false) = true")
+		clauses = append(clauses, "(COALESCE(e.is_business_limited,false) = true OR COALESCE(e.is_sla_excluded,false) = true)")
 	case "all":
 		// no-op
+	case "sla":
+		clauses = append(clauses, "COALESCE(e.status_code, 0) >= 400 AND COALESCE(e.is_business_limited,false) = false AND COALESCE(e.is_sla_excluded,false) = false")
 	default:
 		// treat unknown as default 'errors'
 		clauses = append(clauses, "COALESCE(e.is_business_limited,false) = false")

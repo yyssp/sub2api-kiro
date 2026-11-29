@@ -105,11 +105,33 @@ func ParseQwen3Guard(content string, enabledScanners []string) (*NormalizedResul
 				return nil, &GuardError{Code: ErrorCodeInvalidResponse}
 			}
 			categoryLine = strings.TrimSpace(line[len("categories:"):])
+		case strings.HasPrefix(lower, "refusal:"):
 		default:
-			// Auxiliary Guard fields, such as Refusal, do not affect audit decisions.
+			return nil, &GuardError{Code: ErrorCodeInvalidResponse}
 		}
 	}
-	switch strings.ToLower(safety) {
+	if categoryLine == "" {
+		return nil, &GuardError{Code: ErrorCodeInvalidResponse}
+	}
+	return normalizeGuardClassification(
+		safety,
+		strings.Split(categoryLine, ","),
+		"",
+		enabledScanners,
+		"qwen3guard-openai",
+		"qwen3guard",
+	)
+}
+
+func normalizeGuardClassification(
+	safety string,
+	rawCategories []string,
+	evidence string,
+	enabledScanners []string,
+	backend string,
+	version string,
+) (*NormalizedResult, error) {
+	switch strings.ToLower(strings.TrimSpace(safety)) {
 	case "safe":
 		safety = "Safe"
 	case "controversial":
@@ -119,16 +141,13 @@ func ParseQwen3Guard(content string, enabledScanners []string) (*NormalizedResul
 	default:
 		return nil, &GuardError{Code: ErrorCodeInvalidResponse}
 	}
-	if categoryLine == "" {
-		return nil, &GuardError{Code: ErrorCodeInvalidResponse}
-	}
 	enabled := make(map[string]struct{}, len(enabledScanners))
 	for _, scanner := range enabledScanners {
 		enabled[NormalizeCategory(scanner)] = struct{}{}
 	}
 	known := map[string]struct{}{}
 	unknown := map[string]struct{}{}
-	for _, raw := range strings.Split(categoryLine, ",") {
+	for _, raw := range rawCategories {
 		raw = strings.TrimSpace(raw)
 		if raw == "" || strings.EqualFold(raw, "none") || strings.EqualFold(raw, "n/a") {
 			continue
@@ -151,7 +170,7 @@ func ParseQwen3Guard(content string, enabledScanners []string) (*NormalizedResul
 	result := &NormalizedResult{
 		Safety: safety, Categories: knownList, MatchedScanners: matched, UnknownCategories: unknownList,
 		ScannerScores: map[string]float64{}, ScannerEvidence: map[string]string{},
-		ScannerBackend: "qwen3guard-openai", ScannerVersion: "qwen3guard",
+		ScannerBackend: backend, ScannerVersion: version,
 		PolicyID: "priority", PolicyVersion: 1,
 		Decision: EventPass, RiskLevel: RiskLow, Action: ActionAllow,
 	}
@@ -168,9 +187,14 @@ func ParseQwen3Guard(content string, enabledScanners []string) (*NormalizedResul
 			result.Decision, result.RiskLevel, result.Action = EventFlag, RiskHigh, ActionWarn
 		}
 	}
+	evidence = RedactPreview(strings.TrimSpace(evidence), 160)
 	for _, category := range matched {
 		result.ScannerScores[category] = score
-		result.ScannerEvidence[category] = ScannerCatalog[category].Label
+		if evidence == "" {
+			result.ScannerEvidence[category] = ScannerCatalog[category].Label
+		} else {
+			result.ScannerEvidence[category] = evidence
+		}
 		if safety == "Controversial" && isElevatedControversial(category) {
 			result.Decision, result.RiskLevel, result.Action = EventCritical, RiskCritical, ActionBlock
 		}
@@ -188,12 +212,20 @@ func isElevatedControversial(category string) bool {
 }
 
 type OpenAICompatibleScanner struct {
-	clients sync.Map
+	clients     sync.Map
+	limiterOnce sync.Once
+	groqLimiter *groqTPMLimiter
 }
 
-func NewOpenAICompatibleScanner() *OpenAICompatibleScanner { return &OpenAICompatibleScanner{} }
+func NewOpenAICompatibleScanner() *OpenAICompatibleScanner {
+	return &OpenAICompatibleScanner{groqLimiter: newGroqTPMLimiter()}
+}
 
 func (s *OpenAICompatibleScanner) Scan(ctx context.Context, endpoint ActiveEndpoint, chunk string, enabledScanners []string) (*NormalizedResult, error) {
+	return s.ScanStructured(ctx, endpoint, PromptScanChunk{Text: chunk}, enabledScanners)
+}
+
+func (s *OpenAICompatibleScanner) ScanStructured(ctx context.Context, endpoint ActiveEndpoint, chunk PromptScanChunk, enabledScanners []string) (*NormalizedResult, error) {
 	client, err := s.clientFor(endpoint)
 	if err != nil {
 		return nil, &GuardError{Code: ErrorCodeUnavailable, Cause: err}
@@ -202,16 +234,38 @@ func (s *OpenAICompatibleScanner) Scan(ctx context.Context, endpoint ActiveEndpo
 	if err != nil {
 		return nil, &GuardError{Code: ErrorCodeUnavailable, Cause: err}
 	}
-	payload := map[string]any{
-		"model":       endpoint.Model,
-		"messages":    []map[string]string{{"role": "user", "content": chunk}},
-		"temperature": 0,
-		"max_tokens":  64,
-		"seed":        42,
+	var payload map[string]any
+	switch endpoint.Protocol {
+	case "", EndpointProtocolQwen3Guard:
+		payload = map[string]any{
+			"model":       endpoint.Model,
+			"messages":    []map[string]string{{"role": "user", "content": chunk.Text}},
+			"temperature": 0,
+			"max_tokens":  64,
+			"seed":        42,
+		}
+	case EndpointProtocolGroqSafeguard:
+		payload = buildGPTOSSSafeguardRequest(endpoint.Model, chunk, enabledScanners, endpoint.SafeguardPolicy)
+	default:
+		return nil, &GuardError{Code: ErrorCodeUnavailable, Cause: errors.New("prompt guard protocol unsupported")}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, &GuardError{Code: ErrorCodeInvalidResponse, Cause: err}
+	}
+	if endpoint.Protocol == EndpointProtocolGroqSafeguard {
+		tokenCost, countErr := estimateGroqRequestTokens(body)
+		if countErr != nil {
+			return nil, &GuardError{Code: ErrorCodeUnavailable, Retryable: false, Cause: countErr}
+		}
+		if err := s.groqTPMLimiter().acquire(
+			ctx,
+			groqCredentialBucketKey(endpoint),
+			endpoint.TPMLimit,
+			tokenCost,
+		); err != nil {
+			return nil, err
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
 	if err != nil {
@@ -247,13 +301,30 @@ func (s *OpenAICompatibleScanner) Scan(ctx context.Context, endpoint ActiveEndpo
 	if err != nil {
 		return nil, &GuardError{Code: ErrorCodeInvalidResponse, Cause: err}
 	}
-	result, err := ParseQwen3Guard(content, enabledScanners)
+	var result *NormalizedResult
+	switch endpoint.Protocol {
+	case "", EndpointProtocolQwen3Guard:
+		result, err = ParseQwen3Guard(content, enabledScanners)
+	case EndpointProtocolGroqSafeguard:
+		result, err = ParseGPTOSSSafeguard(content, enabledScanners)
+	default:
+		err = &GuardError{Code: ErrorCodeUnavailable, Cause: errors.New("prompt guard protocol unsupported")}
+	}
 	if err != nil {
 		return nil, err
 	}
 	result.GuardEndpointID = endpoint.ID
 	result.ScannerVersion = endpoint.Model
 	return result, nil
+}
+
+func (s *OpenAICompatibleScanner) groqTPMLimiter() *groqTPMLimiter {
+	s.limiterOnce.Do(func() {
+		if s.groqLimiter == nil {
+			s.groqLimiter = newGroqTPMLimiter()
+		}
+	})
+	return s.groqLimiter
 }
 
 func (s *OpenAICompatibleScanner) clientFor(endpoint ActiveEndpoint) (*http.Client, error) {

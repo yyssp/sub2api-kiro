@@ -1,3 +1,4 @@
+import keywordStats from './keywordStats'
 import overview from './overview'
 import channels from './channels'
 import accounts from './accounts'
@@ -12,6 +13,7 @@ import cacheStrategies from './cacheStrategies'
 import usageShaping from './usageShaping'
 
 export default {
+  ...keywordStats,
   ...overview,
   ...channels,
   ...accounts,

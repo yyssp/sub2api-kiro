@@ -1039,6 +1039,8 @@ var ProviderSet = wire.NewSet(
 	NewModelPricingResolver,
 	NewModelPlazaService,
 	NewContentModerationService,
+	wire.Bind(new(SecurityPolicyModelReviewer), new(*ContentModerationService)),
+	NewSecurityPolicyService,
 	NewAffiliateService,
 	ProvidePaymentConfigService,
 	ProvidePaymentService,

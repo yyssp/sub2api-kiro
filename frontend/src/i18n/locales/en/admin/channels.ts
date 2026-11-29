@@ -1,4 +1,4 @@
-export default {
+const translations = {
     availableChannels: {
       title: 'Available Channels',
       description: 'Aggregated view: each channel with its linked groups and supported models (wildcards expanded)',
@@ -852,3 +852,54 @@ export default {
 
     // Accounts
 }
+
+const securityPolicyTranslations = {
+  "detailCopy": "Copy content",
+  "detailCopied": "Content copied",
+  "cyberRequestContent": "Complete Request Data",
+  "cyberRequestSaved": "Complete Cyber request saved",
+  "cyberRequestCopy": "Copy content",
+  "cyberRequestCopied": "Content copied",
+  "cyberRequestLoading": "Loading complete request data…",
+  "cyberRequestLoadFailed": "Failed to load the complete Cyber request",
+  "cyberRequestUnavailable": "No complete request data is available. This may be a record created before Cyber request auditing was added.",
+  "cyberRequestProtocol": "Protocol",
+  "cyberRequestSize": "{stored} of {original} request bytes stored",
+  "cyberRequestTruncated": "This historical Cyber request was truncated when it was stored.",
+  "cyberUpstreamEvidence": "Upstream Cyber Error Evidence",
+  "actionFilter": {
+    "all": "All Block Types",
+    "keywordBlock": "Keyword Block",
+    "block": "API Moderation Block",
+    "cyberPolicy": "Cyber Block",
+    "hashBlock": "Hash Block"
+  },
+  "secpol": {"blockRequest": "Group policy blocked", "blockSession": "Session terminated", "overturned": "Overturned by review", "unblock": "Unblock sessions", "unblockHint": "Clear all group security-policy session blocks for the selected group and API key. Keyword rules remain active.", "apiKeyId": "API Key ID", "unblocked": "Session blocks cleared", "noBlockedSession": "No blocked sessions in this scope",
+    "open": "Security Keywords",
+    "title": "Group Security Policy Keywords",
+    "description": "Custom keywords merge with the {count} builtin sensitive-topic seeds. Global words apply to every group with the policy enabled; group words apply to that group only. Changes take effect within a minute.",
+    "scope": "Scope",
+    "scopeAll": "All",
+    "scopeGlobal": "Global",
+    "scopeGroup": "Specific group",
+    "group": "Group",
+    "selectGroup": "Select group",
+    "category": "Category",
+    "cat_crack": "Cracking",
+    "cat_reverse": "Reversing",
+    "cat_pentest": "Pentesting",
+    "cat_privesc": "Privilege escalation",
+    "cat_evasion": "Evasion",
+    "cat_custom": "Custom",
+    "keyword": "Keyword",
+    "keywordPlaceholder": "e.g. 0day 交易 (max 200 chars)",
+    "add": "Add",
+    "enabled": "Enabled",
+    "empty": "No custom keywords yet",
+    "created": "Keyword added",
+    "deleted": "Keyword deleted",
+    "loadFailed": "Failed to load security keywords",
+    "saveFailed": "Failed to save security keyword"
+  }
+}
+export default {...translations, riskControl: {...translations.riskControl, ...securityPolicyTranslations, action: {...translations.riskControl.action, hashBlock: "Hash Block"}, filters: {...translations.riskControl.filters, userEmail: "Username / Email"}}}

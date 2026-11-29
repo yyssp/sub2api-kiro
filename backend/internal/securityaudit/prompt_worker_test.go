@@ -70,18 +70,19 @@ type fakeJobRepository struct {
 	retryErr    error
 	failErr     error
 
-	createdSnapshot PromptSnapshot
-	markedCode      string
-	completedResult *NormalizedResult
-	completedStore  bool
-	completeCount   int
-	eventCount      int
-	retryAt         time.Time
-	retryCode       string
-	retried         int
-	failedCode      string
-	failed          int
-	refreshes       int
+	createdSnapshot    PromptSnapshot
+	createdMaxAttempts int
+	markedCode         string
+	completedResult    *NormalizedResult
+	completedStore     bool
+	completeCount      int
+	eventCount         int
+	retryAt            time.Time
+	retryCode          string
+	retried            int
+	failedCode         string
+	failed             int
+	refreshes          int
 
 	claimQueue []*Job
 	claims     int
@@ -98,11 +99,12 @@ func (r *fakeJobRepository) record(value string) {
 	}
 }
 
-func (r *fakeJobRepository) CreateStagingWithCapacity(_ context.Context, snapshot PromptSnapshot, _ int64, _, _ int) (*Job, error) {
+func (r *fakeJobRepository) CreateStagingWithCapacity(_ context.Context, snapshot PromptSnapshot, _ int64, maxAttempts, _ int) (*Job, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.record("create_staging")
 	r.createdSnapshot = snapshot
+	r.createdMaxAttempts = maxAttempts
 	if r.createErr != nil {
 		return nil, r.createErr
 	}
@@ -254,7 +256,10 @@ func TestEnqueuerStagingPayloadPublishProtocolAndFailureCleanup(t *testing.T) {
 		require.NoError(t, enqueuer.Enqueue(context.Background(), asyncRequest()))
 		require.Equal(t, []string{"create_staging", "payload_set", "publish_queued"}, trace)
 		require.Empty(t, repo.createdSnapshot.ScanText)
-		require.Equal(t, "payload canary text", payload.values[41])
+		stored, err := decodePromptAuditPayload(payload.values[41])
+		require.NoError(t, err)
+		require.Equal(t, "payload canary text", stored.ScanText)
+		require.Equal(t, []PromptAuditMessage{{Role: "user", Content: "payload canary text"}}, stored.Messages)
 		require.Equal(t, DefaultPayloadTTL, payload.setTTL)
 	})
 
@@ -289,6 +294,93 @@ func TestEnqueuerStagingPayloadPublishProtocolAndFailureCleanup(t *testing.T) {
 		require.Equal(t, "queue_publish_failed", repo.markedCode)
 		require.NotContains(t, payload.values, int64(43))
 	})
+}
+
+func TestEnqueuerSetsProtocolSpecificMaxAttempts(t *testing.T) {
+	tests := []struct {
+		name        string
+		protocol    string
+		model       string
+		maxAttempts int
+	}{
+		{
+			name:        "qwen keeps queue retries",
+			protocol:    EndpointProtocolQwen3Guard,
+			model:       DefaultGuardModel,
+			maxAttempts: defaultPromptAuditMaxAttempts,
+		},
+		{
+			name:        "groq runs one queue attempt",
+			protocol:    EndpointProtocolGroqSafeguard,
+			model:       DefaultGroqSafeguardModel,
+			maxAttempts: groqPromptAuditMaxAttempts,
+		},
+	}
+	for index, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := asyncConfig()
+			cfg.Endpoints[0].Protocol = tt.protocol
+			cfg.Endpoints[0].Model = tt.model
+			repo := &fakeJobRepository{createJob: &Job{ID: int64(60 + index)}}
+			payload := &fakePayloadStore{values: map[int64]string{}}
+
+			require.NoError(t, NewEnqueuer(
+				&fakeConfigStore{cfg: cfg, active: true},
+				repo,
+				payload,
+			).Enqueue(context.Background(), asyncRequest()))
+			require.Equal(t, tt.maxAttempts, repo.createdMaxAttempts)
+		})
+	}
+}
+
+func TestEnqueuerGPTOSSSafeguardExcludesToolOutputAndAttachments(t *testing.T) {
+	cfg := asyncConfig()
+	cfg.Endpoints[0].Protocol = EndpointProtocolGroqSafeguard
+	cfg.Endpoints[0].Model = DefaultGroqSafeguardModel
+	repo := &fakeJobRepository{createJob: &Job{ID: 51}}
+	payload := &fakePayloadStore{values: map[int64]string{}}
+	req := Request{
+		RequestID: "request-with-safeguard-exclusions",
+		Protocol:  "openai_chat_completions",
+		Body: []byte(`{"messages":[
+			{"role":"system","content":"SYSTEM_CANARY"},
+			{"role":"developer","content":"DEVELOPER_CANARY"},
+			{"role":"assistant","content":"ASSISTANT_CANARY"},
+			{"role":"tool","content":"TOOL_OUTPUT_CANARY"},
+			{"role":"user","content":[
+				{"type":"text","text":"user text"},
+				{"type":"image_url","image_url":{"url":"data:image/png;base64,IMAGE_CANARY"}},
+				{"type":"file","file":{"filename":"FILE_CANARY.txt","file_data":"FILE_DATA_CANARY"}}
+			]}
+		]}`),
+	}
+
+	require.NoError(t, NewEnqueuer(
+		&fakeConfigStore{cfg: cfg, active: true},
+		repo,
+		payload,
+	).Enqueue(context.Background(), req))
+
+	expected := "SYSTEM_CANARY\n\nDEVELOPER_CANARY\n\nASSISTANT_CANARY\n\nuser text"
+	stored, err := decodePromptAuditPayload(payload.values[51])
+	require.NoError(t, err)
+	require.Equal(t, expected, metadataTextForTest(stored.ScanText))
+	require.Equal(t, []PromptAuditMessage{
+		{Role: "system", Content: "SYSTEM_CANARY"},
+		{Role: "developer", Content: "DEVELOPER_CANARY"},
+		{Role: "assistant", Content: "ASSISTANT_CANARY"},
+		{Role: "user", Content: "user text"},
+	}, stored.Messages)
+	require.Equal(t, expected, repo.createdSnapshot.FullPrompt)
+	require.Equal(t, 4, repo.createdSnapshot.MessageCount)
+	for _, excluded := range []string{"TOOL_OUTPUT_CANARY", "IMAGE_CANARY", "FILE_CANARY", "FILE_DATA_CANARY"} {
+		require.NotContains(t, stored.ScanText, excluded)
+		for _, message := range stored.Messages {
+			require.NotContains(t, message.Content, excluded)
+		}
+		require.NotContains(t, repo.createdSnapshot.FullPrompt, excluded)
+	}
 }
 
 func TestEnqueuerSkipsOffOutOfScopeAndNoText(t *testing.T) {
@@ -386,6 +478,43 @@ func TestWorkerCompletesPassWithoutEventRefreshesEveryChunkAndDeletesPayload(t *
 	require.Equal(t, []int64{51}, payload.deleted)
 	require.Equal(t, int64(1), metrics.Snapshot().Total)
 	require.Equal(t, int64(1), metrics.Snapshot().Allowed)
+	loads := metrics.EndpointLoads(asyncConfig().Endpoints)
+	require.Len(t, loads, 1)
+	require.Equal(t, int64(2), loads[0].Total)
+	require.Equal(t, int64(2), loads[0].Success)
+}
+
+func TestWorkerRestoresStructuredMessagesForGroqSafeguard(t *testing.T) {
+	cfg := asyncConfig()
+	cfg.Endpoints[0].Protocol = EndpointProtocolGroqSafeguard
+	cfg.Endpoints[0].Model = DefaultGroqSafeguardModel
+	cfg.Endpoints[0].InputLimit = 1000
+	snapshot, err := ExtractPromptSnapshotForEndpoints(Request{
+		RequestID: "structured-worker",
+		Protocol:  "openai_chat_completions",
+		Body: []byte(`{"messages":[
+			{"role":"system","content":"source system"},
+			{"role":"assistant","content":"source assistant"},
+			{"role":"tool","content":"excluded tool"},
+			{"role":"user","content":"source user"}
+		]}`),
+	}, cfg.EnabledEndpoints())
+	require.NoError(t, err)
+	stored, err := encodePromptAuditPayload(snapshot)
+	require.NoError(t, err)
+
+	job := workerJob(1, 3)
+	job.Snapshot = snapshot.Redacted()
+	payload := &fakePayloadStore{values: map[int64]string{job.ID: stored}}
+	scanner := &structuredCaptureScanner{}
+	runner := NewRunner(&fakeConfigStore{cfg: cfg, active: true}, &fakeJobRepository{}, payload, scanner, NewAtomicMetrics())
+	require.NoError(t, runner.processJob(context.Background(), 0, cfg, job))
+	require.Len(t, scanner.chunks, 1)
+	require.Equal(t, []PromptAuditMessage{
+		{Role: "system", Content: "source system"},
+		{Role: "assistant", Content: "source assistant"},
+		{Role: "user", Content: "source user"},
+	}, scanner.chunks[0].Messages)
 }
 
 func TestWorkerRetryBackoffTerminalFailureAndFailover(t *testing.T) {
@@ -449,19 +578,88 @@ func TestWorkerRetryBackoffTerminalFailureAndFailover(t *testing.T) {
 	require.Equal(t, int64(1), metrics.Snapshot().Failovers)
 }
 
+// A TPM budget that can never fit one endpoint's per-credential limit is
+// specific to that endpoint: the pool must keep failing over to
+// lower-priority endpoints (larger budgets or no TPM limit at all) instead of
+// abandoning the job, while an all-endpoints shortfall stays non-retryable so
+// single-attempt jobs do not re-burn tokens on a deterministic failure.
+func TestScanWithFailoverContinuesPastTPMBudgetExceeded(t *testing.T) {
+	endpoints := []ActiveEndpoint{
+		{ID: "groq-small", Protocol: EndpointProtocolGroqSafeguard, Enabled: true},
+		{ID: "fallback", Protocol: EndpointProtocolQwen3Guard, Enabled: true},
+	}
+	metrics := NewAtomicMetrics()
+	scanner := PromptScannerFunc(func(_ context.Context, endpoint ActiveEndpoint, _ string, _ []string) (*NormalizedResult, error) {
+		if endpoint.ID == "groq-small" {
+			return nil, &GuardError{Code: ErrorCodeTPMBudgetExceeded, Retryable: false}
+		}
+		result := integrationResult(EventPass)
+		result.GuardEndpointID = endpoint.ID
+		return result, nil
+	})
+	result, err := scanWithFailover(context.Background(), scanner, []string{"pii"}, endpoints, PromptScanChunk{Text: "hello"}, metrics)
+	require.NoError(t, err)
+	require.Equal(t, "fallback", result.GuardEndpointID)
+	require.Equal(t, int64(1), metrics.Snapshot().Failovers)
+
+	allExceeded := PromptScannerFunc(func(context.Context, ActiveEndpoint, string, []string) (*NormalizedResult, error) {
+		return nil, &GuardError{Code: ErrorCodeTPMBudgetExceeded, Retryable: false}
+	})
+	_, err = scanWithFailover(context.Background(), allExceeded, []string{"pii"}, endpoints, PromptScanChunk{Text: "hello"}, nil)
+	var guardErr *GuardError
+	require.ErrorAs(t, err, &guardErr)
+	require.Equal(t, ErrorCodeTPMBudgetExceeded, guardErr.Code)
+	require.False(t, guardErr.Retryable)
+}
+
+// A transient storage error on the pre-scan lease refresh must not abort the
+// job: the heartbeat is still fresh from the claim, the background refresher
+// keeps retrying, and Complete's claim_version guard remains the authority on
+// committing. Definitive claim loss (ErrLeaseLost) still aborts before any
+// tokens are spent, covered by the "lease loss" subtest above.
+func TestProcessJobToleratesTransientLeaseRefreshFailure(t *testing.T) {
+	repo := &fakeJobRepository{refreshErr: errors.New("storage timeout")}
+	payload := &fakePayloadStore{values: map[int64]string{51: "abc"}}
+	calls := 0
+	runner := NewRunner(&fakeConfigStore{cfg: asyncConfig(), active: true}, repo, payload, PromptScannerFunc(func(context.Context, ActiveEndpoint, string, []string) (*NormalizedResult, error) {
+		calls++
+		return integrationResult(EventPass), nil
+	}), NewAtomicMetrics())
+	require.NoError(t, runner.processJob(context.Background(), 0, asyncConfig(), workerJob(1, 3)))
+	require.Equal(t, 1, calls)
+	require.Equal(t, 1, repo.completeCount)
+	require.Zero(t, repo.retried)
+	require.Zero(t, repo.failed)
+}
+
+func TestPromptAuditLeaseRefreshFailureFatal(t *testing.T) {
+	require.False(t, promptAuditLeaseRefreshFailureFatal(nil, time.Hour))
+	require.True(t, promptAuditLeaseRefreshFailureFatal(ErrLeaseLost, 0))
+	transient := errors.New("storage timeout")
+	require.False(t, promptAuditLeaseRefreshFailureFatal(transient, promptAuditLeaseFailureTolerance-time.Second))
+	require.True(t, promptAuditLeaseRefreshFailureFatal(transient, promptAuditLeaseFailureTolerance))
+}
+
 func TestWorkerPanicLeaseLossAndLifecycleAreContained(t *testing.T) {
 	t.Run("panic", func(t *testing.T) {
 		repo := &fakeJobRepository{}
 		payload := &fakePayloadStore{values: map[int64]string{51: "abc"}}
+		metrics := NewAtomicMetrics()
 		runner := NewRunner(&fakeConfigStore{cfg: asyncConfig(), active: true}, repo, payload, PromptScannerFunc(func(context.Context, ActiveEndpoint, string, []string) (*NormalizedResult, error) {
 			panic("scanner panic canary")
-		}), NewAtomicMetrics())
+		}), metrics)
 		require.NotPanics(t, func() { runner.processSafely(context.Background(), 0, asyncConfig(), workerJob(1, 3)) })
 		_, _, failed, _, _, code, message := runner.Snapshot()
 		require.Equal(t, int64(1), failed)
 		require.Equal(t, "worker_panic", code)
 		require.NotContains(t, message, "canary")
 		require.Equal(t, 1, repo.failed)
+		loads := metrics.EndpointLoads(asyncConfig().Endpoints)
+		require.Len(t, loads, 1)
+		require.Zero(t, loads[0].Active)
+		require.Equal(t, int64(1), loads[0].Total)
+		require.Equal(t, int64(1), loads[0].Errors)
+		require.Equal(t, "worker_panic", loads[0].LastErrorCode)
 	})
 
 	t.Run("lease loss", func(t *testing.T) {

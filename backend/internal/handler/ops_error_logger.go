@@ -1250,6 +1250,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			CreatedAt: time.Now(),
 		}
 		applyOpsLatencyFieldsFromContext(c, entry)
+		applyOpsSLAExclusionFromContext(c, entry)
 		applyOpsUpstreamFieldsFromContext(c, entry)
 		if parsed.StreamFailure {
 			if message := strings.TrimSpace(parsed.Message); message != "" {
@@ -2229,6 +2230,7 @@ func classifyOpsErrorLog(c *gin.Context, errType, message, code string, status i
 	}
 	routingCapacityLimited := isOpsRoutingCapacityLimited(c)
 	clientBusinessLimited := service.HasOpsClientBusinessLimited(c)
+	slaExclusion, slaExcluded := service.GetOpsSLAExclusion(c)
 	localModelConfiguration := clientBusinessLimited && service.OpsClientBusinessLimitedReason(c) == service.OpsClientBusinessLimitedReasonLocalModelConfiguration
 	// 分组模型白名单的入口拒绝发生在调度之前（本地面请求策略，业务限流原因与
 	// 账号模型映射复用 local_model_configuration）：保持 classifyOpsPhase 的
@@ -2253,6 +2255,15 @@ func classifyOpsErrorLog(c *gin.Context, errType, message, code string, status i
 	if routingCapacityLimited {
 		phase = "routing"
 	}
+	if slaExcluded && !upstreamError && !routingCapacityLimited {
+		switch slaExclusion.Category {
+		case service.OpsSLAExclusionCategorySecurityAuditBlock:
+			phase = "request"
+		case service.OpsSLAExclusionCategorySecurityAuditUnavailable,
+			service.OpsSLAExclusionCategorySecurityAuditInvalid:
+			phase = "internal"
+		}
+	}
 	msg := strings.ToLower(message)
 	effectiveUpstreamError := upstreamError && !localModelConfiguration
 	localClientAuthError := !effectiveUpstreamError && phase == "auth" && isOpsClientAuthError(code, msg)
@@ -2261,6 +2272,18 @@ func classifyOpsErrorLog(c *gin.Context, errType, message, code string, status i
 	errorOwner = classifyOpsErrorOwner(phase, message)
 	errorSource = classifyOpsErrorSource(phase, message)
 	return phase, isBusinessLimited, errorOwner, errorSource
+}
+
+func applyOpsSLAExclusionFromContext(c *gin.Context, entry *service.OpsInsertErrorLogInput) {
+	if c == nil || entry == nil || hasOpsUpstreamErrorContext(c) {
+		return
+	}
+	exclusion, ok := service.GetOpsSLAExclusion(c)
+	if !ok {
+		return
+	}
+	entry.IsSLAExcluded = true
+	entry.SLAExclusionReason = strings.TrimSpace(exclusion.Reason)
 }
 
 func classifyOpsIsBusinessLimited(errType, phase, code string, status int, message string, localClientAuthError ...bool) bool {

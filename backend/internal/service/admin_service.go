@@ -240,19 +240,22 @@ type AdminBoundAuthIdentityChannel struct {
 }
 
 type CreateGroupInput struct {
-	Name                      string
-	Description               string
-	I18n                      GroupI18n // 名称与描述的界面语言译文
-	Platform                  string
-	CacheStrategyID           *int64
-	RateMultiplier            float64
-	IsExclusive               bool
-	SubscriptionType          string   // standard/subscription
-	DailyLimitUSD             *float64 // 日限额 (USD)
-	WeeklyLimitUSD            *float64 // 周限额 (USD)
-	MonthlyLimitUSD           *float64 // 月限额 (USD)
-	LongContextPricingEnabled bool
-	ModelPricing              []ChannelModelPricing
+	SecurityPolicyEnabled      bool
+	SecurityPolicyMode         string
+	SecurityPolicyEmailEnabled *bool
+	Name                       string
+	Description                string
+	I18n                       GroupI18n // 名称与描述的界面语言译文
+	Platform                   string
+	CacheStrategyID            *int64
+	RateMultiplier             float64
+	IsExclusive                bool
+	SubscriptionType           string   // standard/subscription
+	DailyLimitUSD              *float64 // 日限额 (USD)
+	WeeklyLimitUSD             *float64 // 周限额 (USD)
+	MonthlyLimitUSD            *float64 // 月限额 (USD)
+	LongContextPricingEnabled  bool
+	ModelPricing               []ChannelModelPricing
 	// 图片生成计费配置（仅 antigravity 平台使用）
 	AllowImageGeneration         bool
 	AllowBatchImageGeneration    bool
@@ -328,11 +331,14 @@ type CreateGroupInput struct {
 }
 
 type UpdateGroupInput struct {
-	Name            string
-	Description     *string
-	I18n            *GroupI18n // nil 表示不修改；非 nil 整体替换
-	Platform        string
-	CacheStrategyID *int64
+	SecurityPolicyEnabled      *bool
+	SecurityPolicyMode         *string
+	SecurityPolicyEmailEnabled *bool
+	Name                       string
+	Description                *string
+	I18n                       *GroupI18n // nil 表示不修改；非 nil 整体替换
+	Platform                   string
+	CacheStrategyID            *int64
 	// CacheStrategyIDSet distinguishes an omitted field from an explicit null
 	// so older clients do not accidentally clear an existing binding.
 	CacheStrategyIDSet        bool
