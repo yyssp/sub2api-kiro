@@ -1,6 +1,6 @@
 # 安全拦截完整适配移植
 
-状态：In Progress；模式：execute-ready；基线：7849b382c；实施分支：feature/security-interception-port。
+状态：已合入并发布；模式：status-update；基线：7849b382c；实施分支：feature/security-interception-port。
 
 ## 目标与边界
 
@@ -8,11 +8,11 @@
 
 缓存配置精简独立在 experiment/cache-config-simplification 验证。两个功能独立提交；首项合入 2ue 发布后，第二项合并最新 2ue，再验证组合结果并发布，最终版本必须包含两个功能。集成前不修改线上服务。
 
-## Active TODO
+## 交付状态
 
-- 完成最终全量 Go、前端、集成检查并修复发现的问题。
-- 合入已发布的 2ue / v0.2.26-kiro-003，复跑两项能力组合验证。
-- 核对版本祖先与发布镜像，发布累计版本。
+缓存精简已先发布 `v0.2.26-kiro-003`。安全能力与单策略绑定保护合入 `2ue`，累计版本 `v0.2.26-kiro-004` 指向 `913f707146b42e25ae55a8eddc73eb6ce15b0738`，包含两项能力。功能分支完整 CI [46289411668](https://github.com/yyssp/sub2api-kiro/actions/runs/46289411668) 全部成功；正式版本构建 [46290349714](https://github.com/yyssp/sub2api-kiro/actions/runs/46290349714)。
+
+本地保留两个独立 worktree 和隔离预览，不修改17机器或线上配置。完整证据与可复跑脚本见 [validation.md](validation.md)。
 
 ## 验证门槛
 
@@ -36,6 +36,6 @@
 
 已完成独立 Prompt Audit、分组词库/会话处置、模型复核、邮件、Cyber 完整请求证据、关键词统计与 SLA 排除链路的三方适配。保留当前 System One、WebSocket 每轮审计、worker 唤醒/续租、受信任用户只记录、Cyber 长转录匹配等后续能力。
 
-当前已通过：单分组单策略前后端校验、实际PostgreSQL并发旧值保护、四组真实 HTTP 调度（12 次放行请求 wire/db/cost 核对，命中/续聊拒绝不调用上游、不产生 usage）、68 项安全及 Select/i18n 前端测试、9 项真实 PostgreSQL/Redis 持久化测试、真实 Chrome 审计/Groq/词包弹层及外点收起。全量最终检查与累计合并尚在进行。
+当前已通过：单分组单策略前后端校验、实际PostgreSQL并发旧值保护、四组真实 HTTP 调度（12 次放行请求 wire/db/cost 核对，命中/续聊拒绝不调用上游、不产生 usage）、68 项安全及 Select/i18n 前端测试、9 项真实 PostgreSQL/Redis 持久化测试、真实 Chrome 审计/Groq/词包弹层及外点收起。全量最终检查与累计合并已完成。
 
 适配修复与证据见 [validation.md](validation.md)。

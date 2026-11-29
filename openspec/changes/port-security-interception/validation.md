@@ -48,3 +48,10 @@
 - 真实Chrome确认绑定禁选；关键词过滤三种模式切换及文本禁用状态通过，390px视口宽度390/页面scrollWidth390。
 - 分组拦截、会话终止、模型复核撤销有独立标签和筛选；RiskControl15项、i18n3项及绑定交互14项通过。
 - GitHub CI 46287489387 的完整 test job（unit + integration）成功；该轮lint返回值检查已修复，最新检查另行跟踪。
+
+## 发布落点
+
+- 缓存配置独立发布：v0.2.26-kiro-003 @ dc67ecfc0f。
+- 累计发布：v0.2.26-kiro-004 @ 913f707146b42e25ae55a8eddc73eb6ce15b0738；git祖先检查包含缓存提交9c6b3bef7、安全提交23a8071da和单策略并发保护936d196b5。
+- 功能代码CI 46289411668 全成功（unit、integration、golangci-lint、frontend、shell、release helpers）；正式tag安全扫描46290349676成功。
+- 本机golangci-lint最终报告0 issues但达到本地时间上限，因此发布门槛采用GitHub同版本检查的成功结果，不把本地超时声称成功。
