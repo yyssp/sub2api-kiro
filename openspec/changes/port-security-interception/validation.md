@@ -55,3 +55,6 @@
 - 累计发布：v0.2.26-kiro-004 @ 913f707146b42e25ae55a8eddc73eb6ce15b0738；git祖先检查包含缓存提交9c6b3bef7、安全提交23a8071da和单策略并发保护936d196b5。
 - 功能代码CI 46289411668 全成功（unit、integration、golangci-lint、frontend、shell、release helpers）；正式tag安全扫描46290349676成功。
 - 本机golangci-lint最终报告0 issues但达到本地时间上限，因此发布门槛采用GitHub同版本检查的成功结果，不把本地超时声称成功。
+
+- 正式Release 46290349714成功，五平台附件已发布；GHCR `ghcr.io/yyssp/sub2api:0.2.26-kiro-004` manifest `sha256:bd0373c195ef16259f9ac1111a7ee7d394f908f2cb64c132b2111b2b612dd479`，linux/amd64和linux/arm64齐全。
+- 已拉取正式arm64镜像并运行 `--version`：0.2.26-kiro-004，commit 913f707146b42e25ae55a8eddc73eb6ce15b0738；OCI version/revision标签一致。

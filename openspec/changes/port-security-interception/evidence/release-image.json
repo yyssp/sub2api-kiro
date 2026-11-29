@@ -1,0 +1,12 @@
+{
+  "tag": "v0.2.26-kiro-004",
+  "image": "ghcr.io/yyssp/sub2api:0.2.26-kiro-004",
+  "digest": "sha256:bd0373c195ef16259f9ac1111a7ee7d394f908f2cb64c132b2111b2b612dd479",
+  "source_commit": "913f707146b42e25ae55a8eddc73eb6ce15b0738",
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "version_smoke_passed": true,
+  "release_workflow": 46290349714
+}
