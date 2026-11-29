@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="space-y-5">
+    <div class="min-w-0 space-y-5">
       <div class="card flex flex-wrap items-center gap-3 p-4">
         <div class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" role="group" :aria-label="t('admin.usageShaping.breakdown')">
           <button v-for="value in dimensions" :key="value" type="button" class="rounded-md px-4 py-2 text-sm" :aria-pressed="dimension === value" :class="dimension === value ? 'bg-white font-medium shadow-sm dark:bg-dark-600' : 'text-gray-500'" @click="dimension = value">{{ t(`admin.usageShaping.${value}`) }}</button>
@@ -46,8 +46,8 @@
           <p class="mt-2 text-sm tabular-nums">{{ t('admin.usageShaping.cacheShare') }} {{ hasComparable ? `${cacheShare(totals, 'before')} → ${cacheShare(totals, 'after')}` : '—' }} <span class="font-medium" :class="tone(totals.after_cache_read_tokens - totals.before_cache_read_tokens)">{{ hasComparable ? percent(totals.before_cache_read_tokens, totals.after_cache_read_tokens) : '' }}</span></p>
         </div>
       </div>
-      <div class="grid gap-4 xl:grid-cols-5">
-        <section class="card p-4 xl:col-span-3">
+      <div class="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-5">
+        <section class="card min-w-0 p-4 xl:col-span-3">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-sm font-semibold">{{ t('admin.usageShaping.trend') }}</h2>
             <div class="flex flex-wrap gap-1">
@@ -56,20 +56,20 @@
             <Select v-model="granularity" :options="granularityOptions" class="w-28" size="sm" :aria-label="t('admin.usageShaping.trend')" @change="load" />
           </div>
           <div v-if="loading" class="flex h-72 items-center justify-center"><LoadingSpinner /></div>
-          <div v-else-if="totals.requests" class="h-72"><Bar v-if="metric === 'requests'" :data="trendRequestData" :options="requestOptions" /><Line v-else :data="trendData" :options="trendOptions" /></div>
+          <div v-else-if="totals.requests" class="relative h-72 min-w-0"><Bar v-if="metric === 'requests'" :data="trendRequestData" :options="requestOptions" /><Line v-else :data="trendData" :options="trendOptions" /></div>
           <p v-else class="flex h-72 items-center justify-center text-sm text-gray-400">{{ t('admin.usageShaping.empty') }}</p>
         </section>
-        <section class="card p-4 xl:col-span-2">
+        <section class="card min-w-0 p-4 xl:col-span-2">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-3"><h2 class="text-sm font-semibold">{{ t(`admin.usageShaping.${dimension}`) }} · Top 8</h2>
             <Select v-model="rankMetric" :options="rankMetricOptions" class="w-40" size="sm" :aria-label="t('admin.usageShaping.ranking')" />
           </div>
           <p class="mb-3 text-xs text-gray-500">{{ t('admin.usageShaping.topHint') }}</p>
           <div v-if="loading" class="flex h-72 items-center justify-center"><LoadingSpinner /></div>
-          <div v-else-if="rankRows.length" class="h-72"><Bar :data="rankData" :options="rankOptions" /></div>
+          <div v-else-if="rankRows.length" class="relative h-72 min-w-0"><Bar :data="rankData" :options="rankOptions" /></div>
           <p v-else class="flex h-72 items-center justify-center text-sm text-gray-400">{{ t('admin.usageShaping.noComparable') }}</p>
         </section>
       </div>
-      <section class="card overflow-hidden">
+      <section class="card min-w-0 overflow-hidden">
         <div class="flex flex-wrap items-center justify-between gap-3 p-4"><h2 class="text-sm font-semibold">{{ t(`admin.usageShaping.${dimension}`) }} · {{ t('admin.usageShaping.breakdown') }}</h2><div class="flex gap-2"><Select v-model="sort" :options="sortOptions" class="w-44" size="sm" :aria-label="t('admin.usageShaping.sort')" /><button type="button" class="btn btn-secondary" :disabled="!filteredRows.length" @click="exportAggregates">{{ t('admin.usageShaping.export') }}</button></div></div>
         <div class="overflow-x-auto"><table class="w-full whitespace-nowrap text-right text-sm tabular-nums"><thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-800"><tr><th class="px-4 py-3 text-left">{{ t(`admin.usageShaping.${dimension}`) }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.requests') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.comparable') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.tokenComparison') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.cacheHitRequests') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.cache_read') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.beforeCost') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.afterCost') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.costDelta') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.percent') }}</th></tr></thead>
           <tbody class="divide-y divide-gray-100 dark:divide-dark-700"><tr v-for="row in paginatedRows" :key="entityKey(row.id)"><td class="max-w-72 truncate px-4 py-4 text-left" :title="entityName(row)">{{ entityName(row) }} <span v-if="row.id != null" class="text-xs text-gray-400">#{{ row.id }}</span></td><td class="px-4 py-4">{{ row.requests.toLocaleString() }}</td><td class="px-4 py-4">{{ row.comparable_requests.toLocaleString() }}</td><td class="px-4 py-4"><template v-if="row.comparable_requests"><div>{{ compact(row.before_tokens) }} → {{ compact(row.after_tokens) }}</div><div class="mt-1 text-xs" :class="tone(row.after_tokens - row.before_tokens)">{{ signedTokens(row.after_tokens - row.before_tokens) }} · {{ percent(row.before_tokens, row.after_tokens) }}</div></template><span v-else>—</span></td><td class="px-4 py-4"><template v-if="row.comparable_requests"><div>{{ row.before_cache_hit_requests.toLocaleString() }} → {{ row.after_cache_hit_requests.toLocaleString() }}</div><div class="mt-1 text-xs" :class="tone(row.after_cache_hit_requests - row.before_cache_hit_requests)">{{ cacheRate(row, 'before') }} → {{ cacheRate(row, 'after') }} · {{ percentagePoints(row, 'cache_hit_rate') }}</div></template><span v-else>—</span></td><td class="px-4 py-4"><template v-if="row.comparable_requests"><div>{{ compact(row.before_cache_read_tokens) }} → {{ compact(row.after_cache_read_tokens) }}</div><div class="mt-1 text-xs text-gray-500">{{ cacheShare(row, 'before') }} → {{ cacheShare(row, 'after') }}</div></template><span v-else>—</span></td><td class="px-4 py-4" :title="row.before_cost.toFixed(8)">{{ row.comparable_requests ? money(row.before_cost) : '—' }}</td><td class="px-4 py-4" :title="row.after_cost.toFixed(8)">{{ row.comparable_requests ? money(row.after_cost) : '—' }}</td><td class="px-4 py-4" :class="tone(row.after_cost - row.before_cost)">{{ row.comparable_requests ? signedMoney(row.after_cost - row.before_cost) : '—' }}</td><td class="px-4 py-4 font-medium" :class="tone(row.comparable_requests ? changePercent(row.before_cost, row.after_cost) : null)">{{ row.comparable_requests ? percent(row.before_cost, row.after_cost) : '—' }}</td></tr><tr v-if="!paginatedRows.length"><td colspan="10" class="p-10 text-center text-gray-400">{{ loading ? t('common.loading') : t('admin.usageShaping.empty') }}</td></tr></tbody>
@@ -77,7 +77,7 @@
         </table></div>
         <Pagination v-if="filteredRows.length" :page="page" :page-size="pageSize" :total="filteredRows.length" @update:page="page = $event" @update:page-size="pageSize = $event; page = 1" />
       </section>
-      <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.usageShaping.coverage') }} {{ t('admin.usageShaping.pricingNote') }} {{ t('admin.usageShaping.allFiltered') }}</p>
+      <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.usageShaping.coverage') }} {{ t('admin.usageShaping.pricingNote') }} {{ t('admin.usageShaping.allFiltered') }} {{ t('admin.usageShaping.cacheHitHelp') }} {{ t('admin.usageShaping.cacheShareHelp') }}</p>
     </div>
   </AppLayout>
 </template>

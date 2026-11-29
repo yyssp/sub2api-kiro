@@ -25,7 +25,7 @@ export default {
     "comparable": "可对比请求",
     "unrecorded": "未参与对比",
     "change": "变化",
-    "coverage": "金额、token 对比使用同一批完整样本。缺少原始金额或非 token 计费的记录计入请求数，不参与对比。",
+    "coverage": "金额、token、缓存命中对比使用同一批完整样本。缺少原始金额或非 token 计费的记录计入请求数，不参与对比。",
     "unknown": "已删除或未知",
     "ungrouped": "未分组",
     "empty": "当前日期范围暂无使用记录",

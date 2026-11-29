@@ -25,7 +25,7 @@ export default {
     "comparable": "Comparable requests",
     "unrecorded": "Excluded from comparison",
     "change": "Change",
-    "coverage": "Cost and token comparisons share complete samples. Records without raw cost or with non-token billing count as requests but are excluded from comparisons.",
+    "coverage": "Cost, token and cache-hit comparisons share complete samples. Records without raw cost or with non-token billing count as requests but are excluded from comparisons.",
     "unknown": "Deleted or unknown",
     "ungrouped": "Ungrouped",
     "empty": "No usage records in this date range",

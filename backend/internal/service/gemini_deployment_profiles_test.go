@@ -28,7 +28,7 @@ func TestGeminiDeploymentProfilesHaveDistinctEffectsAndBoundedUsage(t *testing.T
 			require.LessOrEqual(t, cfg.Limits.MaxInputTokens, 256000)
 			require.Greater(t, cfg.Limits.MaxInputTokens, 0)
 			for _, stream := range []bool{false, true} {
-				for _, raw := range []ClaudeUsage{{InputTokens: 10000, OutputTokens: 1200}, {InputTokens: 1100000, OutputTokens: 100000}, {InputTokens: 1, OutputTokens: 1}, {InputTokens: 10000, OutputTokens: 1000}, {InputTokens: 10000, OutputTokens: 1001}} {
+				for _, raw := range []ClaudeUsage{{InputTokens: 10000, OutputTokens: 1200}, {InputTokens: 1100000, OutputTokens: 100000}, {InputTokens: 1, OutputTokens: 1}, {InputTokens: 10000, OutputTokens: 1000}, {InputTokens: 10000, OutputTokens: 1001}, {InputTokens: 0, OutputTokens: 1200}, {InputTokens: 10000, OutputTokens: 0}, {InputTokens: 1, CacheReadInputTokens: 1100000, OutputTokens: 1200}} {
 					resetCacheTracker()
 					id := int64(909008 + index)
 					GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Revision: 1, Enabled: true, Name: profile.Name, Config: cfg})
@@ -44,7 +44,11 @@ func TestGeminiDeploymentProfilesHaveDistinctEffectsAndBoundedUsage(t *testing.T
 						require.NotNil(t, p)
 						shaped := projectGeminiCacheUsage(p, raw)
 						require.Positive(t, shaped.InputTokens)
-						require.Positive(t, shaped.OutputTokens)
+						if raw.OutputTokens > 0 {
+							require.Positive(t, shaped.OutputTokens)
+						} else {
+							require.Zero(t, shaped.OutputTokens)
+						}
 						require.LessOrEqual(t, shaped.InputTokens+shaped.CacheReadInputTokens, cfg.Limits.MaxInputTokens)
 						require.LessOrEqual(t, shaped.OutputTokens, cfg.Limits.MaxOutputTokens)
 						require.Zero(t, shaped.CacheCreationInputTokens)
