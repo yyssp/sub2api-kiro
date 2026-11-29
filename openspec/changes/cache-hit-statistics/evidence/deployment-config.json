@@ -1,0 +1,80 @@
+{
+  "total": 35,
+  "anthropic_preserved": 28,
+  "gemini_updated": 7,
+  "ids_preserved": true,
+  "groups_unchanged": true,
+  "backup": "/root/docker-compose/sub2api-kiro/gemini-adaptation-20261129T181227Z",
+  "strategies": [
+    {
+      "id": 12,
+      "source_name": "Gemini · 原始用量",
+      "name": "Gemini · 轻量折扣 · 输入0.8x / 输出0.9x",
+      "limits": {
+        "max_input_tokens": 128000,
+        "max_output_tokens": 8192
+      },
+      "kind": "usage_multiplier"
+    },
+    {
+      "id": 13,
+      "source_name": "Gemini · 稳健前缀",
+      "name": "Gemini · 稳健前缀 · 输出1.1x",
+      "limits": {
+        "max_input_tokens": 128000,
+        "max_output_tokens": 8192
+      },
+      "kind": "prefix"
+    },
+    {
+      "id": 14,
+      "source_name": "Gemini · 工具会话",
+      "name": "Gemini · 工具会话 · 输出1.2x",
+      "limits": {
+        "max_input_tokens": 192000,
+        "max_output_tokens": 16384
+      },
+      "kind": "tool_aware"
+    },
+    {
+      "id": 15,
+      "source_name": "Gemini · 稳定片段",
+      "name": "Gemini · 稳定片段 · 输出1.25x",
+      "limits": {
+        "max_input_tokens": 256000,
+        "max_output_tokens": 24576
+      },
+      "kind": "stable_segment_cache"
+    },
+    {
+      "id": 16,
+      "source_name": "Gemini · 工具增强",
+      "name": "Gemini · 工具增强 · 输出1.35x",
+      "limits": {
+        "max_input_tokens": 192000,
+        "max_output_tokens": 16384
+      },
+      "kind": "prefix_tool_plus"
+    },
+    {
+      "id": 17,
+      "source_name": "Gemini · 上限优先",
+      "name": "Gemini · 高命中 · 输出1.5x",
+      "limits": {
+        "max_input_tokens": 192000,
+        "max_output_tokens": 16384
+      },
+      "kind": "bounded_high_cache"
+    },
+    {
+      "id": 18,
+      "source_name": "Gemini · 输出阈值放大",
+      "name": "Gemini · 阈值放大 · 输出>1000时1.5x",
+      "limits": {
+        "max_input_tokens": 128000,
+        "max_output_tokens": 16384
+      },
+      "kind": "usage_multiplier"
+    }
+  ]
+}
