@@ -982,6 +982,7 @@ export interface SecurityPolicyKeyword {
 
 export interface SecurityPolicyKeywordSeed {
   keyword: string
+  enabled: boolean
   category: string
 }
 

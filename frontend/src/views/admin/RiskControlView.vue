@@ -1092,6 +1092,7 @@
           <p class="text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.riskControl.secpol.description', { count: secpolBuiltinCount }) }}
           </p>
+          <BuiltinKeywordPanel v-if="secpolOpen" @loaded="secpolBuiltinCount = $event" />
           <fieldset class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
             <legend class="px-1 text-sm font-semibold">{{ t('admin.riskControl.secpol.unblock') }}</legend>
             <p class="text-xs text-gray-500">{{ t('admin.riskControl.secpol.unblockHint') }}</p>
@@ -1293,6 +1294,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Select from '@/components/common/Select.vue'
+import BuiltinKeywordPanel from '@/components/security/BuiltinKeywordPanel.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -2320,21 +2322,11 @@ function secpolScopeLabel(word: SecurityPolicyKeyword): string {
 function openSecpol() {
   secpolOpen.value = true
   void loadSecpolKeywords()
-  void loadSecpolBuiltinCount()
 }
 
 watch([secpolScope, secpolGroupId], () => {
   if (secpolOpen.value) void loadSecpolKeywords()
 })
-
-async function loadSecpolBuiltinCount() {
-  try {
-    const result = await adminAPI.securityPolicy.listBuiltin()
-    secpolBuiltinCount.value = result.count
-  } catch {
-    secpolBuiltinCount.value = 0
-  }
-}
 
 async function loadSecpolKeywords() {
   const version = ++secpolLoadVersion

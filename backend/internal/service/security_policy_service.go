@@ -33,8 +33,9 @@ type SecurityPolicyService struct {
 	groupRepo      GroupRepository
 	emailService   *EmailService
 
-	snapshot   atomic.Value // *securityPolicyKeywordSnapshot
-	snapshotSF singleflight.Group
+	snapshot        atomic.Value // *securityPolicyKeywordSnapshot
+	snapshotSF      singleflight.Group
+	builtinConfigMu sync.RWMutex
 
 	// emailThrottleMu/emailThrottle 按收件人节流违规提醒邮件：共享 key 被刷
 	// 敏感词时只Limited首封即时送达，冷却窗内命中只落库不重发，避免邮箱轰炸。
@@ -539,30 +540,42 @@ func (s *SecurityPolicyService) keywordSnapshot(ctx context.Context) *SecurityPo
 		}
 	}
 	result, _, _ := s.snapshotSF.Do("security_policy_keywords", func() (any, error) {
+		s.builtinConfigMu.RLock()
+		defer s.builtinConfigMu.RUnlock()
 		if cached, ok := s.snapshot.Load().(*securityPolicyKeywordSnapshot); ok && cached != nil {
 			if time.Since(cached.at) < securityPolicySnapshotTTL {
 				return cached.snapshot, nil
 			}
 		}
-		var custom []SecurityPolicyKeyword
-		if s.keywordRepo != nil {
-			dbCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			// 全量 enabled 词（全局 + 各组），按组拆分在快照内完成。
-			words, err := s.keywordRepo.ListKeywords(dbCtx, nil, false)
-			if err != nil {
-				slog.Warn("security_policy.keywords_load_failed", "error", err)
-				snapshot := BuildSecurityPolicySnapshot(nil)
-				if previous, ok := s.snapshot.Load().(*securityPolicyKeywordSnapshot); ok && previous != nil && previous.snapshot != nil {
-					snapshot = previous.snapshot
-				}
-				s.snapshot.Store(&securityPolicyKeywordSnapshot{at: time.Now().Add(-securityPolicySnapshotTTL + securityPolicySnapshotErrorTTL), snapshot: snapshot})
-				return snapshot, nil
-			} else {
-				custom = words
+		dbCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		fallback := func(err error) *SecurityPolicySnapshot {
+			slog.Warn("security_policy.keywords_load_failed", "error", err)
+			snapshot := BuildSecurityPolicySnapshot(nil)
+			if previous, ok := s.snapshot.Load().(*securityPolicyKeywordSnapshot); ok && previous != nil && previous.snapshot != nil {
+				snapshot = previous.snapshot
+			}
+			s.snapshot.Store(&securityPolicyKeywordSnapshot{at: time.Now().Add(-securityPolicySnapshotTTL + securityPolicySnapshotErrorTTL), snapshot: snapshot})
+			return snapshot
+		}
+		builtin, err := s.ListBuiltinKeywords(dbCtx)
+		if err != nil {
+			return fallback(err), nil
+		}
+		enabledSeeds := make([]SecurityPolicyKeywordSeed, 0, len(builtin))
+		for _, word := range builtin {
+			if word.Enabled {
+				enabledSeeds = append(enabledSeeds, SecurityPolicyKeywordSeed{Keyword: word.Keyword, Category: word.Category})
 			}
 		}
-		snapshot := BuildSecurityPolicySnapshot(custom)
+		var custom []SecurityPolicyKeyword
+		if s.keywordRepo != nil {
+			custom, err = s.keywordRepo.ListKeywords(dbCtx, nil, false)
+			if err != nil {
+				return fallback(err), nil
+			}
+		}
+		snapshot := buildSecurityPolicySnapshot(custom, enabledSeeds)
 		s.snapshot.Store(&securityPolicyKeywordSnapshot{at: time.Now(), snapshot: snapshot})
 		return snapshot, nil
 	})

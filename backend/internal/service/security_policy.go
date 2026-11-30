@@ -110,11 +110,15 @@ type securityPolicyCompiledSet struct {
 // 自定义词按 GroupID 归属分组集合（nil = 全局）；去重大小写不敏感，
 // 内置优先保留分类。
 func BuildSecurityPolicySnapshot(custom []SecurityPolicyKeyword) *SecurityPolicySnapshot {
+	return buildSecurityPolicySnapshot(custom, SecurityPolicyBuiltinKeywords())
+}
+
+func buildSecurityPolicySnapshot(custom []SecurityPolicyKeyword, builtin []SecurityPolicyKeywordSeed) *SecurityPolicySnapshot {
 	snapshot := &SecurityPolicySnapshot{ByGroup: make(map[int64]*securityPolicyCompiledSet)}
-	globalWords := make([]string, 0, len(SecurityPolicyBuiltinKeywords())+len(custom))
+	globalWords := make([]string, 0, len(builtin)+len(custom))
 	globalCats := make(map[string]string)
 	globalSeen := make(map[string]struct{})
-	for _, seed := range SecurityPolicyBuiltinKeywords() {
+	for _, seed := range builtin {
 		key := strings.ToLower(strings.TrimSpace(seed.Keyword))
 		if key == "" {
 			continue

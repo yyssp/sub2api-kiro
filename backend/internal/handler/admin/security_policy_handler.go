@@ -28,17 +28,35 @@ func (h *SecurityPolicyHandler) requireService(c *gin.Context) bool {
 	return true
 }
 
-// ListBuiltin 返回内置 seed 词包（只读，供管理端审计/调优参考）。
+// ListBuiltin 返回完整内置词及当前全局启停状态。
 func (h *SecurityPolicyHandler) ListBuiltin(c *gin.Context) {
 	if !h.requireService(c) {
 		return
 	}
-	seeds := h.service.GetBuiltinKeywords()
-	out := make([]dto.SecurityPolicyKeywordSeed, 0, len(seeds))
-	for _, seed := range seeds {
-		out = append(out, dto.SecurityPolicyKeywordSeedFromService(seed))
+	words, err := h.service.ListBuiltinKeywords(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
-	response.Success(c, gin.H{"keywords": out, "count": len(out)})
+	response.Success(c, gin.H{"keywords": words, "count": len(words)})
+}
+
+func (h *SecurityPolicyHandler) UpdateBuiltin(c *gin.Context) {
+	if !h.requireService(c) {
+		return
+	}
+	var req struct {
+		Keywords []service.SecurityPolicyBuiltinUpdate `json:"keywords"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if err := h.service.UpdateBuiltinKeywords(c.Request.Context(), req.Keywords); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"updated": len(req.Keywords)})
 }
 
 // ListKeywords 查询自定义词：?group_id=（缺省全部，0 仅全局）&include_disabled=true。

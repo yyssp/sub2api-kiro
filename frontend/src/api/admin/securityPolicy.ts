@@ -13,6 +13,11 @@ export async function listBuiltin(): Promise<{ keywords: SecurityPolicyKeywordSe
   return data
 }
 
+export async function updateBuiltin(keywords: { keyword: string; enabled: boolean }[]): Promise<{ updated: number }> {
+  const { data } = await apiClient.put<{ updated: number }>('/admin/security-policy/keywords/builtin', { keywords })
+  return data
+}
+
 export async function listKeywords(params?: {
   group_id?: number
   include_disabled?: boolean
@@ -72,6 +77,7 @@ export async function unblockSession(input: {
 
 export const securityPolicyAPI = {
   listBuiltin,
+  updateBuiltin,
   listKeywords,
   createKeyword,
   updateKeyword,
