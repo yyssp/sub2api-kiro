@@ -1,5 +1,27 @@
 export default {
   cacheStrategies: {
+    compensation: {
+      "title": "Post-strategy compensation",
+      "hint": "Runs after strategy shaping and respects existing final limits. A multiplier of 1 preserves the value. Truly empty replies remain free.",
+      "enabled": "Enable independent compensation",
+      "applyTo": "Apply to",
+      "all": "Streaming and non-streaming",
+      "stream": "Streaming only",
+      "non_stream": "Non-streaming only",
+      "cache": "Cache compensation · independent buckets",
+      "read": "Cache read multiplier",
+      "write": "Cache write multiplier",
+      "output": "Conditional output compensation",
+      "threshold": "Apply at or above this output token count (0 disables)",
+      "multiplier": "Additional output multiplier",
+      "floor": "Enable catalog cost floor",
+      "floorHint": "Target = repaired original catalog cost × (1 + margin). Only eligible input/cache buckets are adjusted. Final limits take precedence.",
+      "margin": "Cost floor margin (%)",
+      "streamTitle": "Stream failure recovery",
+      "streamHint": "message_start and ping are metadata. Retry is allowed before meaningful output; delivered content is never joined to a retry. Applies to native Anthropic passthrough.",
+      "retry": "Allow retry before meaningful output",
+      "timeout": "First meaningful output timeout (seconds, 0 disables)"
+},
     modules: {
       "title": "Relationships and execution order",
       "flow": "Eligibility and content → Prefix state → Candidate usage → Sampling / Plus → Final bounds → Protocol output",

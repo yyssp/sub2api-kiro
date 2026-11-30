@@ -1,5 +1,27 @@
 export default {
   cacheStrategies: {
+    compensation: {
+      "title": "策略后补偿",
+      "hint": "在当前策略计算后执行，再受已有最终上下限约束。倍率 1 表示保持；不另设重复上限。真正空回始终免费。",
+      "enabled": "启用独立补偿",
+      "applyTo": "应用范围",
+      "all": "流式和非流式",
+      "stream": "仅流式",
+      "non_stream": "仅非流式",
+      "cache": "缓存补偿 · 两个桶独立控制",
+      "read": "缓存读倍率",
+      "write": "缓存写倍率",
+      "output": "条件输出补偿",
+      "threshold": "输出达到此 token 数后执行（0 关闭）",
+      "multiplier": "额外输出倍率",
+      "floor": "启用官方费用保底",
+      "floorHint": "目标金额 = 修复后的原始官方费用 ×（1 + 保底增幅）。仅补可调整的输入或缓存桶；最终上限优先，无法达到时不会越过限制。",
+      "margin": "保底增幅（%）",
+      "streamTitle": "流式失败恢复",
+      "streamHint": "message_start、ping 不算正文。有效输出前可换账号；正文已发出时禁止拼接重试。此设置仅用于 Anthropic 原生透传。",
+      "retry": "允许有效输出前失败重试",
+      "timeout": "首个有效输出超时（秒，0 不限制）"
+},
     modules: {
       "title": "配置关联与执行顺序",
       "flow": "资格与内容范围 → 前缀状态 → 候选用量 → 采样 / Plus 整形 → 最终边界 → 协议输出",

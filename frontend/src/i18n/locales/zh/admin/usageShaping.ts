@@ -1,5 +1,6 @@
 export default {
   usageShaping: {
+    zeroOutputFree: "无输出免单记录",
     "costComparable": "官方价可比请求",
     "samples": "用量可比 {token} / {total}；官方金额可比 {cost} / {total}",
     "tokenDelta": "token 差额",
@@ -33,7 +34,7 @@ export default {
     "comparable": "可对比请求",
     "unrecorded": "未参与对比",
     "change": "变化",
-    "coverage": "请求数只计实际请求。token和命中率使用原始用量完整的同一批请求；官方金额另需完整价格快照。缺少数据的记录不补0，样本覆盖率分别展示。",
+    "coverage": "请求数包含已落账的无输出免单记录。原始输出与最终输出均为 0 且免费的记录单独计数，不参与整形效果对比，避免把失败免单当作策略降价。token和命中率使用其余原始用量完整的同一批请求；官方金额另需完整价格快照。缺少数据的记录不补0，样本覆盖率分别展示。",
     "unknown": "已删除或未知",
     "ungrouped": "未分组",
     "empty": "当前日期范围暂无使用记录",

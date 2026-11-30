@@ -16,7 +16,7 @@
         <div class="card p-4">
           <p class="text-xs text-gray-500" :title="t('admin.usageShaping.requestsHelp')">{{ t('admin.usageShaping.requests') }}</p>
           <p class="mt-3 text-2xl font-semibold tabular-nums">{{ loading ? '—' : totals.requests.toLocaleString() }}</p>
-          <p class="mt-2 text-xs text-gray-500">{{ t('admin.usageShaping.comparable') }} {{ totals.comparable_requests.toLocaleString() }} · {{ coverage }}%<br />{{ t('admin.usageShaping.costComparable') }} {{ totals.cost_comparable_requests.toLocaleString() }}</p>
+          <p class="mt-2 text-xs text-gray-500">{{ t('admin.usageShaping.comparable') }} {{ totals.comparable_requests.toLocaleString() }} · {{ coverage }}%<br />{{ t('admin.usageShaping.costComparable') }} {{ totals.cost_comparable_requests.toLocaleString() }}<br />{{ t('admin.usageShaping.zeroOutputFree') }} {{ (totals.zero_output_free_requests ?? 0).toLocaleString() }}</p>
         </div>
         <div v-for="stage in ['before', 'after'] as const" :key="stage" class="card p-4">
           <p class="text-xs text-gray-500">{{ t(`admin.usageShaping.${stage}Cost`) }} · USD</p>
@@ -168,7 +168,7 @@ const paginatedRows = computed(() => sortedRows.value.slice((page.value-1)*pageS
 const totals = computed(() => sumMetrics(filteredRows.value))
 const hasComparable = computed(() => totals.value.comparable_requests > 0)
 const hasCostComparable = computed(() => totals.value.cost_comparable_requests > 0)
-const sampleCoverage = (row: UsageShapingMetrics) => t('admin.usageShaping.samples', {token: row.comparable_requests, cost: row.cost_comparable_requests, total: row.requests})
+const sampleCoverage = (row: UsageShapingMetrics) => t('admin.usageShaping.samples', {token: row.comparable_requests, cost: row.cost_comparable_requests, total: row.requests}) + ` · ${t('admin.usageShaping.zeroOutputFree')}: ${row.zero_output_free_requests ?? 0}`
 const coverage = computed(() => totals.value.requests ? (totals.value.comparable_requests/totals.value.requests*100).toFixed(1) : '0.0')
 const money = (n: number) => '$'+n.toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4})
 const compact = (n: number) => formatCompactNumber(n)

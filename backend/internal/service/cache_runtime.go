@@ -106,16 +106,18 @@ var globalCacheTracker = &cacheTracker{
 // 得到估算结果，commit() 才会把本次前缀写入 tracker。调用方应在确认上游请求成功后
 // 再 commit()，避免请求失败/未发出时就把内容错误标记为已缓存，污染下一次请求的估算。
 type cacheEmulationPlan struct {
-	outputEvidence *usageOutputEvidence
-	guardOnly      bool
-	emptyResponse  bool
-	usage          *cacheEmulationUsage
-	cacheKey       uint64
-	profile        *cacheProfile
-	remote         KiroCacheEmulationRemoteStore
+	preparedAccountID int64
+	outputEvidence    *usageOutputEvidence
+	guardOnly         bool
+	emptyResponse     bool
+	usage             *cacheEmulationUsage
+	cacheKey          uint64
+	profile           *cacheProfile
+	remote            KiroCacheEmulationRemoteStore
 	// nonStream 取自请求体的 stream 字段（缺失按非流式算，与各网关的默认一致）。
 	// 只用来判断 skip_non_stream_usage_projection 是否命中：投影的调用点散落在
 	// 二十来处流式/非流式处理函数里，在计划上记一次比逐个透传参数可靠。
+	compensationPricing     *ModelPricing
 	pricing                 *ModelPricing
 	costFloor               float64
 	costReported            float64
@@ -625,6 +627,15 @@ func SetCacheGroupContext(c *gin.Context, group *Group) {
 	c.Set("sub2api.group", group)
 }
 
+const cachePricingContextKey = "sub2api.cache_pricing"
+
+// SetCachePricingContext supplies the same catalog used to bill this request.
+func (s *GatewayService) SetCachePricingContext(c *gin.Context) {
+	if s != nil && c != nil {
+		c.Set(cachePricingContextKey, s.billingService)
+	}
+}
+
 // cachePlanForProtocol prepares a group-bound plan for any Claude Code
 // compatible protocol. It intentionally has no Kiro-specific behavior; the
 // historical method names remain only for source compatibility with existing
@@ -639,7 +650,10 @@ func prepareCachePlanForContext(ctx context.Context, c *gin.Context, account *Ac
 		return nil
 	}
 	if existing := cachePlanFromContext(c); existing != nil {
-		return existing
+		if account == nil || existing.preparedAccountID == 0 || existing.preparedAccountID == account.ID {
+			return existing
+		}
+		setCachePlanContext(c, nil)
 	}
 	// 缓存是旁路能力：策略配置再离谱、请求体再畸形，都不能让用户的请求失败。
 	// 出问题就降级成「这次不用缓存」，正常转发。
@@ -655,6 +669,11 @@ func prepareCachePlanForContext(ctx context.Context, c *gin.Context, account *Ac
 		c.Set(cacheRequestProtocolKey, protocol)
 	}
 	svc := &GatewayService{}
+	if c != nil {
+		if value, ok := c.Get(cachePricingContextKey); ok {
+			svc.billingService, _ = value.(*BillingService)
+		}
+	}
 	if len(services) > 0 && services[0] != nil {
 		svc = services[0]
 	}
@@ -670,6 +689,9 @@ func prepareCachePlanForContext(ctx context.Context, c *gin.Context, account *Ac
 				plan = &cacheEmulationPlan{profile: &cacheProfile{model: model, rawBody: append([]byte(nil), body...), policy: cfg, protocolFamily: protocol}, guardOnly: true, nonStream: !requestBodyWantsStream(body)}
 			}
 		}
+	}
+	if plan != nil && account != nil {
+		plan.preparedAccountID = account.ID
 	}
 	setCachePlanContext(c, plan)
 	return plan

@@ -8,6 +8,7 @@ import (
 )
 
 type UsageShapingMetrics struct {
+	ZeroOutputFreeRequests int64   `json:"zero_output_free_requests"`
 	CostComparableRequests int64   `json:"cost_comparable_requests"`
 	BeforeCacheHitRequests int64   `json:"before_cache_hit_requests"`
 	AfterCacheHitRequests  int64   `json:"after_cache_hit_requests"`
@@ -24,6 +25,7 @@ type UsageShapingMetrics struct {
 }
 
 func (m *UsageShapingMetrics) Add(other UsageShapingMetrics) {
+	m.ZeroOutputFreeRequests += other.ZeroOutputFreeRequests
 	m.CostComparableRequests += other.CostComparableRequests
 	m.BeforeCacheHitRequests += other.BeforeCacheHitRequests
 	m.AfterCacheHitRequests += other.AfterCacheHitRequests

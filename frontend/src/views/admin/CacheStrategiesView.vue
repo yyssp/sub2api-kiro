@@ -385,6 +385,7 @@
           <p class="text-sm leading-7 text-primary-700 dark:text-primary-300">{{ t('admin.cacheStrategies.modules.flow') }}</p>
         </CacheConfigModule>
         <CacheUsageLimitsFields v-if="editing" v-model="editing.config" />
+        <CacheCompensationFields v-if="editing && editing.config.kind !== 'disabled'" v-model="editing.config" />
         <UsageMultiplierFields v-if="editing?.config.kind === 'usage_multiplier'" v-model="editing.config" />
         <GeminiCacheStrategyFields v-if="editing?.config.protocol === 'gemini' && editing.config.kind !== 'usage_multiplier'" v-model="editing.config" />
         <template v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier'">
@@ -1774,6 +1775,7 @@ import api, {
 import GeminiCacheStrategyFields from "@/components/admin/GeminiCacheStrategyFields.vue";
 import { createCacheStrategyDrafts, completeCacheStrategyConfig } from "./cacheStrategyEditor";
 import UsageMultiplierFields from "@/components/admin/UsageMultiplierFields.vue";
+import CacheCompensationFields from "@/components/admin/CacheCompensationFields.vue";
 import CacheUsageLimitsFields from "@/components/admin/CacheUsageLimitsFields.vue";
 import { cacheStrategyProtocol, configureCacheProtocol, filterCacheStrategyPlatforms, geminiCacheKinds } from "./cacheStrategyProtocols";
 import CacheConfigModule from "@/components/admin/CacheConfigModule.vue";

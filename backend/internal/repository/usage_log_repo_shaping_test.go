@@ -20,17 +20,18 @@ func TestUsageShapingStatsDimensionsAndNullableGroup(t *testing.T) {
 			repo := &usageLogRepository{sql: db}
 			start := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 			end := start.AddDate(0, 0, 2)
-			columns := []string{"id", "name", "bucket", "requests", "comparable", "before_tokens", "after_tokens", "before_cost", "after_cost", "before_hits", "after_hits", "before_read", "after_read", "before_input", "after_input", "cost_comparable"}
+			columns := []string{"id", "name", "bucket", "requests", "comparable", "before_tokens", "after_tokens", "before_cost", "after_cost", "before_hits", "after_hits", "before_read", "after_read", "before_input", "after_input", "cost_comparable", "zero_output_free"}
 			mock.ExpectQuery(`(?s)WITH source AS.*u\.`+dimension+`_id.*u.raw_input_tokens IS NOT NULL.*GROUP BY entity_id, name, bucket`).WithArgs(start, end, "UTC").WillReturnRows(sqlmock.NewRows(columns).
-				AddRow(nil, "", start, 3, 2, 320, 260, .2, .3, 1, 2, 40, 100, 200, 180, 2).
-				AddRow(nil, "", start.AddDate(0, 0, 1), 1, 1, 100, 200, .1, .2, 0, 1, 0, 50, 80, 160, 1).
-				AddRow(7, "active", start, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+				AddRow(nil, "", start, 3, 2, 320, 260, .2, .3, 1, 2, 40, 100, 200, 180, 2, 1).
+				AddRow(nil, "", start.AddDate(0, 0, 1), 1, 1, 100, 200, .1, .2, 0, 1, 0, 50, 80, 160, 1, 0).
+				AddRow(7, "active", start, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 			stats, err := repo.GetShapingStats(context.Background(), service.UsageShapingQuery{Start: start, End: end, Dimension: dimension, Granularity: "day", Timezone: "UTC"})
 			require.NoError(t, err)
 			require.Len(t, stats.Breakdown, 2)
 			require.Len(t, stats.Series, 3)
 			require.Nil(t, stats.Breakdown[0].ID)
 			require.EqualValues(t, 5, stats.Summary.Requests)
+			require.EqualValues(t, 1, stats.Summary.ZeroOutputFreeRequests)
 			require.EqualValues(t, 3, stats.Summary.ComparableRequests)
 			require.EqualValues(t, 420, stats.Summary.BeforeTokens)
 			require.EqualValues(t, 460, stats.Summary.AfterTokens)

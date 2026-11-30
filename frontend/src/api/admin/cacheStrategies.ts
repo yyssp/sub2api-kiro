@@ -3,6 +3,8 @@ import { apiClient } from "../client";
 export type CacheStrategyProtocol = Extract<import("@/types").KnownAccountPlatform, "anthropic" | "gemini">;
 
 export interface CacheStrategyConfig {
+ stream?: {pre_output_retry_enabled?: boolean; first_output_timeout_seconds?: number};
+ compensation?: {enabled: boolean; apply_to: '' | 'all' | 'stream' | 'non_stream'; cache_read_multiplier: number; cache_creation_multiplier: number; output_threshold_tokens: number; output_multiplier: number; cost_floor_enabled: boolean; cost_floor_margin_percent: number};
 	entry_ttl_seconds?: number;
 	zero_usage_repair?: Record<'input' | 'output', { enabled: boolean; fallback: 'keep' | 'range' | 'ratio'; min_tokens: number; max_tokens: number; ratio_percent: number }>;
 	/** Imported route TTL semantics; omitted policies retain the existing priority chain. */

@@ -208,6 +208,8 @@ type CacheStrategyLimits struct {
 }
 
 type CacheStrategyConfig struct {
+	Stream                           *CacheStreamPolicy          `json:"stream,omitempty"`
+	Compensation                     *CacheCompensationPolicy    `json:"compensation,omitempty"`
 	ZeroUsageRepair                  *CacheZeroUsageRepairPolicy `json:"zero_usage_repair,omitempty"`
 	EntryTTLSeconds                  int                         `json:"entry_ttl_seconds,omitempty"`
 	UsageMultiplier                  CacheUsageMultiplierPolicy  `json:"usage_multiplier"`
@@ -399,8 +401,14 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 }
 
 func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, error) {
+	if in.Stream != nil && in.Stream.FirstOutputTimeoutSeconds != nil && (*in.Stream.FirstOutputTimeoutSeconds < 0 || *in.Stream.FirstOutputTimeoutSeconds > 1800) {
+		return in, errors.New("config.stream.first_output_timeout_seconds must be between 0 and 1800")
+	}
 	if in.EntryTTLSeconds < 0 || in.EntryTTLSeconds > 2592000 {
 		return in, errors.New("config.entry_ttl_seconds must be between 0 and 2592000")
+	}
+	if err := validateCacheCompensation(in.Compensation); err != nil {
+		return in, err
 	}
 	if err := validateCacheZeroUsageRepair(in.ZeroUsageRepair); err != nil {
 		return in, err

@@ -49,6 +49,7 @@ func (p *cacheEmulationPlan) projectUsageMultiplier(u *ClaudeUsage) {
 		u.CacheCreationInputTokens = 0
 	}
 	u.CacheCreation5mTokens, u.CacheCreation1hTokens = scaleCacheCreationTTLToTotal(max(raw.CacheCreation5mTokens, 0), max(raw.CacheCreation1hTokens, 0), u.CacheCreationInputTokens)
+	p.applyCompensation(u, raw)
 	p.enforceUsageLimits(u, raw)
 }
 

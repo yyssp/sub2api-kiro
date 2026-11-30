@@ -150,7 +150,7 @@ func TestAnthropicPromptTotalCacheReadZeroForwardBoundary(t *testing.T) {
 						require.NotNil(t, result)
 						usage = result.usage
 					}
-					if terminal == "eof" && route != "typed" {
+					if terminal == "eof" && route != "typed" && route != "raw" {
 						require.ErrorContains(t, err, "missing terminal event")
 					} else {
 						require.NoError(t, err)

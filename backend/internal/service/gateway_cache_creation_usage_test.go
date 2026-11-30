@@ -186,7 +186,7 @@ func TestAnthropicCacheCreationMissingDetailForwardBillingBoundary(t *testing.T)
 					case "buffered chat":
 						result, err = service.handleCCBufferedFromAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
 					}
-					if terminal == "eof" && (route == "standard" || route == "passthrough") {
+					if terminal == "eof" && route == "standard" {
 						require.ErrorContains(t, err, "missing terminal event")
 					} else {
 						require.NoError(t, err)

@@ -28,10 +28,11 @@ func (r *usageLogRepository) GetShapingStats(ctx context.Context, q service.Usag
  u.raw_input_tokens::bigint + u.raw_output_tokens + u.raw_cache_read_tokens + u.raw_cache_creation_tokens AS before_tokens,
  u.input_tokens::bigint + u.output_tokens + u.cache_read_tokens + u.cache_creation_tokens AS after_tokens,
  u.official_before_cost, u.official_after_cost,
+ (COALESCE(u.raw_output_tokens,0)=0 AND u.output_tokens=0 AND u.actual_cost=0) AS zero_output_free,
  u.raw_cache_read_tokens, u.cache_read_tokens,
  u.raw_input_tokens::bigint + u.raw_cache_read_tokens + u.raw_cache_creation_tokens AS before_input_tokens,
  u.input_tokens::bigint + u.cache_read_tokens + u.cache_creation_tokens AS after_input_tokens,
- (u.raw_input_tokens IS NOT NULL AND u.raw_output_tokens IS NOT NULL AND u.raw_cache_read_tokens IS NOT NULL AND u.raw_cache_creation_tokens IS NOT NULL) AS comparable
+ (u.raw_input_tokens IS NOT NULL AND u.raw_output_tokens IS NOT NULL AND u.raw_cache_read_tokens IS NOT NULL AND u.raw_cache_creation_tokens IS NOT NULL AND NOT (u.raw_output_tokens=0 AND u.output_tokens=0 AND u.actual_cost=0)) AS comparable
  FROM usage_logs u LEFT JOIN %s e ON e.id = u.%s
  WHERE u.created_at >= $1 AND u.created_at < $2
  ) SELECT entity_id, name, bucket, COUNT(*), COUNT(*) FILTER (WHERE comparable),
@@ -45,7 +46,8 @@ func (r *usageLogRepository) GetShapingStats(ctx context.Context, q service.Usag
  COALESCE(SUM(cache_read_tokens) FILTER (WHERE comparable),0),
  COALESCE(SUM(before_input_tokens) FILTER (WHERE comparable),0),
  COALESCE(SUM(after_input_tokens) FILTER (WHERE comparable),0),
- COUNT(*) FILTER (WHERE comparable AND official_before_cost IS NOT NULL AND official_after_cost IS NOT NULL)
+ COUNT(*) FILTER (WHERE comparable AND official_before_cost IS NOT NULL AND official_after_cost IS NOT NULL),
+ COUNT(*) FILTER (WHERE zero_output_free)
  FROM source GROUP BY entity_id, name, bucket ORDER BY bucket, entity_id NULLS LAST`, column, bucket, table, column)
 	args := []any{q.Start, q.End}
 	if q.Granularity == "day" {
@@ -61,7 +63,7 @@ func (r *usageLogRepository) GetShapingStats(ctx context.Context, q service.Usag
 	for rows.Next() {
 		var point service.UsageShapingPoint
 		var name string
-		if err := rows.Scan(&point.ID, &name, &point.Bucket, &point.Requests, &point.ComparableRequests, &point.BeforeTokens, &point.AfterTokens, &point.BeforeCost, &point.AfterCost, &point.BeforeCacheHitRequests, &point.AfterCacheHitRequests, &point.BeforeCacheReadTokens, &point.AfterCacheReadTokens, &point.BeforeInputTokens, &point.AfterInputTokens, &point.CostComparableRequests); err != nil {
+		if err := rows.Scan(&point.ID, &name, &point.Bucket, &point.Requests, &point.ComparableRequests, &point.BeforeTokens, &point.AfterTokens, &point.BeforeCost, &point.AfterCost, &point.BeforeCacheHitRequests, &point.AfterCacheHitRequests, &point.BeforeCacheReadTokens, &point.AfterCacheReadTokens, &point.BeforeInputTokens, &point.AfterInputTokens, &point.CostComparableRequests, &point.ZeroOutputFreeRequests); err != nil {
 			return nil, err
 		}
 		result.Series = append(result.Series, point)

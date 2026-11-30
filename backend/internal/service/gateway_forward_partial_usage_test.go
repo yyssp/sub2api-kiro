@@ -319,6 +319,8 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardStreamMissingTerminalP
 	upstreamSSE := strings.Join([]string{
 		`data: {"type":"message_start","message":{"usage":{"input_tokens":9,"cache_read_input_tokens":2}}}`,
 		"",
+		`data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"partial answer"}}`,
+		"",
 		`data: {"type":"message_delta","usage":{"output_tokens":3}}`,
 		"",
 	}, "\n")

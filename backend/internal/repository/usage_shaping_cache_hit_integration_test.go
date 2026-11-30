@@ -15,9 +15,9 @@ func (s *UsageLogRepoSuite) TestShapingCacheHitAggregatesUseSameComparablePopula
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "cache-hit-account"})
 	group := mustCreateGroup(s.T(), s.client, &service.Group{Name: "cache-hit-group"})
 	start := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
-	for i := 0; i < 4; i++ {
-		beforeRead := []int{20, 0, 10, 0}[i]
-		afterRead := []int{0, 50, 30, 1000}[i]
+	for i := 0; i < 5; i++ {
+		beforeRead := []int{20, 0, 10, 0, 0}[i]
+		afterRead := []int{0, 50, 30, 1000, 0}[i]
 		beforeInput := 100 - beforeRead
 		afterInput := 200 - afterRead
 		if i == 3 {
@@ -38,6 +38,18 @@ func (s *UsageLogRepoSuite) TestShapingCacheHitAggregatesUseSameComparablePopula
 				row.OfficialAfterCost = &afterCost
 			}
 		}
+		if i == 4 {
+			row.OutputTokens = 0
+			row.TotalCost = 0
+			row.ActualCost = 0
+			beforeCost, afterCost := 100.0, 0.0
+			row.RawInputTokens = &beforeInput
+			row.RawOutputTokens = &zero
+			row.RawCacheReadTokens = &zero
+			row.RawCacheCreationTokens = &zero
+			row.OfficialBeforeCost = &beforeCost
+			row.OfficialAfterCost = &afterCost
+		}
 		_, err := s.repo.Create(s.ctx, row)
 		s.Require().NoError(err)
 	}
@@ -45,7 +57,8 @@ func (s *UsageLogRepoSuite) TestShapingCacheHitAggregatesUseSameComparablePopula
 		for _, granularity := range []string{"day", "hour"} {
 			stats, err := s.repo.GetShapingStats(s.ctx, service.UsageShapingQuery{Start: start, End: start.Add(24 * time.Hour), Timezone: "UTC", Dimension: dimension, Granularity: granularity})
 			s.Require().NoError(err)
-			s.Require().EqualValues(4, stats.Summary.Requests)
+			s.Require().EqualValues(5, stats.Summary.Requests)
+			s.Require().EqualValues(1, stats.Summary.ZeroOutputFreeRequests)
 			s.Require().EqualValues(3, stats.Summary.ComparableRequests)
 			s.Require().EqualValues(2, stats.Summary.CostComparableRequests)
 			s.Require().InDelta(.2, stats.Summary.BeforeCost, 1e-10)

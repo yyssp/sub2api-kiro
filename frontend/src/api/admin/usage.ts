@@ -226,6 +226,7 @@ export const adminUsageAPI = {
 export default adminUsageAPI
 
 export interface UsageShapingMetrics {
+  zero_output_free_requests?: number
   cost_comparable_requests: number
   before_cache_hit_requests: number
   after_cache_hit_requests: number

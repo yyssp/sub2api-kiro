@@ -78,6 +78,9 @@ func projectGeminiCacheUsage(p *cacheEmulationPlan, raw ClaudeUsage) (result Cla
 	p.repairClaudeUsage(&raw)
 	defer func() { enforceNonzeroClaudeUsage(&result, raw) }()
 	defer func() { p.enforceUsageLimits(&result, raw) }()
+	if p.policyConfig().Kind != CacheStrategyKindUsageMultiplier {
+		defer func() { p.applyCompensation(&result, raw) }()
+	}
 	if p.guardOnly || p.skipProjection() || !p.usagePolicy.Enabled {
 		p.limitRepairedUsage(&raw)
 		return raw

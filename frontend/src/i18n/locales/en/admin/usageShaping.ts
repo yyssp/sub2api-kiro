@@ -1,5 +1,6 @@
 export default {
   usageShaping: {
+    zeroOutputFree: "Zero-output free records",
     "costComparable": "Catalog-cost comparable requests",
     "samples": "Usage comparable {token} / {total}; catalog cost comparable {cost} / {total}",
     "tokenDelta": "Token difference",
@@ -33,7 +34,7 @@ export default {
     "comparable": "Comparable requests",
     "unrecorded": "Excluded from comparison",
     "change": "Change",
-    "coverage": "Cost, token and cache-hit comparisons share complete samples. Records without raw cost or with non-token billing count as requests but are excluded from comparisons.",
+    "coverage": "Zero-output free records remain in request counts and are excluded from shaping comparisons. Cost, token and cache-hit comparisons share complete samples. Records without raw cost or with non-token billing count as requests but are excluded from comparisons.",
     "unknown": "Deleted or unknown",
     "ungrouped": "Ungrouped",
     "empty": "No usage records in this date range",

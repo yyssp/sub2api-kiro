@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -50,7 +51,15 @@ func cacheRequestProtocol(c *gin.Context) string {
 	return ""
 }
 
-func prepareProtocolCachePlan(s *GatewayService, ctx context.Context, account *Account, group *Group, body []byte, model, wire string, input int) *cacheEmulationPlan {
+func prepareProtocolCachePlan(s *GatewayService, ctx context.Context, account *Account, group *Group, body []byte, model, wire string, input int) (plan *cacheEmulationPlan) {
+	defer func() {
+		if plan == nil || plan.profile == nil || s == nil || s.billingService == nil || (plan.policyConfig().Compensation == nil || !plan.policyConfig().Compensation.Enabled) {
+			return
+		}
+		if price, err := s.billingService.getModelPricingAt(model, time.Now()); err == nil && price != nil {
+			plan.compensationPricing = price
+		}
+	}()
 	cfg, enabled := effectiveCacheStrategyConfig(group)
 	if !enabled || !cacheProtocolMatches(cfg.Protocol, wire) {
 		return nil

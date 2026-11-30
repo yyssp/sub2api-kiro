@@ -30,6 +30,11 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 		}
 	}
 	defer p.enforceUsageLimits(dst, raw)
+	defer func() {
+		p.applyCompensation(dst, raw)
+		cfg := p.policyConfig()
+		applyTTLTierToClaudeUsage(dst, resolveReportedTTLTier(cfg, p.profile.clientTTLTier(), raw.CacheCreation5mTokens, raw.CacheCreation1hTokens))
+	}()
 	policy := p.usagePolicy
 	if p.policyConfig().Kind == CacheStrategyKindToolPlus {
 		policy.Input.Mode = CacheUsageFieldPreserve
@@ -72,7 +77,6 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 	if cfg.Kind == CacheStrategyKindBounded {
 		p.enforceBounds(dst)
 	}
-	applyTTLTierToClaudeUsage(dst, resolveReportedTTLTier(cfg, p.profile.clientTTLTier(), raw.CacheCreation5mTokens, raw.CacheCreation1hTokens))
 	if cfg.Kind == CacheStrategyKindBounded {
 		p.costReported = cacheTokenCost(*dst, p.pricing)
 	}
@@ -111,7 +115,7 @@ func (p *cacheEmulationPlan) projectOpenAI(dst *OpenAIUsage) {
 		dst.CacheCreationInputTokens = u.CacheCreationInputTokens
 	}()
 	cfg := p.policyConfig()
-	if cfg.Kind != CacheStrategyKindStableSegment && cfg.Kind != CacheStrategyKindToolPlus && cfg.Kind != CacheStrategyKindBounded && !cfg.HitShaping.Enabled && !cfg.ColdRequestGuard {
+	if cfg.Compensation == nil && cfg.Kind != CacheStrategyKindStableSegment && cfg.Kind != CacheStrategyKindToolPlus && cfg.Kind != CacheStrategyKindBounded && !cfg.HitShaping.Enabled && !cfg.ColdRequestGuard {
 		evidence := openAIUsageHasCacheEvidence(dst)
 		projectOpenAIUsage(dst, p.result(), p.usagePolicy, p.usageSeed())
 		if !evidence {

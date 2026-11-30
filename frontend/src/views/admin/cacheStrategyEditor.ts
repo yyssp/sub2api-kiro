@@ -15,6 +15,8 @@ export function createCacheStrategyDrafts() {
       const next = clone(drafts.get(`${protocol}/${kind}`) ?? createDefaultCacheStrategyConfig(kind, protocol))
       // A mode change must not silently remove an administrator's hard usage limits.
       next.limits = clone(current.limits ?? { max_input_tokens: 0, max_output_tokens: 0 })
+      next.compensation = current.compensation ? clone(current.compensation) : undefined
+      next.stream = current.stream ? clone(current.stream) : undefined
       return next
     },
   }
