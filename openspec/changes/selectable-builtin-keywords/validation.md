@@ -16,3 +16,6 @@
 ## 审核分组范围核对
 
 `ContentModerationConfig.includesGroup`和独立PromptAudit支持全部或指定group IDs，未限制group.platform为openai。Anthropic Messages、Gemini generate/cache内容、OpenAI Chat/Responses及WS接入统一安全审核。配置页面OpenAI/TypeSafe指审核提供方，不是目标分组平台。分组安全开关独立，关闭后不做内置/自定义词拦截。
+
+累计回归：原分组会话/解封/请求模式四组HTTP通过（12放行请求，拒绝无usage）；Groq safe/unsafe/error三态通过，仅safe进入生成上游。
+全部14种平台/缓存策略组合 × 冷/热 × JSON/SSE，共56次请求wire/db/cost一致，0失败、0清理失败。
