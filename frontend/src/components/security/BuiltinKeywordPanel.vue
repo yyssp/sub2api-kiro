@@ -14,8 +14,8 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <span class="w-full text-xs text-gray-500 sm:mr-auto sm:w-auto" data-test="builtin-count">{{ t('admin.riskControl.secpol.builtinCount', { enabled: enabledCount, total: keywords.length, visible: visible.length }) }}</span>
-        <button type="button" class="btn btn-secondary" :disabled="saving || enabledCount === keywords.length" @click="update(keywords, true)">{{ t('admin.riskControl.secpol.enableAll') }}</button>
-        <button type="button" class="btn btn-secondary" :disabled="saving || enabledCount === 0" @click="update(keywords, false)">{{ t('admin.riskControl.secpol.disableAll') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="saving || enabledCount === keywords.length" @click="update(keywords, true, true)">{{ t('admin.riskControl.secpol.enableAll') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="saving || enabledCount === 0" @click="update(keywords, false, true)">{{ t('admin.riskControl.secpol.disableAll') }}</button>
       </div>
       <p class="text-xs text-gray-500">{{ t('admin.riskControl.secpol.allSelectionHint') }}</p>
       <div v-if="search.trim() || category" class="flex flex-wrap items-center gap-2">
@@ -63,9 +63,9 @@ async function load() {
   catch { failed.value = true }
   finally { loading.value = false }
 }
-async function update(words: SecurityPolicyKeywordSeed[], enabled: boolean) {
+async function update(words: SecurityPolicyKeywordSeed[], enabled: boolean, entirePackage = false) {
   if (saving.value) return
-  const changes = words.filter(word => word.enabled !== enabled)
+  const changes = entirePackage ? words : words.filter(word => word.enabled !== enabled)
   if (!changes.length) return
   saving.value = true
   try {
