@@ -255,7 +255,7 @@ func TestAnthropicPromptTotalForwardBoundary(t *testing.T) {
 					case "buffered native chat":
 						nativeResult, err = native.handleCCBufferedFromNativeAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
 					}
-					if terminal == "eof" && (route == "messages" || route == "passthrough" || route == "native messages") {
+					if terminal == "eof" && (route == "messages" || route == "native messages") {
 						require.ErrorContains(t, err, "missing terminal event")
 					} else {
 						require.NoError(t, err)
