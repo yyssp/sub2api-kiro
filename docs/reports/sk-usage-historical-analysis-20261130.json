@@ -1,0 +1,1721 @@
+{
+  "captured_at": "2026-11-30T13:42:41.065615+00:00",
+  "total": {
+    "requests": 1387,
+    "nonempty": 216,
+    "empty_or_failed": 1171,
+    "upstream_writes": 185,
+    "shaped_writes": 23,
+    "upstream_write_to_zero": 164,
+    "upstream_write_to_le_2k": 166,
+    "raw_write_sum": 7854712,
+    "shaped_write_sum": 1794984,
+    "raw_read_sum": 17508610,
+    "shaped_read_sum": 23029233,
+    "raw_input_sum": 1097552,
+    "shaped_input_sum": 1502724,
+    "common_shaped_write": [
+      [
+        0,
+        193
+      ],
+      [
+        162,
+        2
+      ],
+      [
+        7040,
+        1
+      ],
+      [
+        26508,
+        1
+      ],
+      [
+        144684,
+        1
+      ],
+      [
+        43197,
+        1
+      ],
+      [
+        79077,
+        1
+      ],
+      [
+        65653,
+        1
+      ]
+    ],
+    "common_shaped_read": [
+      [
+        0,
+        61
+      ],
+      [
+        1024,
+        37
+      ],
+      [
+        1536,
+        14
+      ],
+      [
+        565217,
+        8
+      ],
+      [
+        207013,
+        2
+      ],
+      [
+        7249,
+        1
+      ],
+      [
+        19881,
+        1
+      ],
+      [
+        235357,
+        1
+      ]
+    ],
+    "write_p50_p90_p99": [
+      0,
+      162,
+      202663
+    ],
+    "raw_write_p50_p90_p99": [
+      19790,
+      69108,
+      423253
+    ],
+    "before_cost": 48.604016075,
+    "after_cost": 27.2958046,
+    "change_percent": -43.84043376604861,
+    "cost_samples": 216,
+    "negative_cost_requests": 155
+  },
+  "by_epoch": [
+    {
+      "epoch": "008",
+      "requests": 1364,
+      "nonempty": 193,
+      "empty_or_failed": 1171,
+      "upstream_writes": 162,
+      "shaped_writes": 21,
+      "upstream_write_to_zero": 143,
+      "upstream_write_to_le_2k": 143,
+      "raw_write_sum": 7850634,
+      "shaped_write_sum": 1794660,
+      "raw_read_sum": 17499305,
+      "shaped_read_sum": 23003812,
+      "raw_input_sum": 1097011,
+      "shaped_input_sum": 1498261,
+      "common_shaped_write": [
+        [
+          0,
+          172
+        ],
+        [
+          7040,
+          1
+        ],
+        [
+          26508,
+          1
+        ],
+        [
+          144684,
+          1
+        ],
+        [
+          43197,
+          1
+        ],
+        [
+          79077,
+          1
+        ],
+        [
+          65653,
+          1
+        ],
+        [
+          106414,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          58
+        ],
+        [
+          1024,
+          36
+        ],
+        [
+          565217,
+          8
+        ],
+        [
+          207013,
+          2
+        ],
+        [
+          7249,
+          1
+        ],
+        [
+          19881,
+          1
+        ],
+        [
+          235357,
+          1
+        ],
+        [
+          253514,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        7040,
+        202663
+      ],
+      "raw_write_p50_p90_p99": [
+        22457,
+        88452,
+        423253
+      ],
+      "before_cost": 48.590425675,
+      "after_cost": 27.2788699,
+      "change_percent": -43.859578258366426,
+      "cost_samples": 193,
+      "negative_cost_requests": 145
+    },
+    {
+      "epoch": "010/pre-adaptation",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 1,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 1,
+      "upstream_write_to_le_2k": 1,
+      "raw_write_sum": 107,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 457,
+      "shaped_read_sum": 1024,
+      "raw_input_sum": 29,
+      "shaped_input_sum": 47,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          1024,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        107,
+        107,
+        107
+      ],
+      "before_cost": 0.00044845,
+      "after_cost": 0.0003894,
+      "change_percent": -13.167577210391347,
+      "cost_samples": 1,
+      "negative_cost_requests": 1
+    },
+    {
+      "epoch": "010+adapted",
+      "requests": 22,
+      "nonempty": 22,
+      "empty_or_failed": 0,
+      "upstream_writes": 22,
+      "shaped_writes": 2,
+      "upstream_write_to_zero": 20,
+      "upstream_write_to_le_2k": 22,
+      "raw_write_sum": 3971,
+      "shaped_write_sum": 324,
+      "raw_read_sum": 8848,
+      "shaped_read_sum": 24397,
+      "raw_input_sum": 512,
+      "shaped_input_sum": 4416,
+      "common_shaped_write": [
+        [
+          0,
+          20
+        ],
+        [
+          162,
+          2
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          1536,
+          14
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          8,
+          1
+        ],
+        [
+          1340,
+          1
+        ],
+        [
+          174,
+          1
+        ],
+        [
+          681,
+          1
+        ],
+        [
+          690,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        162
+      ],
+      "raw_write_p50_p90_p99": [
+        107,
+        574,
+        753
+      ],
+      "before_cost": 0.01314195,
+      "after_cost": 0.0165453,
+      "change_percent": 25.896841792884608,
+      "cost_samples": 22,
+      "negative_cost_requests": 9
+    }
+  ],
+  "by_strategy": [
+    {
+      "id": 44,
+      "name": "k1 /dfcache/cc",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 14,
+      "nonempty": 14,
+      "empty_or_failed": 0,
+      "upstream_writes": 9,
+      "shaped_writes": 2,
+      "upstream_write_to_zero": 8,
+      "upstream_write_to_le_2k": 8,
+      "raw_write_sum": 263105,
+      "shaped_write_sum": 45382,
+      "raw_read_sum": 712328,
+      "shaped_read_sum": 674642,
+      "raw_input_sum": 40665,
+      "shaped_input_sum": 47294,
+      "common_shaped_write": [
+        [
+          0,
+          12
+        ],
+        [
+          7040,
+          1
+        ],
+        [
+          38342,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          5
+        ],
+        [
+          7249,
+          1
+        ],
+        [
+          70078,
+          1
+        ],
+        [
+          73089,
+          1
+        ],
+        [
+          75736,
+          1
+        ],
+        [
+          77005,
+          1
+        ],
+        [
+          121407,
+          1
+        ],
+        [
+          89241,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        7040,
+        38342
+      ],
+      "raw_write_p50_p90_p99": [
+        19600,
+        21989,
+        98721
+      ],
+      "before_cost": 2.0692006000000003,
+      "after_cost": 1.2960603,
+      "change_percent": -37.36420238811067,
+      "cost_samples": 14,
+      "negative_cost_requests": 8
+    },
+    {
+      "id": 44,
+      "name": "k1 /dfcache/cc",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "010+adapted",
+      "requests": 2,
+      "nonempty": 2,
+      "empty_or_failed": 0,
+      "upstream_writes": 2,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 2,
+      "upstream_write_to_le_2k": 2,
+      "raw_write_sum": 682,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 454,
+      "shaped_read_sum": 8,
+      "raw_input_sum": 60,
+      "shaped_input_sum": 1191,
+      "common_shaped_write": [
+        [
+          0,
+          2
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ],
+        [
+          8,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        108,
+        574,
+        574
+      ],
+      "before_cost": 0.0029636999999999997,
+      "after_cost": 0.0036654,
+      "change_percent": 23.676485474238305,
+      "cost_samples": 2,
+      "negative_cost_requests": 1
+    },
+    {
+      "id": 45,
+      "name": "k1 /dfcache/mcc",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 46,
+      "name": "k1 /dfcache/mine-haa",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 27,
+      "nonempty": 4,
+      "empty_or_failed": 23,
+      "upstream_writes": 3,
+      "shaped_writes": 3,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 314462,
+      "shaped_write_sum": 127900,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 13107,
+      "shaped_input_sum": 17764,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ],
+        [
+          79077,
+          1
+        ],
+        [
+          12379,
+          1
+        ],
+        [
+          36444,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          4
+        ]
+      ],
+      "write_p50_p90_p99": [
+        36444,
+        79077,
+        79077
+      ],
+      "raw_write_p50_p90_p99": [
+        110339,
+        164120,
+        164120
+      ],
+      "before_cost": 1.7244680000000001,
+      "after_cost": 0.872786,
+      "change_percent": -49.388101141917396,
+      "cost_samples": 4,
+      "negative_cost_requests": 3
+    },
+    {
+      "id": 47,
+      "name": "k1 /dfcache/mine-haa-wtsc",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 48,
+      "name": "k1 /dfcache/minea",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 49,
+      "name": "k1 /dfcache/mineb",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 50,
+      "name": "k1 /dfcache/minehuaqiangbei",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 51,
+      "name": "k1 /dfcache/minewdpd",
+      "kind": "stable_segment_cache",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 2,
+      "nonempty": 2,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 10,
+      "shaped_input_sum": 10,
+      "common_shaped_write": [
+        [
+          0,
+          2
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          2
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 6e-05,
+      "after_cost": 6e-05,
+      "change_percent": 0.0,
+      "cost_samples": 2,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 51,
+      "name": "k1 /dfcache/minewdpd",
+      "kind": "stable_segment_cache",
+      "protocol": "anthropic",
+      "epoch": "010+adapted",
+      "requests": 2,
+      "nonempty": 2,
+      "empty_or_failed": 0,
+      "upstream_writes": 2,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 2,
+      "upstream_write_to_le_2k": 2,
+      "raw_write_sum": 216,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 944,
+      "shaped_read_sum": 1514,
+      "raw_input_sum": 36,
+      "shaped_input_sum": 1086,
+      "common_shaped_write": [
+        [
+          0,
+          2
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          1340,
+          1
+        ],
+        [
+          174,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        108,
+        108,
+        108
+      ],
+      "before_cost": 0.0012912,
+      "after_cost": 0.0038022,
+      "change_percent": 194.4702602230483,
+      "cost_samples": 2,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 52,
+      "name": "k1 /dfcache/na",
+      "kind": "usage_multiplier",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 2,
+      "nonempty": 2,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 10,
+      "shaped_input_sum": 10,
+      "common_shaped_write": [
+        [
+          0,
+          2
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          2
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 6e-05,
+      "after_cost": 6e-05,
+      "change_percent": 0.0,
+      "cost_samples": 2,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 52,
+      "name": "k1 /dfcache/na",
+      "kind": "usage_multiplier",
+      "protocol": "anthropic",
+      "epoch": "010+adapted",
+      "requests": 2,
+      "nonempty": 2,
+      "empty_or_failed": 0,
+      "upstream_writes": 2,
+      "shaped_writes": 2,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 2,
+      "raw_write_sum": 216,
+      "shaped_write_sum": 324,
+      "raw_read_sum": 914,
+      "shaped_read_sum": 1371,
+      "raw_input_sum": 66,
+      "shaped_input_sum": 66,
+      "common_shaped_write": [
+        [
+          162,
+          2
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          681,
+          1
+        ],
+        [
+          690,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        162,
+        162,
+        162
+      ],
+      "raw_write_p50_p90_p99": [
+        108,
+        108,
+        108
+      ],
+      "before_cost": 0.0013722,
+      "after_cost": 0.0019143,
+      "change_percent": 39.5059029296021,
+      "cost_samples": 2,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 53,
+      "name": "k1 /dfcache/tune-lp-84-5m",
+      "kind": "prefix_tool_plus",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 54,
+      "name": "k1 /dfcache/tune-lp-95-5m",
+      "kind": "prefix_tool_plus",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 4,
+      "nonempty": 4,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 1,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 26508,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 19881,
+      "raw_input_sum": 20,
+      "shaped_input_sum": 12,
+      "common_shaped_write": [
+        [
+          0,
+          3
+        ],
+        [
+          26508,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          3
+        ],
+        [
+          19881,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        26508,
+        26508
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 0.00012,
+      "after_cost": 0.1054653,
+      "change_percent": 87787.75,
+      "cost_samples": 4,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 55,
+      "name": "k1 /dfcache/tune-lp-95-5m-nz",
+      "kind": "prefix_tool_plus",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 56,
+      "name": "k1 /dfcache/tune-r1-wa5",
+      "kind": "prefix_tool_plus",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 112,
+      "nonempty": 69,
+      "empty_or_failed": 43,
+      "upstream_writes": 68,
+      "shaped_writes": 2,
+      "upstream_write_to_zero": 66,
+      "upstream_write_to_le_2k": 66,
+      "raw_write_sum": 2835730,
+      "shaped_write_sum": 306443,
+      "raw_read_sum": 12257192,
+      "shaped_read_sum": 13928536,
+      "raw_input_sum": 661118,
+      "shaped_input_sum": 321565,
+      "common_shaped_write": [
+        [
+          0,
+          67
+        ],
+        [
+          304252,
+          1
+        ],
+        [
+          2191,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          2
+        ],
+        [
+          207013,
+          2
+        ],
+        [
+          169916,
+          1
+        ],
+        [
+          168736,
+          1
+        ],
+        [
+          167582,
+          1
+        ],
+        [
+          177997,
+          1
+        ],
+        [
+          168552,
+          1
+        ],
+        [
+          169495,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        2191
+      ],
+      "raw_write_p50_p90_p99": [
+        41923,
+        47385,
+        49160
+      ],
+      "before_cost": 20.4724104,
+      "after_cost": 6.9817122,
+      "change_percent": -65.89697029520276,
+      "cost_samples": 69,
+      "negative_cost_requests": 67
+    },
+    {
+      "id": 57,
+      "name": "k1 /dfcache/tune-r1-wa5-5m",
+      "kind": "prefix_tool_plus",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 58,
+      "name": "k1 /dfcache/tune-r1x5-d",
+      "kind": "stable_segment_cache",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 59,
+      "name": "k1 /dfcache/tune-ss6-r1a",
+      "kind": "stable_segment_cache",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 5,
+      "shaped_input_sum": 5,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 3e-05,
+      "after_cost": 3e-05,
+      "change_percent": 0.0,
+      "cost_samples": 1,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 60,
+      "name": "k1 /dfcache/tune-ss7-75",
+      "kind": "stable_segment_cache",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 3,
+      "nonempty": 3,
+      "empty_or_failed": 0,
+      "upstream_writes": 0,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 0,
+      "upstream_write_to_le_2k": 0,
+      "raw_write_sum": 0,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 0,
+      "shaped_read_sum": 0,
+      "raw_input_sum": 15,
+      "shaped_input_sum": 16573,
+      "common_shaped_write": [
+        [
+          0,
+          3
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          3
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "before_cost": 9e-05,
+      "after_cost": 0.049764,
+      "change_percent": 55193.33333333333,
+      "cost_samples": 3,
+      "negative_cost_requests": 0
+    },
+    {
+      "id": 61,
+      "name": "k1 /dfcache/waijie-local",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 276,
+      "nonempty": 11,
+      "empty_or_failed": 265,
+      "upstream_writes": 10,
+      "shaped_writes": 6,
+      "upstream_write_to_zero": 4,
+      "upstream_write_to_le_2k": 4,
+      "raw_write_sum": 1401172,
+      "shaped_write_sum": 452811,
+      "raw_read_sum": 663857,
+      "shaped_read_sum": 2198418,
+      "raw_input_sum": 92634,
+      "shaped_input_sum": 326341,
+      "common_shaped_write": [
+        [
+          0,
+          5
+        ],
+        [
+          65653,
+          1
+        ],
+        [
+          89185,
+          1
+        ],
+        [
+          9263,
+          1
+        ],
+        [
+          8969,
+          1
+        ],
+        [
+          130378,
+          1
+        ],
+        [
+          149363,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          7
+        ],
+        [
+          560140,
+          1
+        ],
+        [
+          510051,
+          1
+        ],
+        [
+          563010,
+          1
+        ],
+        [
+          565217,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        8969,
+        130378,
+        149363
+      ],
+      "raw_write_p50_p90_p99": [
+        28727,
+        364734,
+        423253
+      ],
+      "before_cost": 9.691234249999999,
+      "after_cost": 7.880927,
+      "change_percent": -18.679842043855245,
+      "cost_samples": 11,
+      "negative_cost_requests": 5
+    },
+    {
+      "id": 62,
+      "name": "k1 /dfcache/waijiea",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 243,
+      "nonempty": 20,
+      "empty_or_failed": 223,
+      "upstream_writes": 19,
+      "shaped_writes": 4,
+      "upstream_write_to_zero": 15,
+      "upstream_write_to_le_2k": 15,
+      "raw_write_sum": 1053214,
+      "shaped_write_sum": 314227,
+      "raw_read_sum": 1518308,
+      "shaped_read_sum": 2741764,
+      "raw_input_sum": 109482,
+      "shaped_input_sum": 363417,
+      "common_shaped_write": [
+        [
+          0,
+          16
+        ],
+        [
+          144684,
+          1
+        ],
+        [
+          43197,
+          1
+        ],
+        [
+          106414,
+          1
+        ],
+        [
+          19932,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          0,
+          6
+        ],
+        [
+          1024,
+          6
+        ],
+        [
+          235357,
+          1
+        ],
+        [
+          253514,
+          1
+        ],
+        [
+          84168,
+          1
+        ],
+        [
+          354391,
+          1
+        ],
+        [
+          393799,
+          1
+        ],
+        [
+          302734,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        43197,
+        144684
+      ],
+      "raw_write_p50_p90_p99": [
+        19934,
+        111938,
+        351498
+      ],
+      "before_cost": 6.6556846499999995,
+      "after_cost": 5.3452884,
+      "change_percent": -19.6883764617664,
+      "cost_samples": 20,
+      "negative_cost_requests": 11
+    },
+    {
+      "id": 63,
+      "name": "k1 /dfcache/waijiea2",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "008",
+      "requests": 671,
+      "nonempty": 54,
+      "empty_or_failed": 617,
+      "upstream_writes": 53,
+      "shaped_writes": 3,
+      "upstream_write_to_zero": 50,
+      "upstream_write_to_le_2k": 50,
+      "raw_write_sum": 1982951,
+      "shaped_write_sum": 521389,
+      "raw_read_sum": 2347620,
+      "shaped_read_sum": 3440571,
+      "raw_input_sum": 179900,
+      "shaped_input_sum": 405225,
+      "common_shaped_write": [
+        [
+          0,
+          51
+        ],
+        [
+          36001,
+          1
+        ],
+        [
+          282725,
+          1
+        ],
+        [
+          202663,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          1024,
+          30
+        ],
+        [
+          0,
+          14
+        ],
+        [
+          565217,
+          6
+        ],
+        [
+          4706,
+          1
+        ],
+        [
+          4663,
+          1
+        ],
+        [
+          4601,
+          1
+        ],
+        [
+          4579,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        202663
+      ],
+      "raw_write_p50_p90_p99": [
+        107,
+        89295,
+        469416
+      ],
+      "before_cost": 7.976797775,
+      "after_cost": 4.7464467,
+      "change_percent": -40.49684053824468,
+      "cost_samples": 54,
+      "negative_cost_requests": 51
+    },
+    {
+      "id": 63,
+      "name": "k1 /dfcache/waijiea2",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "010+adapted",
+      "requests": 16,
+      "nonempty": 16,
+      "empty_or_failed": 0,
+      "upstream_writes": 16,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 16,
+      "upstream_write_to_le_2k": 16,
+      "raw_write_sum": 2857,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 6536,
+      "shaped_read_sum": 21504,
+      "raw_input_sum": 350,
+      "shaped_input_sum": 2073,
+      "common_shaped_write": [
+        [
+          0,
+          16
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          1536,
+          14
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        107,
+        600,
+        753
+      ],
+      "before_cost": 0.00751485,
+      "after_cost": 0.0071634,
+      "change_percent": -4.676740054691708,
+      "cost_samples": 16,
+      "negative_cost_requests": 8
+    },
+    {
+      "id": 63,
+      "name": "k1 /dfcache/waijiea2",
+      "kind": "prefix",
+      "protocol": "anthropic",
+      "epoch": "010/pre-adaptation",
+      "requests": 1,
+      "nonempty": 1,
+      "empty_or_failed": 0,
+      "upstream_writes": 1,
+      "shaped_writes": 0,
+      "upstream_write_to_zero": 1,
+      "upstream_write_to_le_2k": 1,
+      "raw_write_sum": 107,
+      "shaped_write_sum": 0,
+      "raw_read_sum": 457,
+      "shaped_read_sum": 1024,
+      "raw_input_sum": 29,
+      "shaped_input_sum": 47,
+      "common_shaped_write": [
+        [
+          0,
+          1
+        ]
+      ],
+      "common_shaped_read": [
+        [
+          1024,
+          1
+        ]
+      ],
+      "write_p50_p90_p99": [
+        0,
+        0,
+        0
+      ],
+      "raw_write_p50_p90_p99": [
+        107,
+        107,
+        107
+      ],
+      "before_cost": 0.00044845,
+      "after_cost": 0.0003894,
+      "change_percent": -13.167577210391347,
+      "cost_samples": 1,
+      "negative_cost_requests": 1
+    }
+  ]
+}
