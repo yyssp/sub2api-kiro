@@ -659,6 +659,60 @@ func (_u *UsageLogUpdate) ClearRawTotalCost() *UsageLogUpdate {
 	return _u
 }
 
+// SetOfficialBeforeCost sets the "official_before_cost" field.
+func (_u *UsageLogUpdate) SetOfficialBeforeCost(v float64) *UsageLogUpdate {
+	_u.mutation.ResetOfficialBeforeCost()
+	_u.mutation.SetOfficialBeforeCost(v)
+	return _u
+}
+
+// SetNillableOfficialBeforeCost sets the "official_before_cost" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableOfficialBeforeCost(v *float64) *UsageLogUpdate {
+	if v != nil {
+		_u.SetOfficialBeforeCost(*v)
+	}
+	return _u
+}
+
+// AddOfficialBeforeCost adds value to the "official_before_cost" field.
+func (_u *UsageLogUpdate) AddOfficialBeforeCost(v float64) *UsageLogUpdate {
+	_u.mutation.AddOfficialBeforeCost(v)
+	return _u
+}
+
+// ClearOfficialBeforeCost clears the value of the "official_before_cost" field.
+func (_u *UsageLogUpdate) ClearOfficialBeforeCost() *UsageLogUpdate {
+	_u.mutation.ClearOfficialBeforeCost()
+	return _u
+}
+
+// SetOfficialAfterCost sets the "official_after_cost" field.
+func (_u *UsageLogUpdate) SetOfficialAfterCost(v float64) *UsageLogUpdate {
+	_u.mutation.ResetOfficialAfterCost()
+	_u.mutation.SetOfficialAfterCost(v)
+	return _u
+}
+
+// SetNillableOfficialAfterCost sets the "official_after_cost" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableOfficialAfterCost(v *float64) *UsageLogUpdate {
+	if v != nil {
+		_u.SetOfficialAfterCost(*v)
+	}
+	return _u
+}
+
+// AddOfficialAfterCost adds value to the "official_after_cost" field.
+func (_u *UsageLogUpdate) AddOfficialAfterCost(v float64) *UsageLogUpdate {
+	_u.mutation.AddOfficialAfterCost(v)
+	return _u
+}
+
+// ClearOfficialAfterCost clears the value of the "official_after_cost" field.
+func (_u *UsageLogUpdate) ClearOfficialAfterCost() *UsageLogUpdate {
+	_u.mutation.ClearOfficialAfterCost()
+	return _u
+}
+
 // SetInputCost sets the "input_cost" field.
 func (_u *UsageLogUpdate) SetInputCost(v float64) *UsageLogUpdate {
 	_u.mutation.ResetInputCost()
@@ -1528,6 +1582,24 @@ func (_u *UsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.RawTotalCostCleared() {
 		_spec.ClearField(usagelog.FieldRawTotalCost, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.OfficialBeforeCost(); ok {
+		_spec.SetField(usagelog.FieldOfficialBeforeCost, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedOfficialBeforeCost(); ok {
+		_spec.AddField(usagelog.FieldOfficialBeforeCost, field.TypeFloat64, value)
+	}
+	if _u.mutation.OfficialBeforeCostCleared() {
+		_spec.ClearField(usagelog.FieldOfficialBeforeCost, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.OfficialAfterCost(); ok {
+		_spec.SetField(usagelog.FieldOfficialAfterCost, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedOfficialAfterCost(); ok {
+		_spec.AddField(usagelog.FieldOfficialAfterCost, field.TypeFloat64, value)
+	}
+	if _u.mutation.OfficialAfterCostCleared() {
+		_spec.ClearField(usagelog.FieldOfficialAfterCost, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.InputCost(); ok {
 		_spec.SetField(usagelog.FieldInputCost, field.TypeFloat64, value)
@@ -2474,6 +2546,60 @@ func (_u *UsageLogUpdateOne) ClearRawTotalCost() *UsageLogUpdateOne {
 	return _u
 }
 
+// SetOfficialBeforeCost sets the "official_before_cost" field.
+func (_u *UsageLogUpdateOne) SetOfficialBeforeCost(v float64) *UsageLogUpdateOne {
+	_u.mutation.ResetOfficialBeforeCost()
+	_u.mutation.SetOfficialBeforeCost(v)
+	return _u
+}
+
+// SetNillableOfficialBeforeCost sets the "official_before_cost" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableOfficialBeforeCost(v *float64) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetOfficialBeforeCost(*v)
+	}
+	return _u
+}
+
+// AddOfficialBeforeCost adds value to the "official_before_cost" field.
+func (_u *UsageLogUpdateOne) AddOfficialBeforeCost(v float64) *UsageLogUpdateOne {
+	_u.mutation.AddOfficialBeforeCost(v)
+	return _u
+}
+
+// ClearOfficialBeforeCost clears the value of the "official_before_cost" field.
+func (_u *UsageLogUpdateOne) ClearOfficialBeforeCost() *UsageLogUpdateOne {
+	_u.mutation.ClearOfficialBeforeCost()
+	return _u
+}
+
+// SetOfficialAfterCost sets the "official_after_cost" field.
+func (_u *UsageLogUpdateOne) SetOfficialAfterCost(v float64) *UsageLogUpdateOne {
+	_u.mutation.ResetOfficialAfterCost()
+	_u.mutation.SetOfficialAfterCost(v)
+	return _u
+}
+
+// SetNillableOfficialAfterCost sets the "official_after_cost" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableOfficialAfterCost(v *float64) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetOfficialAfterCost(*v)
+	}
+	return _u
+}
+
+// AddOfficialAfterCost adds value to the "official_after_cost" field.
+func (_u *UsageLogUpdateOne) AddOfficialAfterCost(v float64) *UsageLogUpdateOne {
+	_u.mutation.AddOfficialAfterCost(v)
+	return _u
+}
+
+// ClearOfficialAfterCost clears the value of the "official_after_cost" field.
+func (_u *UsageLogUpdateOne) ClearOfficialAfterCost() *UsageLogUpdateOne {
+	_u.mutation.ClearOfficialAfterCost()
+	return _u
+}
+
 // SetInputCost sets the "input_cost" field.
 func (_u *UsageLogUpdateOne) SetInputCost(v float64) *UsageLogUpdateOne {
 	_u.mutation.ResetInputCost()
@@ -3373,6 +3499,24 @@ func (_u *UsageLogUpdateOne) sqlSave(ctx context.Context) (_node *UsageLog, err 
 	}
 	if _u.mutation.RawTotalCostCleared() {
 		_spec.ClearField(usagelog.FieldRawTotalCost, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.OfficialBeforeCost(); ok {
+		_spec.SetField(usagelog.FieldOfficialBeforeCost, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedOfficialBeforeCost(); ok {
+		_spec.AddField(usagelog.FieldOfficialBeforeCost, field.TypeFloat64, value)
+	}
+	if _u.mutation.OfficialBeforeCostCleared() {
+		_spec.ClearField(usagelog.FieldOfficialBeforeCost, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.OfficialAfterCost(); ok {
+		_spec.SetField(usagelog.FieldOfficialAfterCost, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedOfficialAfterCost(); ok {
+		_spec.AddField(usagelog.FieldOfficialAfterCost, field.TypeFloat64, value)
+	}
+	if _u.mutation.OfficialAfterCostCleared() {
+		_spec.ClearField(usagelog.FieldOfficialAfterCost, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.InputCost(); ok {
 		_spec.SetField(usagelog.FieldInputCost, field.TypeFloat64, value)

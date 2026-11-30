@@ -47972,6 +47972,10 @@ type UsageLogMutation struct {
 	addraw_cache_creation_tokens *int
 	raw_total_cost               *float64
 	addraw_total_cost            *float64
+	official_before_cost         *float64
+	addofficial_before_cost      *float64
+	official_after_cost          *float64
+	addofficial_after_cost       *float64
 	input_cost                   *float64
 	addinput_cost                *float64
 	output_cost                  *float64
@@ -49734,6 +49738,146 @@ func (m *UsageLogMutation) ResetRawTotalCost() {
 	delete(m.clearedFields, usagelog.FieldRawTotalCost)
 }
 
+// SetOfficialBeforeCost sets the "official_before_cost" field.
+func (m *UsageLogMutation) SetOfficialBeforeCost(f float64) {
+	m.official_before_cost = &f
+	m.addofficial_before_cost = nil
+}
+
+// OfficialBeforeCost returns the value of the "official_before_cost" field in the mutation.
+func (m *UsageLogMutation) OfficialBeforeCost() (r float64, exists bool) {
+	v := m.official_before_cost
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOfficialBeforeCost returns the old "official_before_cost" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldOfficialBeforeCost(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOfficialBeforeCost is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOfficialBeforeCost requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOfficialBeforeCost: %w", err)
+	}
+	return oldValue.OfficialBeforeCost, nil
+}
+
+// AddOfficialBeforeCost adds f to the "official_before_cost" field.
+func (m *UsageLogMutation) AddOfficialBeforeCost(f float64) {
+	if m.addofficial_before_cost != nil {
+		*m.addofficial_before_cost += f
+	} else {
+		m.addofficial_before_cost = &f
+	}
+}
+
+// AddedOfficialBeforeCost returns the value that was added to the "official_before_cost" field in this mutation.
+func (m *UsageLogMutation) AddedOfficialBeforeCost() (r float64, exists bool) {
+	v := m.addofficial_before_cost
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearOfficialBeforeCost clears the value of the "official_before_cost" field.
+func (m *UsageLogMutation) ClearOfficialBeforeCost() {
+	m.official_before_cost = nil
+	m.addofficial_before_cost = nil
+	m.clearedFields[usagelog.FieldOfficialBeforeCost] = struct{}{}
+}
+
+// OfficialBeforeCostCleared returns if the "official_before_cost" field was cleared in this mutation.
+func (m *UsageLogMutation) OfficialBeforeCostCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldOfficialBeforeCost]
+	return ok
+}
+
+// ResetOfficialBeforeCost resets all changes to the "official_before_cost" field.
+func (m *UsageLogMutation) ResetOfficialBeforeCost() {
+	m.official_before_cost = nil
+	m.addofficial_before_cost = nil
+	delete(m.clearedFields, usagelog.FieldOfficialBeforeCost)
+}
+
+// SetOfficialAfterCost sets the "official_after_cost" field.
+func (m *UsageLogMutation) SetOfficialAfterCost(f float64) {
+	m.official_after_cost = &f
+	m.addofficial_after_cost = nil
+}
+
+// OfficialAfterCost returns the value of the "official_after_cost" field in the mutation.
+func (m *UsageLogMutation) OfficialAfterCost() (r float64, exists bool) {
+	v := m.official_after_cost
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOfficialAfterCost returns the old "official_after_cost" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldOfficialAfterCost(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOfficialAfterCost is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOfficialAfterCost requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOfficialAfterCost: %w", err)
+	}
+	return oldValue.OfficialAfterCost, nil
+}
+
+// AddOfficialAfterCost adds f to the "official_after_cost" field.
+func (m *UsageLogMutation) AddOfficialAfterCost(f float64) {
+	if m.addofficial_after_cost != nil {
+		*m.addofficial_after_cost += f
+	} else {
+		m.addofficial_after_cost = &f
+	}
+}
+
+// AddedOfficialAfterCost returns the value that was added to the "official_after_cost" field in this mutation.
+func (m *UsageLogMutation) AddedOfficialAfterCost() (r float64, exists bool) {
+	v := m.addofficial_after_cost
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearOfficialAfterCost clears the value of the "official_after_cost" field.
+func (m *UsageLogMutation) ClearOfficialAfterCost() {
+	m.official_after_cost = nil
+	m.addofficial_after_cost = nil
+	m.clearedFields[usagelog.FieldOfficialAfterCost] = struct{}{}
+}
+
+// OfficialAfterCostCleared returns if the "official_after_cost" field was cleared in this mutation.
+func (m *UsageLogMutation) OfficialAfterCostCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldOfficialAfterCost]
+	return ok
+}
+
+// ResetOfficialAfterCost resets all changes to the "official_after_cost" field.
+func (m *UsageLogMutation) ResetOfficialAfterCost() {
+	m.official_after_cost = nil
+	m.addofficial_after_cost = nil
+	delete(m.clearedFields, usagelog.FieldOfficialAfterCost)
+}
+
 // SetInputCost sets the "input_cost" field.
 func (m *UsageLogMutation) SetInputCost(f float64) {
 	m.input_cost = &f
@@ -51279,7 +51423,7 @@ func (m *UsageLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageLogMutation) Fields() []string {
-	fields := make([]string, 0, 56)
+	fields := make([]string, 0, 58)
 	if m.user != nil {
 		fields = append(fields, usagelog.FieldUserID)
 	}
@@ -51369,6 +51513,12 @@ func (m *UsageLogMutation) Fields() []string {
 	}
 	if m.raw_total_cost != nil {
 		fields = append(fields, usagelog.FieldRawTotalCost)
+	}
+	if m.official_before_cost != nil {
+		fields = append(fields, usagelog.FieldOfficialBeforeCost)
+	}
+	if m.official_after_cost != nil {
+		fields = append(fields, usagelog.FieldOfficialAfterCost)
 	}
 	if m.input_cost != nil {
 		fields = append(fields, usagelog.FieldInputCost)
@@ -51516,6 +51666,10 @@ func (m *UsageLogMutation) Field(name string) (ent.Value, bool) {
 		return m.RawCacheCreationTokens()
 	case usagelog.FieldRawTotalCost:
 		return m.RawTotalCost()
+	case usagelog.FieldOfficialBeforeCost:
+		return m.OfficialBeforeCost()
+	case usagelog.FieldOfficialAfterCost:
+		return m.OfficialAfterCost()
 	case usagelog.FieldInputCost:
 		return m.InputCost()
 	case usagelog.FieldOutputCost:
@@ -51637,6 +51791,10 @@ func (m *UsageLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldRawCacheCreationTokens(ctx)
 	case usagelog.FieldRawTotalCost:
 		return m.OldRawTotalCost(ctx)
+	case usagelog.FieldOfficialBeforeCost:
+		return m.OldOfficialBeforeCost(ctx)
+	case usagelog.FieldOfficialAfterCost:
+		return m.OldOfficialAfterCost(ctx)
 	case usagelog.FieldInputCost:
 		return m.OldInputCost(ctx)
 	case usagelog.FieldOutputCost:
@@ -51908,6 +52066,20 @@ func (m *UsageLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetRawTotalCost(v)
 		return nil
+	case usagelog.FieldOfficialBeforeCost:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOfficialBeforeCost(v)
+		return nil
+	case usagelog.FieldOfficialAfterCost:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOfficialAfterCost(v)
+		return nil
 	case usagelog.FieldInputCost:
 		v, ok := value.(float64)
 		if !ok {
@@ -52143,6 +52315,12 @@ func (m *UsageLogMutation) AddedFields() []string {
 	if m.addraw_total_cost != nil {
 		fields = append(fields, usagelog.FieldRawTotalCost)
 	}
+	if m.addofficial_before_cost != nil {
+		fields = append(fields, usagelog.FieldOfficialBeforeCost)
+	}
+	if m.addofficial_after_cost != nil {
+		fields = append(fields, usagelog.FieldOfficialAfterCost)
+	}
 	if m.addinput_cost != nil {
 		fields = append(fields, usagelog.FieldInputCost)
 	}
@@ -52223,6 +52401,10 @@ func (m *UsageLogMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedRawCacheCreationTokens()
 	case usagelog.FieldRawTotalCost:
 		return m.AddedRawTotalCost()
+	case usagelog.FieldOfficialBeforeCost:
+		return m.AddedOfficialBeforeCost()
+	case usagelog.FieldOfficialAfterCost:
+		return m.AddedOfficialAfterCost()
 	case usagelog.FieldInputCost:
 		return m.AddedInputCost()
 	case usagelog.FieldOutputCost:
@@ -52364,6 +52546,20 @@ func (m *UsageLogMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddRawTotalCost(v)
+		return nil
+	case usagelog.FieldOfficialBeforeCost:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOfficialBeforeCost(v)
+		return nil
+	case usagelog.FieldOfficialAfterCost:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOfficialAfterCost(v)
 		return nil
 	case usagelog.FieldInputCost:
 		v, ok := value.(float64)
@@ -52522,6 +52718,12 @@ func (m *UsageLogMutation) ClearedFields() []string {
 	if m.FieldCleared(usagelog.FieldRawTotalCost) {
 		fields = append(fields, usagelog.FieldRawTotalCost)
 	}
+	if m.FieldCleared(usagelog.FieldOfficialBeforeCost) {
+		fields = append(fields, usagelog.FieldOfficialBeforeCost)
+	}
+	if m.FieldCleared(usagelog.FieldOfficialAfterCost) {
+		fields = append(fields, usagelog.FieldOfficialAfterCost)
+	}
 	if m.FieldCleared(usagelog.FieldAccountRateMultiplier) {
 		fields = append(fields, usagelog.FieldAccountRateMultiplier)
 	}
@@ -52622,6 +52824,12 @@ func (m *UsageLogMutation) ClearField(name string) error {
 		return nil
 	case usagelog.FieldRawTotalCost:
 		m.ClearRawTotalCost()
+		return nil
+	case usagelog.FieldOfficialBeforeCost:
+		m.ClearOfficialBeforeCost()
+		return nil
+	case usagelog.FieldOfficialAfterCost:
+		m.ClearOfficialAfterCost()
 		return nil
 	case usagelog.FieldAccountRateMultiplier:
 		m.ClearAccountRateMultiplier()
@@ -52756,6 +52964,12 @@ func (m *UsageLogMutation) ResetField(name string) error {
 		return nil
 	case usagelog.FieldRawTotalCost:
 		m.ResetRawTotalCost()
+		return nil
+	case usagelog.FieldOfficialBeforeCost:
+		m.ResetOfficialBeforeCost()
+		return nil
+	case usagelog.FieldOfficialAfterCost:
+		m.ResetOfficialAfterCost()
 		return nil
 	case usagelog.FieldInputCost:
 		m.ResetInputCost()

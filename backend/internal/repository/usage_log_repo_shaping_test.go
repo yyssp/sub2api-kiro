@@ -20,11 +20,11 @@ func TestUsageShapingStatsDimensionsAndNullableGroup(t *testing.T) {
 			repo := &usageLogRepository{sql: db}
 			start := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 			end := start.AddDate(0, 0, 2)
-			columns := []string{"id", "name", "bucket", "requests", "comparable", "before_tokens", "after_tokens", "before_cost", "after_cost", "before_hits", "after_hits", "before_read", "after_read", "before_input", "after_input"}
-			mock.ExpectQuery(`(?s)WITH source AS.*u\.`+dimension+`_id.*u.raw_total_cost IS NOT NULL.*GROUP BY entity_id, name, bucket`).WithArgs(start, end, "UTC").WillReturnRows(sqlmock.NewRows(columns).
-				AddRow(nil, "", start, 3, 2, 320, 260, .2, .3, 1, 2, 40, 100, 200, 180).
-				AddRow(nil, "", start.AddDate(0, 0, 1), 1, 1, 100, 200, .1, .2, 0, 1, 0, 50, 80, 160).
-				AddRow(7, "active", start, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+			columns := []string{"id", "name", "bucket", "requests", "comparable", "before_tokens", "after_tokens", "before_cost", "after_cost", "before_hits", "after_hits", "before_read", "after_read", "before_input", "after_input", "cost_comparable"}
+			mock.ExpectQuery(`(?s)WITH source AS.*u\.`+dimension+`_id.*u.raw_input_tokens IS NOT NULL.*GROUP BY entity_id, name, bucket`).WithArgs(start, end, "UTC").WillReturnRows(sqlmock.NewRows(columns).
+				AddRow(nil, "", start, 3, 2, 320, 260, .2, .3, 1, 2, 40, 100, 200, 180, 2).
+				AddRow(nil, "", start.AddDate(0, 0, 1), 1, 1, 100, 200, .1, .2, 0, 1, 0, 50, 80, 160, 1).
+				AddRow(7, "active", start, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 			stats, err := repo.GetShapingStats(context.Background(), service.UsageShapingQuery{Start: start, End: end, Dimension: dimension, Granularity: "day", Timezone: "UTC"})
 			require.NoError(t, err)
 			require.Len(t, stats.Breakdown, 2)
@@ -50,19 +50,19 @@ func TestUsageShapingStatsDimensionsAndNullableGroup(t *testing.T) {
 func TestRawUsageInsertNullableValuesAndOrder(t *testing.T) {
 	log := &service.UsageLog{Model: "claude-sonnet-4-5"}
 	prepared := prepareUsageLogInsert(log)
-	for i := len(prepared.args) - 6; i < len(prepared.args)-2; i++ {
+	for i := len(prepared.args) - 8; i < len(prepared.args)-4; i++ {
 		require.Equal(t, sql.NullInt64{}, prepared.args[i])
 	}
-	require.Nil(t, prepared.args[len(prepared.args)-2])
+	require.Nil(t, prepared.args[len(prepared.args)-4])
 	input, output, read, write := 100, 20, 30, 0
 	cost := .125
 	log.RawInputTokens, log.RawOutputTokens, log.RawCacheReadTokens, log.RawCacheCreationTokens = &input, &output, &read, &write
 	log.RawTotalCost = &cost
 	prepared = prepareUsageLogInsert(log)
 	for i, want := range []int{input, output, read, write} {
-		require.Equal(t, sql.NullInt64{Int64: int64(want), Valid: true}, prepared.args[len(prepared.args)-6+i])
+		require.Equal(t, sql.NullInt64{Int64: int64(want), Valid: true}, prepared.args[len(prepared.args)-8+i])
 	}
-	require.Equal(t, &cost, prepared.args[len(prepared.args)-2])
+	require.Equal(t, &cost, prepared.args[len(prepared.args)-4])
 	require.Nil(t, nullableRawToken(sql.NullInt64{}))
 	require.Nil(t, nullableRawCost(sql.NullFloat64{}))
 	require.Equal(t, &write, nullableRawToken(sql.NullInt64{Valid: true}))

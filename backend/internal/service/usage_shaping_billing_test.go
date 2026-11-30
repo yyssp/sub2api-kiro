@@ -92,3 +92,33 @@ func TestShapingEmptyReplyIsFreeAndEstimatesDoNotChangeUpstreamCost(t *testing.T
 		}
 	}
 }
+
+func TestOfficialShapingSnapshotsAreIndependentOfGroupDiscount(t *testing.T) {
+	for _, platform := range []string{PlatformAnthropic, PlatformOpenAI} {
+		t.Run(platform, func(t *testing.T) {
+			repo := &openAIRecordUsageLogRepoStub{inserted: true}
+			pricing := newTestBillingServiceWithPrices(map[string]*ModelPricing{"claude-sonnet-4": {InputPricePerToken: .001, OutputPricePerToken: .002}})
+			usage := ClaudeUsage{InputTokens: 1000, OutputTokens: 100}
+			usage.captureRawUsage()
+			usage.InputTokens = 2000
+			usage.OutputTokens = 200
+			gid := int64(10)
+			key := &APIKey{ID: 501, GroupID: &gid, Group: &Group{ID: gid, Platform: platform, RateMultiplier: .1}}
+			account := &Account{ID: 701, Platform: platform}
+			if platform == PlatformAnthropic {
+				svc := newGatewayRecordUsageServiceWithBillingRepoForTest(repo, &openAIRecordUsageBillingRepoStub{}, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
+				svc.billingService = pricing
+				require.NoError(t, svc.RecordUsage(context.Background(), &RecordUsageInput{Result: &ForwardResult{RequestID: "official-price", Model: "claude-sonnet-4", Usage: usage}, APIKey: key, User: &User{ID: 601}, Account: account}))
+			} else {
+				svc := newOpenAIRecordUsageServiceForTest(repo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+				svc.billingService = pricing
+				require.NoError(t, svc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{Result: &OpenAIForwardResult{RequestID: "official-price", Model: "claude-sonnet-4", Usage: claudeUsageToOpenAIUsage(&usage)}, APIKey: key, User: &User{ID: 601}, Account: account}))
+			}
+			require.NotNil(t, repo.lastLog.OfficialBeforeCost)
+			require.NotNil(t, repo.lastLog.OfficialAfterCost)
+			require.InDelta(t, 1.2, *repo.lastLog.OfficialBeforeCost, 1e-10)
+			require.InDelta(t, 2.4, *repo.lastLog.OfficialAfterCost, 1e-10)
+			require.InDelta(t, .24, repo.lastLog.ActualCost, 1e-10)
+		})
+	}
+}

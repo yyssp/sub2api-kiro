@@ -800,7 +800,17 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
-    { path: '/admin/cache-strategies', label: t('nav.cacheStrategies'), icon: CogIcon, hideInSimpleMode: true },
+    {
+      path: '/admin/cache-management',
+      label: t('nav.cacheStrategies'),
+      icon: CogIcon,
+      hideInSimpleMode: true,
+      expandOnly: true,
+      children: [
+        { path: '/admin/cache-strategies', label: t('nav.cacheStrategyManagement'), icon: CogIcon },
+        { path: '/admin/usage/shaping', label: t('nav.cacheStatistics'), icon: ChartIcon },
+      ],
+    },
     {
       path: '/admin/channels',
       label: t('nav.channelManagement'),
@@ -860,7 +870,7 @@ const adminNavItems = computed((): NavItem[] => {
       ],
     },
     { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
-    { path: '/admin/usage/shaping', label: t('admin.usageShaping.title'), icon: ChartIcon },
+
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true }
   ]
 

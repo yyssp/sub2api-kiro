@@ -1,7 +1,7 @@
 import type { UsageShapingMetrics } from '@/api/admin/usage'
 
-export const emptyMetrics = (): UsageShapingMetrics => ({ requests: 0, comparable_requests: 0, before_tokens: 0, after_tokens: 0, before_cost: 0, after_cost: 0, before_cache_hit_requests: 0, after_cache_hit_requests: 0, before_cache_read_tokens: 0, after_cache_read_tokens: 0, before_input_tokens: 0, after_input_tokens: 0 })
-export const metricKeys = ['requests', 'comparable_requests', 'before_tokens', 'after_tokens', 'before_cost', 'after_cost', 'before_cache_hit_requests', 'after_cache_hit_requests', 'before_cache_read_tokens', 'after_cache_read_tokens', 'before_input_tokens', 'after_input_tokens'] as const
+export const emptyMetrics = (): UsageShapingMetrics => ({ cost_comparable_requests: 0, requests: 0, comparable_requests: 0, before_tokens: 0, after_tokens: 0, before_cost: 0, after_cost: 0, before_cache_hit_requests: 0, after_cache_hit_requests: 0, before_cache_read_tokens: 0, after_cache_read_tokens: 0, before_input_tokens: 0, after_input_tokens: 0 })
+export const metricKeys = ['cost_comparable_requests', 'requests', 'comparable_requests', 'before_tokens', 'after_tokens', 'before_cost', 'after_cost', 'before_cache_hit_requests', 'after_cache_hit_requests', 'before_cache_read_tokens', 'after_cache_read_tokens', 'before_input_tokens', 'after_input_tokens'] as const
 export function sumMetrics(rows: UsageShapingMetrics[]): UsageShapingMetrics {
   const sum = emptyMetrics()
   for (const row of rows) for (const key of metricKeys) sum[key] += row[key] ?? 0

@@ -899,6 +899,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			applyCacheTTLOverride(&rawResult.Usage, overrideTarget)
 		}
 		usageLog.RawTotalCost = shapingCostValue(s.calculateRecordUsageCost(ctx, &rawResult, apiKey, comparisonModel, multiplier, imageMultiplier, pricingAt, opts))
+		recordOfficialShapingCosts(usageLog, s.billingService, []string{result.UpstreamModel, comparisonModel, result.Model}, result.Usage.rawUsage.Tokens, result.Usage.billingUsageTokens(), optionalStringValue(result.ServiceTier), pricingAt, result.Usage.rawUsage.isEmptyResponse())
 	}
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）。纯存储费不是一次模型请求，

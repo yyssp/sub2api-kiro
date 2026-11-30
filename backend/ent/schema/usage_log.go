@@ -109,6 +109,8 @@ func (UsageLog) Fields() []ent.Field {
 		field.Int("raw_cache_creation_tokens").Optional().Nillable(),
 
 		field.Float("raw_total_cost").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}),
+		field.Float("official_before_cost").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}),
+		field.Float("official_after_cost").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}),
 
 		// 成本字段
 		field.Float("input_cost").

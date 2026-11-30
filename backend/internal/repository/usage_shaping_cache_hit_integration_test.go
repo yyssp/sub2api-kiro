@@ -32,6 +32,11 @@ func (s *UsageLogRepoSuite) TestShapingCacheHitAggregatesUseSameComparablePopula
 			row.RawCacheReadTokens = &beforeRead
 			row.RawCacheCreationTokens = &zero
 			row.RawTotalCost = &cost
+			if i < 2 {
+				row.OfficialBeforeCost = &cost
+				afterCost := .2
+				row.OfficialAfterCost = &afterCost
+			}
 		}
 		_, err := s.repo.Create(s.ctx, row)
 		s.Require().NoError(err)
@@ -42,6 +47,9 @@ func (s *UsageLogRepoSuite) TestShapingCacheHitAggregatesUseSameComparablePopula
 			s.Require().NoError(err)
 			s.Require().EqualValues(4, stats.Summary.Requests)
 			s.Require().EqualValues(3, stats.Summary.ComparableRequests)
+			s.Require().EqualValues(2, stats.Summary.CostComparableRequests)
+			s.Require().InDelta(.2, stats.Summary.BeforeCost, 1e-10)
+			s.Require().InDelta(.4, stats.Summary.AfterCost, 1e-10)
 			s.Require().EqualValues(2, stats.Summary.BeforeCacheHitRequests)
 			s.Require().EqualValues(2, stats.Summary.AfterCacheHitRequests)
 			s.Require().EqualValues(30, stats.Summary.BeforeCacheReadTokens)

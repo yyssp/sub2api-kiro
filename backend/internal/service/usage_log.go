@@ -158,6 +158,8 @@ type UsageLog struct {
 	CacheStrategyName *string
 	SubscriptionID    *int64
 
+	OfficialBeforeCost     *float64
+	OfficialAfterCost      *float64
 	RawTotalCost           *float64
 	RawInputTokens         *int
 	RawOutputTokens        *int
