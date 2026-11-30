@@ -613,5 +613,228 @@
     "routes": "passed",
     "frontend_tests": 37,
     "reason": "cache raw表示请求无缓存桶；保留本地计算桶须使用preserve"
+  },
+  "output_evidence_http": {
+    "requests": 168,
+    "platforms": 2,
+    "strategy_kinds": 7,
+    "scenarios": [
+      "positive_underreported",
+      "disabled",
+      "upstream_higher",
+      "request_cap",
+      "zero_empty",
+      "zero_with_content"
+    ],
+    "stream_and_non_stream": true,
+    "errors": 0,
+    "cleanup_errors": 0,
+    "account_cost_rows_verified": 168,
+    "upstream_account_cost_uses_original_usage": true
+  },
+  "latest_frontend": {
+    "interaction_and_template_tests": 37,
+    "i18n_tests": 3,
+    "typecheck": "passed",
+    "production_build": "passed"
+  },
+  "candidate_deployment": {
+    "image": "sk-parity:d863784d3",
+    "source_commit": "d863784d3bd18c6da545e3cc116c47078a2672f4",
+    "merge_commit": "3791b4f62",
+    "healthy": true,
+    "adapted_strategies": 13,
+    "k1_b_container_fingerprints_unchanged": true,
+    "usage_cleared": false,
+    "real_smoke_attempts": 2,
+    "real_smoke_status": 503,
+    "real_smoke_reason": "all five Anthropic upstream accounts already unavailable before deployment: insufficient balance or disabled upstream group",
+    "eligible_live_observation_requests": 0,
+    "formal_release": false
+  },
+  "round16_http": {
+    "requests": 304,
+    "errors": [],
+    "cleanup_errors": [],
+    "raw_usage_exact": true,
+    "request_body": "reconstructed",
+    "session_state": "shared reconstructed session, diagnostic only",
+    "source_comparison": {
+      "/dfcache/cc/v1/messages": {
+        "requests": 39,
+        "source_before_cost": 8.740903900000001,
+        "source_after_cost": 7.281470700000001,
+        "sk_after_cost": 11.3678749,
+        "source_write": 1238640,
+        "sk_write": 1344069,
+        "source_read": 2955985,
+        "sk_read": 898141,
+        "source_write_sk_zero": 0,
+        "source_no_write_sk_write": 0,
+        "source_output_above_request_cap": 4,
+        "possible_output_cap_cost_gap": 0.15452000000000002
+      },
+      "/dfcache/mine-haa/v1/messages": {
+        "requests": 84,
+        "source_before_cost": 24.62695999999999,
+        "source_after_cost": 34.434672,
+        "sk_after_cost": 31.247473999999986,
+        "source_write": 3327906,
+        "sk_write": 3219423,
+        "source_read": 20182095,
+        "sk_read": 4367690,
+        "source_write_sk_zero": 2,
+        "source_no_write_sk_write": 20
+      },
+      "/dfcache/minea/v1/messages": {
+        "requests": 1,
+        "source_before_cost": 0.0176465,
+        "source_after_cost": 0.0165777,
+        "sk_after_cost": 0.0211782,
+        "source_write": 6040,
+        "sk_write": 4982,
+        "source_read": 2697,
+        "sk_read": 1262,
+        "source_write_sk_zero": 0,
+        "source_no_write_sk_write": 0
+      },
+      "/dfcache/tune-r1-wa5/v1/messages": {
+        "requests": 41,
+        "source_before_cost": 6.2519618999999995,
+        "source_after_cost": 11.411477600000003,
+        "sk_after_cost": 3.762950499999999,
+        "source_write": 2252311,
+        "sk_write": 308037,
+        "source_read": 2614975,
+        "sk_read": 3092817,
+        "source_write_sk_zero": 23,
+        "source_no_write_sk_write": 3,
+        "source_output_above_request_cap": 9,
+        "possible_output_cap_cost_gap": 0.7138500000000003
+      },
+      "/dfcache/waijie-local/v1/messages": {
+        "requests": 40,
+        "source_before_cost": 21.142488999999994,
+        "source_after_cost": 40.1613402,
+        "sk_after_cost": 27.2753238,
+        "source_write": 3993354,
+        "sk_write": 2582739,
+        "source_read": 7186281,
+        "sk_read": 2012979,
+        "source_write_sk_zero": 6,
+        "source_no_write_sk_write": 3,
+        "source_output_above_request_cap": 1,
+        "possible_output_cap_cost_gap": 0.04324
+      },
+      "/dfcache/waijiea/v1/messages": {
+        "requests": 60,
+        "source_before_cost": 16.53552040000001,
+        "source_after_cost": 36.6364799,
+        "sk_after_cost": 24.0703519,
+        "source_write": 3117743,
+        "sk_write": 1715035,
+        "source_read": 4811195,
+        "sk_read": 1298685,
+        "source_write_sk_zero": 5,
+        "source_no_write_sk_write": 5,
+        "source_output_above_request_cap": 8,
+        "possible_output_cap_cost_gap": 0.8828800000000001
+      },
+      "/dfcache/waijiea2/v1/messages": {
+        "requests": 39,
+        "source_before_cost": 10.021648999999996,
+        "source_after_cost": 27.699511,
+        "sk_after_cost": 14.974513599999998,
+        "source_write": 2547011,
+        "sk_write": 1141751,
+        "source_read": 5027886,
+        "sk_read": 1039283,
+        "source_write_sk_zero": 3,
+        "source_no_write_sk_write": 4
+      }
+    }
+  },
+  "round16_context_replay": {
+    "records": 392,
+    "same_http_sample_comparison": {
+      "48": {
+        "requests": 1,
+        "source_after_cost": 0.0165777,
+        "sk_after_cost": 0.0167675,
+        "raw_cost": 0.0176465,
+        "source_write": 6040,
+        "sk_write": 5942,
+        "source_write_sk_zero": 0,
+        "creation_suppressed": 0,
+        "known_session": 0
+      },
+      "44": {
+        "requests": 39,
+        "source_after_cost": 7.281470700000001,
+        "sk_after_cost": 12.5506636,
+        "raw_cost": 8.740903900000001,
+        "source_write": 1238640,
+        "sk_write": 2425942,
+        "source_write_sk_zero": 0,
+        "creation_suppressed": 0,
+        "known_session": 13
+      },
+      "46": {
+        "requests": 84,
+        "source_after_cost": 34.434672,
+        "sk_after_cost": 38.43473399999999,
+        "raw_cost": 24.62695999999999,
+        "source_write": 3327906,
+        "sk_write": 4465481,
+        "source_write_sk_zero": 0,
+        "creation_suppressed": 24,
+        "known_session": 78
+      },
+      "56": {
+        "requests": 41,
+        "source_after_cost": 11.411477600000003,
+        "sk_after_cost": 22.539032000000006,
+        "raw_cost": 6.2519618999999995,
+        "source_write": 2252311,
+        "sk_write": 6954207,
+        "source_write_sk_zero": 0,
+        "creation_suppressed": 0,
+        "known_session": 22
+      },
+      "61": {
+        "requests": 40,
+        "source_after_cost": 40.1613402,
+        "sk_after_cost": 44.241263599999996,
+        "raw_cost": 21.142488999999994,
+        "source_write": 3993354,
+        "sk_write": 4610299,
+        "source_write_sk_zero": 0,
+        "creation_suppressed": 0,
+        "known_session": 23
+      },
+      "63": {
+        "requests": 39,
+        "source_after_cost": 27.699511,
+        "sk_after_cost": 29.05627979999999,
+        "raw_cost": 10.021648999999996,
+        "source_write": 2547011,
+        "sk_write": 2802247,
+        "source_write_sk_zero": 0,
+        "creation_suppressed": 0,
+        "known_session": 25
+      },
+      "62": {
+        "requests": 60,
+        "source_after_cost": 36.6364799,
+        "sk_after_cost": 35.5085636,
+        "raw_cost": 16.53552040000001,
+        "source_write": 3117743,
+        "sk_write": 3184217,
+        "source_write_sk_zero": 0,
+        "creation_suppressed": 2,
+        "known_session": 29
+      }
+    },
+    "limitations": "known sessions and historical intervals; missing sessions cold-isolated, body/prefix/output unavailable; not historical reproduction acceptance"
   }
 }
