@@ -15,7 +15,7 @@ export default {
       "threshold": "输出达到此 token 数后执行（0 关闭）",
       "multiplier": "额外输出倍率",
       "floor": "启用官方费用保底",
-      "floorHint": "目标金额 = 修复后的原始官方费用 ×（1 + 保底增幅）。仅补可调整的输入或缓存桶；最终上限优先，无法达到时不会越过限制。",
+      "floorHint": "目标金额 = 修复后的原始官方费用 ×（1 + 保底增幅）。仅补策略允许调整的输入或缓存桶；Plus 和稳定片段遇到原始缓存时不额外补缓存。模型及最终上限优先，无法达到时不会越过限制。",
       "margin": "保底增幅（%）",
       "streamTitle": "流式失败恢复",
       "streamHint": "message_start、ping 不算正文。有效输出前可换账号；正文已发出时禁止拼接重试。此设置仅用于 Anthropic 原生透传。",
@@ -138,7 +138,7 @@ export default {
       "sample_target": "目标采样",
       "max_tokens": "采样上限（0 不限）",
       "target_tokens": "采样目标",
-      "normal_max_multiplier": "目标区间上浮倍数",
+      "normal_max_multiplier": "采样常规上限倍数",
       "move_delta": "已有命中时，将缩减的输入转入缓存读",
       "stateHint": "前缀状态写入只影响后续命中，不上报或计费为缓存写入 token。只有成功完成的响应才提交；图片与文件请求保留上游缓存证据。",
       "coverage_ratio": "稳定前缀覆盖比例",
@@ -303,7 +303,7 @@ export default {
       moveInputDelta: "输入减少的差值归入缓存字段",
       usageMaxTokens: "最大 Token",
       usageTargetTokens: "目标 Token",
-      usageNormalMaxMultiplier: "目标常规最大倍率",
+      usageNormalMaxMultiplier: "采样常规上限倍率",
       outputUpliftEnabled: "启用输出放大",
       outputUpliftEnabledHint:
         "关闭后阈值与比例都不生效，数值会原样保留，重新开启不用再填一遍。",
@@ -322,7 +322,7 @@ export default {
       finalCacheCreationJitterMinTokens: "上限波动区间下限",
       finalCacheCreationJitterMaxTokens: "上限波动区间上限",
       finalCapJitterHint:
-        "触顶时按请求指纹在这个区间内确定性回退一点，避免所有触顶记录都显示同一个数字；同一请求重试结果保持一致。波动下限应显著小于上限本身，且不能把上限扣减到 0。小上限配置会按比例缩放区间；上限为 0（不限制）时该区间自动清零。",
+        "按请求指纹从此区间选取扣减量，实际有效上限 = 配置上限 − 扣减量；超过有效上限时收口，低于它的值保留。同一请求重试结果一致。扣减不能让有效上限变为 0；小上限会按比例缩放区间，上限为 0 时关闭此限制。",
       finalCapJitterValidationHint:
         "建议：波动下限至少比上限低一个明显区间，波动上限必须小于上限；否则归一化会缩放配置，触顶值的波动范围会变窄。",
       finalCapJitterValidationError:
@@ -534,8 +534,8 @@ export default {
     usageModes: {
       raw: "原样上报（上游值）",
       preserve: "保留计算值（不再整形）",
-      sampleMax: "限制最大值（不超过上限）",
-      sampleTarget: "按目标值采样（确定性）",
+      sampleMax: "按最大值加权采样",
+      sampleTarget: "按目标上限加权采样",
       rawShort: "原样",
       preserveShort: "保留",
       sampleMaxShort: "最大值",

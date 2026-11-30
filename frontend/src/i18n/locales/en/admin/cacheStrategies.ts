@@ -15,7 +15,7 @@ export default {
       "threshold": "Apply at or above this output token count (0 disables)",
       "multiplier": "Additional output multiplier",
       "floor": "Enable catalog cost floor",
-      "floorHint": "Target = repaired original catalog cost × (1 + margin). Only eligible input/cache buckets are adjusted. Final limits take precedence.",
+      "floorHint": "Target = repaired original catalog cost × (1 + margin). Only eligible input/cache buckets are adjusted. Plus and stable segments do not top up cached usage when the original usage has cache buckets. Model and final limits take precedence.",
       "margin": "Cost floor margin (%)",
       "streamTitle": "Stream failure recovery",
       "streamHint": "message_start and ping are metadata. Retry is allowed before meaningful output; delivered content is never joined to a retry. Applies to native Anthropic passthrough.",
@@ -138,7 +138,7 @@ export default {
       "sample_target": "Sample target",
       "max_tokens": "Sampling maximum (0 unlimited)",
       "target_tokens": "Sampling target",
-      "normal_max_multiplier": "Target upper multiplier",
+      "normal_max_multiplier": "Sampling ceiling multiplier",
       "move_delta": "Move reduced input into reads when a cache hit exists",
       "stateHint": "Prefix state writes only affect later hits and never become billable cache-write tokens. Only completed successful responses commit state. Image and file requests retain upstream cache evidence.",
       "coverage_ratio": "Stable prefix coverage ratio",
@@ -323,7 +323,7 @@ export default {
       finalCacheCreationJitterMinTokens: "Cap jitter range min",
       finalCacheCreationJitterMaxTokens: "Cap jitter range max",
       finalCapJitterHint:
-        "When a value hits the cap it is pulled back by a deterministic amount in this range, so capped records do not all report the same number; retries of the same request stay stable. Keep the lower bound well below the cap and ensure the deduction cannot reduce the result to 0. Small caps scale the range proportionally; when the cap is 0 (off) the range is cleared automatically.",
+        "The effective ceiling is the configured cap minus a deterministic deduction from this range. Values above that ceiling are capped; smaller values stay unchanged. Retries keep the same ceiling. The deduction cannot reduce the ceiling to 0; small caps scale the range proportionally, and a zero cap disables the limit.",
       finalCapJitterValidationHint:
         "Recommended: keep the lower bound meaningfully below the cap and the upper bound below the cap. Otherwise normalization scales the range and narrows the variation at the cap.",
       finalCapJitterValidationError:
@@ -541,8 +541,8 @@ export default {
     usageModes: {
       raw: "Report raw upstream value",
       preserve: "Preserve calculated value",
-      sampleMax: "Limit to maximum",
-      sampleTarget: "Sample around target",
+      sampleMax: "Weighted sampling below maximum",
+      sampleTarget: "Weighted sampling below target ceiling",
       rawShort: "Raw",
       preserveShort: "Preserve",
       sampleMaxShort: "Max",

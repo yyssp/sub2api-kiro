@@ -303,12 +303,13 @@ func TestGroupCacheStrategyHTTPUsagePolicyShapesUpstreamCacheBuckets(t *testing.
 	require.LessOrEqual(t, result.Usage.InputTokens, 20)
 	require.Greater(t, result.Usage.CacheReadInputTokens, 0)
 	require.LessOrEqual(t, result.Usage.CacheReadInputTokens, 5)
-	require.Greater(t, result.Usage.CacheCreationInputTokens, 0)
+	// Source sampling permits no creation on an existing cache hit.
+	require.GreaterOrEqual(t, result.Usage.CacheCreationInputTokens, 0)
 	require.LessOrEqual(t, result.Usage.CacheCreationInputTokens, 2)
 	require.Greater(t, result.Usage.OutputTokens, 0)
 	require.LessOrEqual(t, result.Usage.OutputTokens, 5)
 	require.Equal(t, result.Usage.CacheReadInputTokens, int(gjson.Get(rec.Body.String(), "usage.prompt_tokens_details.cached_tokens").Int()))
-	require.Contains(t, rec.Body.String(), fmt.Sprintf(`"cache_creation_tokens":%d`, result.Usage.CacheCreationInputTokens))
+	require.Equal(t, result.Usage.CacheCreationInputTokens, int(gjson.Get(rec.Body.String(), "usage.cache_creation_tokens").Int()))
 	require.Equal(t,
 		result.Usage.InputTokens+result.Usage.CacheReadInputTokens+result.Usage.CacheCreationInputTokens,
 		int(gjson.Get(rec.Body.String(), "usage.prompt_tokens").Int()),
@@ -462,7 +463,7 @@ func TestGroupCacheStrategyHTTPMultipleStrategyProfiles(t *testing.T) {
 		require.LessOrEqual(t, first.Usage.InputTokens, 5)
 		require.Greater(t, first.Usage.CacheReadInputTokens, 0)
 		require.LessOrEqual(t, first.Usage.CacheReadInputTokens, 5)
-		require.Greater(t, first.Usage.CacheCreationInputTokens, 0)
+		require.GreaterOrEqual(t, first.Usage.CacheCreationInputTokens, 0)
 		require.Greater(t, first.Usage.OutputTokens, 0)
 		require.LessOrEqual(t, first.Usage.OutputTokens, 7)
 		require.Equal(t, first.Usage.CacheReadInputTokens, int(gjson.Get(firstRec.Body.String(), "usage.prompt_tokens_details.cached_tokens").Int()))

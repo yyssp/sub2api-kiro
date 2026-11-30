@@ -92,6 +92,11 @@ func (p *cacheEmulationPlan) applyCompensation(u *ClaudeUsage, raw ClaudeUsage) 
 			if explicit {
 				return
 			}
+			// Plus and stable segments finalize their own fields and have no
+			// ordinary reported-cache policy in the source account pipeline.
+			if !p.compensationCacheRepairAllowed() {
+				return
+			}
 			fields = []string{"read"}
 			if baseline.CacheCreationInputTokens > 0 && normalizeCacheProtocol(p.policyConfig().Protocol) != PlatformGemini {
 				fields = []string{"write", "read"}
@@ -124,6 +129,17 @@ func (p *cacheEmulationPlan) applyCompensation(u *ClaudeUsage, raw ClaudeUsage) 
 	}
 }
 
+func (p *cacheEmulationPlan) compensationCacheRepairAllowed() bool {
+	cfg := p.policyConfig()
+	if normalizeCacheProtocol(cfg.Protocol) != PlatformAnthropic || cfg.Kind == CacheStrategyKindUsageMultiplier {
+		return true
+	}
+	if cfg.Kind == CacheStrategyKindToolPlus || cfg.Kind == CacheStrategyKindStableSegment || cfg.Kind == CacheStrategyKindDisabled {
+		return false
+	}
+	return cfg.CacheSystem || cfg.CacheTools || cfg.CacheHistory || cfg.CacheToolResults || cfg.CacheCurrentUserStablePrefix
+}
+
 func (p *cacheEmulationPlan) compensationFloorRaw(raw ClaudeUsage) ClaudeUsage {
 	if raw.rawUsage != nil {
 		raw = raw.rawUsage.claudeUsage()
@@ -151,29 +167,15 @@ func addCompensationTokens(u *ClaudeUsage, raw ClaudeUsage, tokens int, field st
 
 func (p *cacheEmulationPlan) applyCompensationGuards(u *ClaudeUsage, raw ClaudeUsage) {
 	policy, seed := p.usagePolicy, p.usageSeed()
-	// Source final input guards move capped uncached input into a cache bucket.
-	// A cost top-up must follow that same path instead of silently dropping it.
-	field := policy.Input
-	capInput := field.Mode == CacheUsageFieldSampleMax && field.MaxTokens > 0 && u.InputTokens > field.MaxTokens || field.Mode == CacheUsageFieldSampleTarget && field.TargetTokens > 0 && u.InputTokens > safeScaledTokenLimit(field.TargetTokens, field.NormalMaxMultiplier)
-	if p.policyConfig().Kind != CacheStrategyKindUsageMultiplier && capInput {
-		before := u.InputTokens
-		u.InputTokens = projectUsageField(field, before, seed^0x11)
-		if field.MoveDeltaToCacheRead && before > u.InputTokens {
-			if u.CacheReadInputTokens > 0 {
-				u.CacheReadInputTokens = saturatingAddInt(u.CacheReadInputTokens, before-u.InputTokens)
-			} else if normalizeCacheProtocol(p.policyConfig().Protocol) != PlatformGemini {
-				addCompensationTokens(u, raw, before-u.InputTokens, "write")
-			}
-		}
-	}
-	if policy.OutputGuardOn() {
-		u.OutputTokens = applyFinalCapWithJitter(u.OutputTokens, policy.FinalOutputMaxTokens, policy.FinalOutputJitterMinTokens, policy.FinalOutputJitterMaxTokens, seed^0x55)
+	if p.policyConfig().Kind != CacheStrategyKindUsageMultiplier {
+		applyUsageFinalInputGuard(u, policy, seed, normalizeCacheProtocol(p.policyConfig().Protocol) == PlatformGemini)
 	}
 	explicit := normalizeCacheProtocol(p.policyConfig().Protocol) == PlatformGemini && p.profile != nil && gjson.GetBytes(p.profile.rawBody, "cachedContent").String() != ""
 	if !explicit {
-		u.CacheReadInputTokens = applyFinalCapWithJitter(u.CacheReadInputTokens, policy.FinalCacheReadMaxTokens, policy.FinalCacheReadJitterMinTokens, policy.FinalCacheReadJitterMaxTokens, seed^0x66)
-		u.CacheCreationInputTokens = applyFinalCapWithJitter(u.CacheCreationInputTokens, policy.FinalCacheCreationMaxTokens, policy.FinalCacheCreationJitterMinTokens, policy.FinalCacheCreationJitterMaxTokens, seed^0x77)
-		u.CacheCreation5mTokens, u.CacheCreation1hTokens = capCacheCreationBreakdown(u.CacheCreation5mTokens, u.CacheCreation1hTokens, u.CacheCreationInputTokens)
+		applySourceCacheGuards(u, policy, u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens, seed)
+	}
+	if policy.OutputGuardOn() {
+		u.OutputTokens = sourceFinalCap(u.OutputTokens, policy.FinalOutputMaxTokens, policy.FinalOutputJitterMinTokens, policy.FinalOutputJitterMaxTokens, policy, *u, u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens, seed, 0xb31a126953f09d41)
 	}
 	p.enforceUsageLimits(u, raw)
 	if p.policyConfig().Kind == CacheStrategyKindBounded {

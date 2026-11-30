@@ -429,7 +429,7 @@ func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, 
 	default:
 		return in, fmt.Errorf("config.kind must be disabled, prefix, tool_aware, stable_segment_cache, prefix_tool_plus, bounded_high_cache or usage_multiplier")
 	}
-	if in.Kind != CacheStrategyKindDisabled && in.Kind != CacheStrategyKindUsageMultiplier && !in.CacheHistory && !in.CacheCurrentUserStablePrefix && !in.CacheSystem && !in.CacheTools {
+	if in.Kind != CacheStrategyKindDisabled && in.Kind != CacheStrategyKindUsageMultiplier && !in.CacheHistory && !in.CacheCurrentUserStablePrefix && !in.CacheSystem && !in.CacheTools && !reportsUncachedRequestUsage(in) {
 		return in, errors.New("config cache_system/cache_tools/cache_history/cache_current_user_stable_prefix cannot all be false")
 	}
 	if in.RatioMode == "" {
@@ -554,6 +554,18 @@ func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, 
 	}
 	cacheProtocolModules[in.Protocol].normalize(&in)
 	return in, nil
+}
+
+func reportsUncachedRequestUsage(cfg CacheStrategyConfig) bool {
+	if cfg.Kind != CacheStrategyKindPrefix || !cfg.Usage.Enabled || cfg.PreserveUpstreamCacheUsage || cfg.Usage.PreserveUpstreamCacheUsage || cfg.CacheSystem || cfg.CacheTools || cfg.CacheHistory || cfg.CacheToolResults || cfg.CacheCurrentUserStablePrefix {
+		return false
+	}
+	for _, field := range []CacheUsageFieldPolicy{cfg.Usage.Input, cfg.Usage.Output, cfg.Usage.CacheRead, cfg.Usage.CacheCreation} {
+		if field.Mode != CacheUsageFieldRaw {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeCacheUsagePolicy(in CacheUsagePolicy) CacheUsagePolicy {

@@ -37,10 +37,6 @@ const (
 	// 缓存粒度，不应随 default 一起调整。见 minimumCacheableTokens。
 	cacheMinTokensGPT        = 1024
 	cachePrefixLookbackLimit = 10
-	// cacheSampleMaxMinJitterTokens 是 sample_max 抖动带的绝对下限。纯比例带
-	// （5%）在小上限下会塌缩成单值：max_tokens<=20 时恒等于 max_tokens-1，
-	// 与 seed 无关。见 sampleMaxWithJitter。
-	cacheSampleMaxMinJitterTokens = 4
 	// Hard safety ceiling used when the model capability registry does not
 	// provide a context window. Strategy values can further reduce it. Keep
 	// this above the combined 700k read + 500k creation stress boundary; a
@@ -186,11 +182,12 @@ func (p *cacheEmulationPlan) commit() {
 	}
 }
 
-func projectClaudeUsage(dst *ClaudeUsage, simulated *cacheEmulationUsage, policy CacheUsagePolicy, seed uint64) {
+func projectClaudeUsage(dst *ClaudeUsage, simulated *cacheEmulationUsage, policy CacheUsagePolicy, seed uint64, requestInput ...int) {
 	if dst == nil || !policy.Enabled {
 		return
 	}
 	rawInput, rawOutput := dst.InputTokens, dst.OutputTokens
+	upstreamReadEvidence := dst.CacheReadInputTokens > 0
 	// 默认「挂了生效的缓存策略 ⇒ 强制整形」：上报曲线由策略决定，不能因为上游某一档
 	// 突然开始下发 cache 字段就断档（Kiro FREE 不发、付费档未知）。
 	//
@@ -215,7 +212,25 @@ func projectClaudeUsage(dst *ClaudeUsage, simulated *cacheEmulationUsage, policy
 	if !hadCacheEvidence && simulated != nil {
 		rawInput = 0
 	}
-	applyUsageProjectionClaude(dst, rawInput, rawOutput, policy, seed, hadCacheEvidence || dst.CacheReadInputTokens > 0)
+	if !hadCacheEvidence && len(requestInput) > 0 && requestInput[0] > 0 {
+		rawInput = requestInput[0]
+		if simulated == nil {
+			dst.InputTokens = rawInput
+			dst.CacheReadInputTokens, dst.CacheCreationInputTokens = 0, 0
+			dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = 0, 0
+		}
+	}
+	if !hadCacheEvidence && len(requestInput) > 0 && requestInput[0] > 0 {
+		if policy.CacheRead.Mode == CacheUsageFieldRaw {
+			dst.CacheReadInputTokens = 0
+		}
+		if policy.CacheCreation.Mode == CacheUsageFieldRaw {
+			dst.CacheCreationInputTokens, dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = 0, 0, 0
+		}
+		applyUsageProjectionClaude(dst, rawInput, rawOutput, policy, seed, upstreamReadEvidence || dst.CacheReadInputTokens > 0)
+		return
+	}
+	applyUsageProjectionClaude(dst, rawInput, rawOutput, policy, seed, upstreamReadEvidence || dst.CacheReadInputTokens > 0)
 }
 
 func projectOpenAIUsage(dst *OpenAIUsage, simulated *cacheEmulationUsage, policy CacheUsagePolicy, seed uint64) {
@@ -223,6 +238,7 @@ func projectOpenAIUsage(dst *OpenAIUsage, simulated *cacheEmulationUsage, policy
 		return
 	}
 	rawInput, rawOutput := dst.InputTokens, dst.OutputTokens
+	upstreamReadEvidence := dst.CacheReadInputTokens > 0
 	// 与 projectClaudeUsage 同理：默认强制整形，preserve 开着、上游确有 cache 字段
 	// 且那份 usage 不是计费口径时才让位于真值，见那边的说明。
 	hadCacheEvidence := upstreamCacheUsageIsTrustworthy(policy.PreserveUpstreamCacheUsage, dst.UpstreamBillingScale) &&
@@ -235,28 +251,34 @@ func projectOpenAIUsage(dst *OpenAIUsage, simulated *cacheEmulationUsage, policy
 	if !hadCacheEvidence && simulated != nil {
 		rawInput = 0
 	}
-	applyUsageProjectionOpenAI(dst, rawInput, rawOutput, policy, seed, hadCacheEvidence || dst.CacheReadInputTokens > 0)
+	applyUsageProjectionOpenAI(dst, rawInput, rawOutput, policy, seed, upstreamReadEvidence || dst.CacheReadInputTokens > 0)
 }
 
-func applyUsageProjectionClaude(dst *ClaudeUsage, rawInput, rawOutput int, policy CacheUsagePolicy, seed uint64, hadReadEvidence bool) {
-	input := dst.InputTokens
-	if policy.Input.Mode == CacheUsageFieldRaw && rawInput > 0 {
-		input = rawInput
+func applyUsageProjectionClaude(dst *ClaudeUsage, rawInput, rawOutput int, policy CacheUsagePolicy, seed uint64, hadReadEvidence bool, totalSnapshot ...int) {
+	total := max(dst.InputTokens, 0) + max(dst.CacheReadInputTokens, 0) + max(dst.CacheCreationInputTokens, 0)
+	if len(totalSnapshot) > 0 {
+		total = max(totalSnapshot[0], 0)
 	}
-	cacheEvidence := hadReadEvidence || dst.CacheReadInputTokens > 0 || dst.CacheCreationInputTokens > 0
-	if !policy.Input.MoveDeltaToCacheRead || cacheEvidence {
-		input = projectUsageField(policy.Input, input, seed^0x11)
-	} else if rawInput > 0 {
-		// Without an actual local/upstream cache bucket, keep the authoritative
-		// uncached input value. Moving this delta into cache_creation would
-		// fabricate cache usage and would not be readable on the next request.
-		input = rawInput
+	if (policy.Input.Mode == CacheUsageFieldRaw || policy.Input.Mode == CacheUsageFieldSampleMax || policy.Input.Mode == CacheUsageFieldSampleTarget) && rawInput > 0 {
+		dst.InputTokens = rawInput
 	}
-	if input < 0 {
-		input = 0
+	if policy.Output.Mode == CacheUsageFieldRaw && rawOutput > 0 {
+		dst.OutputTokens = rawOutput
 	}
-	if input < dst.InputTokens && policy.Input.MoveDeltaToCacheRead && cacheEvidence {
-		delta := dst.InputTokens - input
+	dst.OutputTokens = sampleUsageField(policy.Output, dst.OutputTokens, *dst, total, policy, seed, 0x6d2b79f5aa5421d1)
+	if policy.OutputGuardOn() {
+		if policy.OutputUpliftOn() && dst.OutputTokens > policy.OutputUpliftMinTokens {
+			dst.OutputTokens = compensationScale(dst.OutputTokens, 1+float64(min(policy.OutputUpliftPercent, 200))/100)
+		}
+		dst.OutputTokens = sourceFinalCap(dst.OutputTokens, policy.FinalOutputMaxTokens, policy.FinalOutputJitterMinTokens, policy.FinalOutputJitterMaxTokens, policy, *dst, total, seed, 0xb31a126953f09d41)
+	}
+	dst.CacheReadInputTokens = sampleUsageField(policy.CacheRead, dst.CacheReadInputTokens, *dst, total, policy, seed, 0x94d049bb133111eb)
+	dst.CacheCreationInputTokens = sampleUsageCreation(policy.CacheCreation, *dst, total, seed)
+	dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = sourceCreationBreakdown(dst.CacheCreation5mTokens, dst.CacheCreation1hTokens, dst.CacheCreationInputTokens)
+	current := dst.InputTokens
+	dst.InputTokens = sampleUsageField(policy.Input, current, *dst, total, policy, seed, 0xa24baed4963ee407)
+	if dst.InputTokens < current && policy.Input.MoveDeltaToCacheRead {
+		delta := current - dst.InputTokens
 		if hadReadEvidence || dst.CacheReadInputTokens > 0 {
 			dst.CacheReadInputTokens += delta
 		} else {
@@ -264,96 +286,29 @@ func applyUsageProjectionClaude(dst *ClaudeUsage, rawInput, rawOutput int, polic
 			dst.CacheCreation5mTokens += delta
 		}
 	}
-	dst.InputTokens = input
-	dst.OutputTokens = projectUsageFieldWithRaw(policy.Output, dst.OutputTokens, rawOutput, seed^0x22)
-	dst.CacheReadInputTokens = projectUsageField(policy.CacheRead, dst.CacheReadInputTokens, seed^0x33)
-	dst.CacheCreationInputTokens = projectCacheCreationField(
-		policy.CacheCreation,
-		dst.CacheCreationInputTokens,
-		dst.CacheReadInputTokens,
-		seed^0x44,
-	)
-	dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = capCacheCreationBreakdown(
-		dst.CacheCreation5mTokens, dst.CacheCreation1hTokens, dst.CacheCreationInputTokens,
-	)
-	// 输出放大与输出最终上限同属一组，由 OutputGuardOn() 一起控制：
-	// 关掉之后两者都不生效，不必把数值清零再填回来。
-	if policy.OutputGuardOn() {
-		if policy.OutputUpliftOn() && dst.OutputTokens > policy.OutputUpliftMinTokens {
-			dst.OutputTokens += int(math.Round(float64(dst.OutputTokens) * float64(cacheMinInt(policy.OutputUpliftPercent, 200)) / 100))
-		}
-		dst.OutputTokens = applyFinalCapWithJitter(dst.OutputTokens, policy.FinalOutputMaxTokens,
-			policy.FinalOutputJitterMinTokens, policy.FinalOutputJitterMaxTokens, seed^0x55)
-	}
-	dst.CacheReadInputTokens = applyFinalCapWithJitter(dst.CacheReadInputTokens, policy.FinalCacheReadMaxTokens,
-		policy.FinalCacheReadJitterMinTokens, policy.FinalCacheReadJitterMaxTokens, seed^0x66)
-	if policy.FinalCacheCreationMaxTokens > 0 {
-		dst.CacheCreationInputTokens = applyFinalCapWithJitter(dst.CacheCreationInputTokens,
-			policy.FinalCacheCreationMaxTokens, policy.FinalCacheCreationJitterMinTokens,
-			policy.FinalCacheCreationJitterMaxTokens, seed^0x77)
-		dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = capCacheCreationBreakdown(
-			dst.CacheCreation5mTokens, dst.CacheCreation1hTokens, dst.CacheCreationInputTokens,
-		)
-	}
+	applySourceCacheGuards(dst, policy, total, seed)
 }
 
 func applyUsageProjectionOpenAI(dst *OpenAIUsage, rawInput, rawOutput int, policy CacheUsagePolicy, seed uint64, hadReadEvidence bool) {
-	total := cacheMaxInt(dst.InputTokens, 0)
-	read := cacheMaxInt(dst.CacheReadInputTokens, 0)
-	creation := cacheMaxInt(dst.CacheCreationInputTokens, 0)
-	uncached := cacheMaxInt(total-read-creation, 0)
-	if policy.Input.Mode == CacheUsageFieldRaw && rawInput > 0 {
-		total = rawInput
-		uncached = cacheMaxInt(total-read-creation, 0)
-	}
-	cacheEvidence := hadReadEvidence || read > 0 || creation > 0
-	projected := uncached
-	if !policy.Input.MoveDeltaToCacheRead || cacheEvidence {
-		projected = projectUsageField(policy.Input, uncached, seed^0x11)
-	}
-	if projected < uncached && policy.Input.MoveDeltaToCacheRead && cacheEvidence {
-		delta := uncached - projected
-		if hadReadEvidence || read > 0 {
-			read += delta
-		} else {
-			creation += delta
-		}
-	}
-	uncached = projected
-	read = projectUsageField(policy.CacheRead, read, seed^0x33)
-	creation = projectCacheCreationField(policy.CacheCreation, creation, read, seed^0x44)
-	read = applyFinalCapWithJitter(read, policy.FinalCacheReadMaxTokens,
-		policy.FinalCacheReadJitterMinTokens, policy.FinalCacheReadJitterMaxTokens, seed^0x66)
-	creation = applyFinalCapWithJitter(creation, policy.FinalCacheCreationMaxTokens,
-		policy.FinalCacheCreationJitterMinTokens, policy.FinalCacheCreationJitterMaxTokens, seed^0x77)
-	dst.InputTokens = uncached + read + creation
-	dst.CacheReadInputTokens = read
-	dst.CacheCreationInputTokens = creation
-	dst.OutputTokens = projectUsageFieldWithRaw(policy.Output, dst.OutputTokens, rawOutput, seed^0x22)
-	if policy.OutputGuardOn() {
-		if policy.OutputUpliftOn() && dst.OutputTokens > policy.OutputUpliftMinTokens {
-			dst.OutputTokens += int(math.Round(float64(dst.OutputTokens) * float64(cacheMinInt(policy.OutputUpliftPercent, 200)) / 100))
-		}
-		dst.OutputTokens = applyFinalCapWithJitter(dst.OutputTokens, policy.FinalOutputMaxTokens,
-			policy.FinalOutputJitterMinTokens, policy.FinalOutputJitterMaxTokens, seed^0x55)
-	}
+	usage := ClaudeUsage{InputTokens: max(dst.InputTokens-dst.CacheReadInputTokens-dst.CacheCreationInputTokens, 0), OutputTokens: dst.OutputTokens, CacheReadInputTokens: dst.CacheReadInputTokens, CacheCreationInputTokens: dst.CacheCreationInputTokens, CacheCreation5mTokens: dst.CacheCreation5mTokens, CacheCreation1hTokens: dst.CacheCreation1hTokens}
+	rawUncached := max(rawInput-dst.CacheReadInputTokens-dst.CacheCreationInputTokens, 0)
+	applyUsageProjectionClaude(&usage, rawUncached, rawOutput, policy, seed, hadReadEvidence)
+	dst.InputTokens = saturatingAddInt(usage.InputTokens, saturatingAddInt(usage.CacheReadInputTokens, usage.CacheCreationInputTokens))
+	dst.OutputTokens, dst.CacheReadInputTokens, dst.CacheCreationInputTokens = usage.OutputTokens, usage.CacheReadInputTokens, usage.CacheCreationInputTokens
+	dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = usage.CacheCreation5mTokens, usage.CacheCreation1hTokens
 }
 
-// applyFinalCapWithJitter 把 value 夹到 capTokens 以内。只有真正触顶时才抖动：
-// 未触顶的值本来就各不相同，再减一次会凭空少报 token。
-//
-// 抖动量在 [jitterMin, jitterMax] 内按 seed 取值，并夹到 capTokens 以内
-// （对齐 kiro.rs 的 toWhole(..., 0, finalXxxMaxTokens)，
-// ui/src/lib/runtime-config-defaults.ts:585）。同一请求的重试结果保持一致。
+// The jittered ceiling is effective before the value reaches the nominal cap,
+// matching the source final guards. Smaller values remain unchanged.
 func applyFinalCapWithJitter(value, capTokens, jitterMin, jitterMax int, seed uint64) int {
-	if capTokens <= 0 || value <= capTokens {
+	if capTokens <= 0 {
 		return value
 	}
 	jitterMin, jitterMax = normalizeFinalCapJitter(capTokens, jitterMin, jitterMax)
 	if jitterMax <= 0 {
-		return capTokens
+		return min(value, capTokens)
 	}
-	return max(capTokens-jitterWithin(jitterMin, jitterMax, seed), 1)
+	return min(value, max(capTokens-jitterWithin(jitterMin, jitterMax, seed), 1))
 }
 
 func projectUsageFieldWithRaw(policy CacheUsageFieldPolicy, current, raw int, seed uint64) int {
@@ -364,43 +319,8 @@ func projectUsageFieldWithRaw(policy CacheUsageFieldPolicy, current, raw int, se
 }
 
 func projectUsageField(policy CacheUsageFieldPolicy, current int, seed uint64) int {
-	current = cacheMaxInt(current, 0)
-	switch policy.Mode {
-	case CacheUsageFieldRaw, CacheUsageFieldPreserve:
-		return current
-	case CacheUsageFieldSampleMax:
-		if policy.MaxTokens <= 0 {
-			return current
-		}
-		if current <= policy.MaxTokens {
-			return current
-		}
-		// A field-level maximum must not turn every capped record into the same
-		// value. Keep the configured maximum as the ceiling, but deterministically
-		// pull capped values back by a small amount so retries remain stable.
-		return sampleMaxWithJitter(policy.MaxTokens, seed^uint64(current))
-	case CacheUsageFieldSampleTarget:
-		if policy.TargetTokens <= 0 {
-			return current
-		}
-		high := int(math.Round(float64(policy.TargetTokens) * cacheMaxFloat(policy.NormalMaxMultiplier, 1)))
-		high = cacheMaxInt(high, policy.TargetTokens)
-		low := cacheMaxInt(int(math.Round(float64(policy.TargetTokens)*0.85)), 1)
-		if high < low {
-			high = low
-		}
-		if current < low {
-			return current
-		}
-		span := high - low + 1
-		if span <= 1 {
-			return cacheMinInt(current, low)
-		}
-		n := int(splitmix64(seed^uint64(current))%uint64(span)) + low
-		return cacheMinInt(current, n)
-	default:
-		return current
-	}
+	usage := ClaudeUsage{InputTokens: current}
+	return sampleUsageField(policy, current, usage, current, CacheUsagePolicy{Input: policy}, seed, 0xa24baed4963ee407)
 }
 
 // projectCacheCreationField implements kiro.rs's sample-target creation
@@ -408,61 +328,8 @@ func projectUsageField(policy CacheUsageFieldPolicy, current int, seed uint64) i
 // different percentage buckets depending on whether this request also hit an
 // existing cache prefix; a cache hit may legitimately report zero creation.
 func projectCacheCreationField(policy CacheUsageFieldPolicy, current, cacheRead int, seed uint64) int {
-	current = cacheMaxInt(current, 0)
-	switch policy.Mode {
-	case CacheUsageFieldRaw, CacheUsageFieldPreserve:
-		return current
-	case CacheUsageFieldSampleMax:
-		if policy.MaxTokens <= 0 || current <= policy.MaxTokens {
-			return current
-		}
-		return sampleMaxWithJitter(policy.MaxTokens, seed^uint64(current))
-	case CacheUsageFieldSampleTarget:
-		if policy.TargetTokens <= 0 || current <= 0 {
-			return current
-		}
-		normalMax := safeScaledTokenLimit(policy.TargetTokens, policy.NormalMaxMultiplier)
-		effectiveMax := min(current, normalMax)
-		if effectiveMax <= 0 {
-			return 0
-		}
-		random := seed ^ 0xd6e8feb86659fd93
-		for _, value := range []int{
-			policy.TargetTokens,
-			current,
-			cacheRead,
-		} {
-			random = splitmix64(random ^ uint64(max(value, 0)))
-		}
-		bucketRoll := int(random % 100)
-		if cacheRead > 0 && bucketRoll < 20 {
-			return 0
-		}
-		var lowPct, highPct int
-		switch {
-		case cacheRead > 0 && bucketRoll < 45:
-			lowPct, highPct = 1, 10
-		case cacheRead > 0 && bucketRoll < 75:
-			lowPct, highPct = 11, 45
-		case cacheRead > 0 && bucketRoll < 93:
-			lowPct, highPct = 46, 85
-		case cacheRead > 0:
-			lowPct, highPct = 86, 100
-		case bucketRoll < 35:
-			lowPct, highPct = 1, 12
-		case bucketRoll < 70:
-			lowPct, highPct = 13, 50
-		case bucketRoll < 92:
-			lowPct, highPct = 51, 88
-		default:
-			lowPct, highPct = 89, 100
-		}
-		low := max(percentOfTokens(normalMax, lowPct), 1)
-		high := max(percentOfTokens(normalMax, highPct), low)
-		return sampleTokenRange(splitmix64(random^0x9e3779b97f4a7c15), low, high, effectiveMax)
-	default:
-		return current
-	}
+	usage := ClaudeUsage{CacheCreationInputTokens: max(current, 0), CacheReadInputTokens: max(cacheRead, 0), CacheCreation5mTokens: max(current, 0)}
+	return sampleUsageCreation(policy, usage, max(current, 0)+max(cacheRead, 0), seed)
 }
 
 func safeScaledTokenLimit(target int, multiplier float64) int {
@@ -509,36 +376,6 @@ func cacheMaxInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-func cacheMaxFloat(a, b float64) float64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-// sampleMaxWithJitter returns a positive value at or below maxTokens. The
-// range is intentionally small (up to 5% of the cap) so sample_max remains a
-// ceiling rather than becoming a target-shaped projection.
-//
-// The 5% band alone degenerates at small caps: maxTokens/20 floors to 1 for
-// any cap <= 20, and jitterWithin(1, 1, …) ignores the seed entirely, so every
-// capped record reports exactly maxTokens-1. A strategy configured with
-// max_tokens=20 emitted input_tokens=19 on all 22 turns of a real session —
-// precisely the "the numbers never move" symptom the jitter exists to prevent.
-//
-// So the band gets an absolute floor as well as the proportional one. It stays
-// clamped below maxTokens, which keeps sample_max a ceiling.
-func sampleMaxWithJitter(maxTokens int, seed uint64) int {
-	if maxTokens <= 1 {
-		return maxTokens
-	}
-	jitterMax := max(maxTokens/20, cacheSampleMaxMinJitterTokens)
-	if jitterMax >= maxTokens {
-		jitterMax = maxTokens - 1
-	}
-	return maxTokens - jitterWithin(1, jitterMax, seed)
 }
 
 func capCacheCreationBreakdown(cache5m, cache1h, total int) (int, int) {
@@ -692,6 +529,15 @@ func prepareCachePlanForContext(ctx context.Context, c *gin.Context, account *Ac
 	}
 	if plan != nil && account != nil {
 		plan.preparedAccountID = account.ID
+	}
+	if plan != nil && plan.profile != nil {
+		if plan.profile.model == "" {
+			plan.profile.model = model
+		}
+		if plan.profile.runtimeInputTokens <= 0 {
+			plan.profile.runtimeInputTokens = max(inputTokens, 0)
+		}
+		attachCompensationPricing(plan, svc, model)
 	}
 	setCachePlanContext(c, plan)
 	return plan

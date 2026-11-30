@@ -51,7 +51,7 @@ func TestUsageProjectionInputModesAndDeltaRouting(t *testing.T) {
 		require.Zero(t, usage.CacheCreationInputTokens)
 	})
 
-	t.Run("sample target stays in target band", func(t *testing.T) {
+	t.Run("sample target uses source weighted buckets below normal maximum", func(t *testing.T) {
 		policy := isolatedUsagePolicy()
 		policy.Input = CacheUsageFieldPolicy{
 			Mode: CacheUsageFieldSampleTarget, TargetTokens: 50000,
@@ -62,14 +62,14 @@ func TestUsageProjectionInputModesAndDeltaRouting(t *testing.T) {
 			usage := &ClaudeUsage{InputTokens: 120000, OutputTokens: 7}
 			projectClaudeUsage(usage, nil, policy, seed)
 
-			require.GreaterOrEqual(t, usage.InputTokens, 42500)
+			require.GreaterOrEqual(t, usage.InputTokens, 1200)
 			require.LessOrEqual(t, usage.InputTokens, 60000)
 			seen[usage.InputTokens] = struct{}{}
 		}
 		require.Greater(t, len(seen), 5, "sample_target must vary by request seed")
 	})
 
-	t.Run("move delta to cache read only when cache evidence exists", func(t *testing.T) {
+	t.Run("move reduced input into read on hits and creation on cold requests", func(t *testing.T) {
 		policy := isolatedUsagePolicy()
 		policy.Input = CacheUsageFieldPolicy{
 			Mode: CacheUsageFieldSampleMax, MaxTokens: 50000,
@@ -86,11 +86,10 @@ func TestUsageProjectionInputModesAndDeltaRouting(t *testing.T) {
 
 		withoutEvidence := &ClaudeUsage{InputTokens: 120000, OutputTokens: 7}
 		projectClaudeUsage(withoutEvidence, nil, policy, 11)
-		// There is no local/upstream cache bucket to receive the difference on a
-		// cold request, so the authoritative uncached input remains unchanged.
-		require.Equal(t, 120000, withoutEvidence.InputTokens)
+		require.Positive(t, withoutEvidence.InputTokens)
+		require.LessOrEqual(t, withoutEvidence.InputTokens, 50000)
 		require.Zero(t, withoutEvidence.CacheReadInputTokens)
-		require.Zero(t, withoutEvidence.CacheCreationInputTokens)
+		require.Equal(t, 120000-withoutEvidence.InputTokens, withoutEvidence.CacheCreationInputTokens)
 	})
 }
 
@@ -125,7 +124,7 @@ func TestUsageProjectionOutputModesUpliftAndFinalGuard(t *testing.T) {
 		require.Greater(t, len(seen), 5)
 	})
 
-	t.Run("sample target stays in target band", func(t *testing.T) {
+	t.Run("sample target uses source weighted buckets below normal maximum", func(t *testing.T) {
 		policy := isolatedUsagePolicy()
 		policy.Output = CacheUsageFieldPolicy{
 			Mode: CacheUsageFieldSampleTarget, TargetTokens: 1000,
@@ -135,7 +134,7 @@ func TestUsageProjectionOutputModesUpliftAndFinalGuard(t *testing.T) {
 
 		projectClaudeUsage(usage, nil, policy, 11)
 
-		require.GreaterOrEqual(t, usage.OutputTokens, 850)
+		require.GreaterOrEqual(t, usage.OutputTokens, 24)
 		require.LessOrEqual(t, usage.OutputTokens, 1200)
 	})
 
@@ -206,7 +205,7 @@ func TestOpenAIUsageProjectionInputAndOutputModes(t *testing.T) {
 
 		require.Equal(t, 120000, usage.InputTokens)
 		require.Greater(t, usage.CacheReadInputTokens, 5000)
-		require.GreaterOrEqual(t, usage.OutputTokens, 850)
+		require.GreaterOrEqual(t, usage.OutputTokens, 24)
 		require.LessOrEqual(t, usage.OutputTokens, 1200)
 	})
 

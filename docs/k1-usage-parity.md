@@ -23,7 +23,7 @@
 | 首有效输出超时 | stream.first_output_timeout_seconds | 缺省120秒，k1当前实际300秒按源值迁移，0关闭；共享事件/排队字节限制，有限断连drain |
 | 0 usage修复 | 已有zero_usage_repair +真实内容证据 | 正文/thinking/tool/redacted thinking；输入不能0；修复后原始值再整形，上游成本保留原值 |
 | 真空回免费 | 内容估算和最终usage共同判断 | 原始输出0且真实内容估算0才免费；范围/比例兜底不能凭空造收费输出 |
-| 外部池no_cache +独立补偿 | 单位倍率策略+compensation | 不把“不模拟缓存”错误映射成“所有用量控制禁用” |
+| 外部池no_cache +独立补偿 | prefix四桶raw请求投影、关闭全部缓存源+compensation | 上游缓存仅保留作成本，不在最终usage恢复；不把“不模拟缓存”错误映射成“所有用量控制禁用” |
 | 最终TTL | 既有reported_ttl_mode/TTL分桶 | 复用现有档位选择与写入拆分，不增加另一套TTL参数 |
 | 失败空回统计 | zero_output_free_requests +相同比较样本 | 保留已落账总请求；双零免费不进入策略效果对比；不删除历史 |
 
@@ -77,3 +77,7 @@
 ## 当前目标权威
 
 后续执行以 [同策略实际请求效果对齐](usage-shaping-k1-alignment.md) 为准：sk与k1整体表现一致/大致一致，或sk差额更高但合理且受参数控制。差额反向只是一种表现，不是任务目标。允许持续修复、测试、只部署sk及归档后清usage观察；旧“暂不测试/不改参数”仅描述历史分析阶段，不代表当前授权。
+
+## 真实usage对齐验收重新打开
+
+旧224次HTTP和技术回归只代表对应版本的链路检查。当前实际效果对齐见[真实usage回放与阶段修复](reports/sk-k1-recorded-usage-replay-20261201.md)：直接使用k1原始usage，分清SSE阶段聚合与最后事件、候选与最终上限；最终仍须完成只部署sk后的至少300条合格真实请求观察。

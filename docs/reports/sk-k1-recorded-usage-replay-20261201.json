@@ -1,0 +1,617 @@
+{
+  "source_records": 1483,
+  "mapped_records": 1303,
+  "source_routed_records_excluded": 180,
+  "source_applied_records": 379,
+  "source_runtime_version": 921,
+  "source_commit_main": "5b5bfaf42c378039b27ee3683e79c9ddfacb99d9",
+  "source_commit_claude_main": "4865c65751565946c788eeb094beac05afa93f13",
+  "rows": [
+    {
+      "strategy_id": 44,
+      "path": "/dfcache/cc",
+      "records": 200,
+      "source_projection_applied": 28,
+      "source_raw_cost": 4.5703881,
+      "source_final_cost": 5.194140900000001,
+      "sk_no_prefix_state_scenario_cost": 4.0261256,
+      "stage_aggregate_diagnostic_cost": 5.1518509
+    },
+    {
+      "strategy_id": 45,
+      "path": "/dfcache/mcc",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 46,
+      "path": "/dfcache/mine-haa",
+      "records": 200,
+      "source_projection_applied": 88,
+      "source_raw_cost": 26.3699741,
+      "source_final_cost": 42.1665615,
+      "sk_no_prefix_state_scenario_cost": 27.260029400000004,
+      "stage_aggregate_diagnostic_cost": 34.061111100000005
+    },
+    {
+      "strategy_id": 47,
+      "path": "/dfcache/mine-haa-wtsc",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 48,
+      "path": "/dfcache/minea",
+      "records": 3,
+      "source_projection_applied": 1,
+      "source_raw_cost": 0.0176465,
+      "source_final_cost": 0.0165777,
+      "sk_no_prefix_state_scenario_cost": 0.0144369,
+      "stage_aggregate_diagnostic_cost": 0.019105200000000003
+    },
+    {
+      "strategy_id": 49,
+      "path": "/dfcache/mineb",
+      "records": 100,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 50,
+      "path": "/dfcache/minehuaqiangbei",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 51,
+      "path": "/dfcache/minewdpd",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 52,
+      "path": "/dfcache/na",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 53,
+      "path": "/dfcache/tune-lp-84-5m",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 54,
+      "path": "/dfcache/tune-lp-95-5m",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 55,
+      "path": "/dfcache/tune-lp-95-5m-nz",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 56,
+      "path": "/dfcache/tune-r1-wa5",
+      "records": 200,
+      "source_projection_applied": 77,
+      "source_raw_cost": 39.9974206,
+      "source_final_cost": 66.6570371,
+      "sk_no_prefix_state_scenario_cost": 29.510906,
+      "stage_aggregate_diagnostic_cost": 55.53851695
+    },
+    {
+      "strategy_id": 57,
+      "path": "/dfcache/tune-r1-wa5-5m",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 58,
+      "path": "/dfcache/tune-r1x5-d",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 59,
+      "path": "/dfcache/tune-ss6-r1a",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 60,
+      "path": "/dfcache/tune-ss7-75",
+      "records": 0,
+      "source_projection_applied": 0,
+      "source_raw_cost": 0,
+      "source_final_cost": 0,
+      "sk_no_prefix_state_scenario_cost": 0,
+      "stage_aggregate_diagnostic_cost": 0
+    },
+    {
+      "strategy_id": 61,
+      "path": "/dfcache/waijie-local",
+      "records": 200,
+      "source_projection_applied": 68,
+      "source_raw_cost": 15.14584092,
+      "source_final_cost": 34.2840086,
+      "sk_no_prefix_state_scenario_cost": 19.353626560000002,
+      "stage_aggregate_diagnostic_cost": 37.5317795
+    },
+    {
+      "strategy_id": 62,
+      "path": "/dfcache/waijiea",
+      "records": 200,
+      "source_projection_applied": 62,
+      "source_raw_cost": 26.0262008,
+      "source_final_cost": 56.0044736,
+      "sk_no_prefix_state_scenario_cost": 31.2007173,
+      "stage_aggregate_diagnostic_cost": 57.2536456
+    },
+    {
+      "strategy_id": 63,
+      "path": "/dfcache/waijiea2",
+      "records": 200,
+      "source_projection_applied": 55,
+      "source_raw_cost": 13.37208263,
+      "source_final_cost": 28.487861419999998,
+      "sk_no_prefix_state_scenario_cost": 17.22619345,
+      "stage_aggregate_diagnostic_cost": 31.9479117
+    }
+  ],
+  "limitations": [
+    "Raw usage and TTL are recorded values; missing original request and prefix history are explicit scenarios.",
+    "k1 shapedUsage merges maxima across SSE events; projected reportedUsage keeps last event.",
+    "Legacy-max raw snapshots differ from upstream-last capture semantics.",
+    "No historical replay counts toward the 300 post-deployment real requests.",
+    "Catalog prices and request/model final caps can differ from k1 and must be separated."
+  ],
+  "http_replay": {
+    "requests": 358,
+    "mock_calls": 358,
+    "errors": [],
+    "cleanup_errors": [],
+    "checkpoints": [
+      {
+        "path": "/dfcache/cc",
+        "source_strategy_id": 44,
+        "requests": 28,
+        "before_cost": 4.5703881,
+        "after_cost": 6.082075400000001,
+        "delta_percent": 33.07568781740879,
+        "fixture": "exact k1 raw usage and TTL; reconstructed request and local state",
+        "wire_db_price_consistent": true
+      },
+      {
+        "path": "/dfcache/mine-haa",
+        "source_strategy_id": 46,
+        "requests": 87,
+        "before_cost": 24.8790616,
+        "after_cost": 35.209497799999994,
+        "delta_percent": 41.52261193002551,
+        "fixture": "exact k1 raw usage and TTL; reconstructed request and local state",
+        "wire_db_price_consistent": true
+      },
+      {
+        "path": "/dfcache/minea",
+        "source_strategy_id": 48,
+        "requests": 1,
+        "before_cost": 0.017646500000000002,
+        "after_cost": 0.0211775,
+        "delta_percent": 20.009633638398515,
+        "fixture": "exact k1 raw usage and TTL; reconstructed request and local state",
+        "wire_db_price_consistent": true
+      },
+      {
+        "path": "/dfcache/tune-r1-wa5",
+        "source_strategy_id": 56,
+        "requests": 74,
+        "before_cost": 39.20684839999999,
+        "after_cost": 20.833822199999997,
+        "delta_percent": -46.86177785205504,
+        "fixture": "exact k1 raw usage and TTL; reconstructed request and local state",
+        "wire_db_price_consistent": true
+      },
+      {
+        "path": "/dfcache/waijie-local",
+        "source_strategy_id": 61,
+        "requests": 60,
+        "before_cost": 14.724706000000003,
+        "after_cost": 22.048328899999994,
+        "delta_percent": 49.736971997946775,
+        "fixture": "exact k1 raw usage and TTL; reconstructed request and local state",
+        "wire_db_price_consistent": true
+      },
+      {
+        "path": "/dfcache/waijiea",
+        "source_strategy_id": 62,
+        "requests": 61,
+        "before_cost": 20.923400799999996,
+        "after_cost": 31.0782678,
+        "delta_percent": 48.53353953818065,
+        "fixture": "exact k1 raw usage and TTL; reconstructed request and local state",
+        "wire_db_price_consistent": true
+      },
+      {
+        "path": "/dfcache/waijiea2",
+        "source_strategy_id": 63,
+        "requests": 47,
+        "before_cost": 11.682653800000002,
+        "after_cost": 15.7026485,
+        "delta_percent": 34.40994459666344,
+        "fixture": "exact k1 raw usage and TTL; reconstructed request and local state",
+        "wire_db_price_consistent": true
+      }
+    ],
+    "status": "transport/billing verified; reconstructed state cannot establish effect parity"
+  },
+  "field_pipeline_golden": {
+    "cases": 2880,
+    "passed": true,
+    "source": "4865c65751565946c788eeb094beac05afa93f13:src/anthropic/cache.rs",
+    "scope": "fixed seed, candidate usage and request estimate; output/read/creation/input order, final caps and TTL split"
+  },
+  "conversation_diagnostic": {
+    "count": 392,
+    "scenario": "exact raw usage, request input estimate, known source sessions and timestamp gaps; reconstructed stable system body; missing sessions cold-isolated; output content unavailable",
+    "completion": "diagnostic only; reconstructed prompt, incomplete source session and content evidence",
+    "by_strategy": [
+      {
+        "strategy_id": 44,
+        "requests": 39,
+        "known_session_requests": 13,
+        "source_before": 8.7409039,
+        "source_after": 7.281470700000001,
+        "sk_scenario_before": 8.7409039,
+        "sk_scenario_after": 12.5506636,
+        "source_change_percent": -16.696593586848596,
+        "sk_scenario_change_percent": 43.58542026757668
+      },
+      {
+        "strategy_id": 46,
+        "requests": 90,
+        "known_session_requests": 82,
+        "source_before": 26.3391375,
+        "source_after": 39.0341508,
+        "sk_scenario_before": 26.240812499999997,
+        "sk_scenario_after": 42.1237151,
+        "source_change_percent": 48.198287814094144,
+        "sk_scenario_change_percent": 60.52748023713064
+      },
+      {
+        "strategy_id": 48,
+        "requests": 1,
+        "known_session_requests": 0,
+        "source_before": 0.0176465,
+        "source_after": 0.0165777,
+        "sk_scenario_before": 0.0176465,
+        "sk_scenario_after": 0.0167675,
+        "source_change_percent": -6.0567251296290925,
+        "sk_scenario_change_percent": -4.981157736661645
+      },
+      {
+        "strategy_id": 56,
+        "requests": 97,
+        "known_session_requests": 55,
+        "source_before": 13.32968958,
+        "source_after": 22.302854395,
+        "sk_scenario_before": 12.30732628,
+        "sk_scenario_after": 36.800981425,
+        "source_change_percent": 67.31713263948342,
+        "sk_scenario_change_percent": 199.0168667649884
+      },
+      {
+        "strategy_id": 61,
+        "requests": 58,
+        "known_session_requests": 37,
+        "source_before": 30.42613248,
+        "source_after": 52.43804091,
+        "sk_scenario_before": 27.89574455,
+        "sk_scenario_after": 53.48824785,
+        "source_change_percent": 72.34540388749402,
+        "sk_scenario_change_percent": 91.74339567860719
+      },
+      {
+        "strategy_id": 62,
+        "requests": 63,
+        "known_session_requests": 32,
+        "source_before": 16.8930669,
+        "source_after": 37.0780609,
+        "sk_scenario_before": 16.7836269,
+        "sk_scenario_after": 35.8868751,
+        "source_change_percent": 119.48685291715736,
+        "sk_scenario_change_percent": 113.82073918718957
+      },
+      {
+        "strategy_id": 63,
+        "requests": 44,
+        "known_session_requests": 30,
+        "source_before": 20.711028000000002,
+        "source_after": 37.8643105,
+        "sk_scenario_before": 17.1350805,
+        "sk_scenario_after": 38.33302755,
+        "source_change_percent": 82.82197532638168,
+        "sk_scenario_change_percent": 123.71081098801957
+      }
+    ]
+  },
+  "latest_compensation_http": {
+    "requests": 224,
+    "mock_calls": 224,
+    "errors": [],
+    "cleanup_errors": []
+  },
+  "paired_cold_preparation": {
+    "request_estimate": 14005,
+    "source_input": 733,
+    "source_write": 53433,
+    "sk_input": 700,
+    "sk_write": 54763,
+    "comparison": "same reconstructed request payload and source request estimate; cache jitter differs",
+    "sk_final_write_from_recorded_sk_raw": 82145,
+    "source_final_write": 80150,
+    "sk_raw_input": 381,
+    "sk_raw_output": 1,
+    "sk_raw_write": 18656,
+    "comparison_limit": "source and sk upstream output differ; write comparison uses same request input estimate and explicit cold state"
+  },
+  "full_service_regression": {
+    "artifact": "/tmp/sk-parity-round9-service-full.log",
+    "result": "PASS",
+    "limit": "before subsequent NoCache-specific follow-up"
+  },
+  "migration_semantics": [
+    {
+      "strategy_id": 44,
+      "path": "/dfcache/cc",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 45,
+      "path": "/dfcache/mcc",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 46,
+      "path": "/dfcache/mine-haa",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 47,
+      "path": "/dfcache/mine-haa-wtsc",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 48,
+      "path": "/dfcache/minea",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 49,
+      "path": "/dfcache/mineb",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 50,
+      "path": "/dfcache/minehuaqiangbei",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 51,
+      "path": "/dfcache/minewdpd",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 52,
+      "path": "/dfcache/na",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": true
+    },
+    {
+      "strategy_id": 53,
+      "path": "/dfcache/tune-lp-84-5m",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 54,
+      "path": "/dfcache/tune-lp-95-5m",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 55,
+      "path": "/dfcache/tune-lp-95-5m-nz",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 56,
+      "path": "/dfcache/tune-r1-wa5",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 57,
+      "path": "/dfcache/tune-r1-wa5-5m",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 58,
+      "path": "/dfcache/tune-r1x5-d",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 59,
+      "path": "/dfcache/tune-ss6-r1a",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 60,
+      "path": "/dfcache/tune-ss7-75",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 61,
+      "path": "/dfcache/waijie-local",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_1h",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 62,
+      "path": "/dfcache/waijiea",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_1h",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 63,
+      "path": "/dfcache/waijiea2",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_1h",
+      "source_no_cache": false
+    }
+  ],
+  "compensation_parameter_http": {
+    "requests": 896,
+    "mock_calls": 896,
+    "errors": [],
+    "cleanup_errors": [],
+    "checkpoints": 616,
+    "scope": "8 compensation fields x Anthropic/Gemini x all 7 strategy kinds; per-field boundaries, stream scope and invalid values"
+  },
+  "affected_parameter_http": {
+    "http_requests": 8120,
+    "selected_parameter_positions": 1680,
+    "platforms": 2,
+    "strategy_kinds": 7,
+    "errors": 0,
+    "cleanup_errors": 0,
+    "complete_full_legacy_matrix": false,
+    "scope": "本轮受影响usage、creation_control、tool_plus、模拟及上限字段；补偿字段另测"
+  },
+  "template_regression": {
+    "routes": "passed",
+    "frontend_tests": 37,
+    "reason": "cache raw表示请求无缓存桶；保留本地计算桶须使用preserve"
+  }
+}

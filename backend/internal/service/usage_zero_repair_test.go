@@ -98,6 +98,41 @@ func TestZeroUsageRepairUsesContentAndRetainsUpstreamCostTokens(t *testing.T) {
 	}
 }
 
+func TestK1CompensationRepairsPositiveOutputWithoutChangingUpstreamCost(t *testing.T) {
+	for _, protocol := range []string{PlatformAnthropic, PlatformGemini} {
+		for _, stream := range []bool{false, true} {
+			for _, active := range []bool{false, true} {
+				cfg := DefaultCacheStrategyConfigForProtocol(CacheStrategyKindUsageMultiplier, protocol)
+				cfg.Compensation = &CacheCompensationPolicy{Enabled: active, ApplyTo: "all", CacheReadMultiplier: 1, CacheCreationMultiplier: 1, OutputThresholdTokens: 2, OutputMultiplier: 2}
+				e := &usageOutputEvidence{final: !stream}
+				e.append("This is a real response with substantially more than one output token.")
+				p := &cacheEmulationPlan{profile: &cacheProfile{policy: cfg, model: "claude-sonnet-4-5"}, usagePolicy: cfg.Usage, nonStream: !stream, outputEvidence: e}
+				if stream {
+					partial := ClaudeUsage{InputTokens: 100, OutputTokens: 1}
+					p.repairClaudeUsage(&partial)
+					require.Equal(t, 1, partial.OutputTokens)
+					e.final = true
+				}
+				u := ClaudeUsage{InputTokens: 100, OutputTokens: 1}
+				if protocol == PlatformGemini {
+					u = projectGeminiCacheUsage(p, u)
+				} else {
+					p.projectClaude(&u)
+				}
+				require.Equal(t, 1, u.rawUsage.UpstreamTokens.OutputTokens)
+				require.False(t, u.rawUsage.EmptyResponse)
+				if active && protocol == PlatformAnthropic {
+					require.Equal(t, e.estimate(), u.rawUsage.OutputTokens)
+					require.Equal(t, e.estimate()*2, u.OutputTokens)
+				} else {
+					require.Equal(t, 1, u.rawUsage.OutputTokens)
+					require.Equal(t, 1, u.OutputTokens)
+				}
+			}
+		}
+	}
+}
+
 func TestZeroUsageRepairEmptyWhitespaceAndToolOutput(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string

@@ -574,8 +574,11 @@ func TestCacheUsagePolicyProjectsInputOutputAndCacheBuckets(t *testing.T) {
 	require.Greater(t, usage.OutputTokens, 0)
 	require.LessOrEqual(t, usage.OutputTokens, 20)
 	require.Greater(t, usage.CacheReadInputTokens, 0)
-	require.LessOrEqual(t, usage.CacheReadInputTokens, 50)
-	require.Greater(t, usage.CacheCreationInputTokens, 0)
+	// The source samples existing reads first, then adds the reduced input.
+	inputDelta := 200 - usage.InputTokens
+	require.Greater(t, usage.CacheReadInputTokens-inputDelta, 0)
+	require.LessOrEqual(t, usage.CacheReadInputTokens-inputDelta, 20)
+	require.GreaterOrEqual(t, usage.CacheCreationInputTokens, 0)
 	require.LessOrEqual(t, usage.CacheCreationInputTokens, 70)
 	require.Equal(t, usage.CacheCreationInputTokens, usage.CacheCreation5mTokens+usage.CacheCreation1hTokens)
 }
@@ -717,7 +720,7 @@ func TestCreationCapAlsoLimitsCommittedBreakpoints(t *testing.T) {
 	require.LessOrEqual(t, second.result().CacheReadInputTokens, 2500)
 }
 
-func TestCreationCapBelowCompleteBreakpointDoesNotFabricateUsageOrState(t *testing.T) {
+func TestCreationCapBelowCompleteBreakpointKeepsReportedDeltaOutOfState(t *testing.T) {
 	resetCacheTracker()
 	strategyID := int64(900007)
 	cfg := smallPayloadCacheConfig(CacheStrategyKindToolAware)
@@ -750,7 +753,10 @@ func TestCreationCapBelowCompleteBreakpointDoesNotFabricateUsageOrState(t *testi
 	mergeAndCommitCachePlan(ctx, usage, true)
 	require.Equal(t, 96, usage.InputTokens, "uncached usage still obeys the configured input cap")
 	require.Zero(t, usage.CacheReadInputTokens)
-	require.Zero(t, usage.CacheCreationInputTokens)
+	// Reporting may move sampled input into creation without committing a
+	// prefix that the tracker rejected. The next request must stay cold.
+	require.Positive(t, usage.CacheCreationInputTokens)
+	require.LessOrEqual(t, usage.CacheCreationInputTokens, cfg.MaxNewCreationTokensPerRequest)
 
 	next := (&GatewayService{}).prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 310)
 	require.NotNil(t, next)
