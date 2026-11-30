@@ -31,8 +31,8 @@ describe('builtin keyword selection',()=>{
   expect(w.text()).toContain('Gamma');w.unmount()
  })
  it.each([
-  {action:'enableAll',expected:[{keyword:'Gamma',enabled:true}]},
-  {action:'disableAll',expected:[{keyword:'Alpha',enabled:false},{keyword:'Beta',enabled:false}]},
+  {action:'enableAll',expected:[{keyword:'Alpha',enabled:true},{keyword:'Beta',enabled:true},{keyword:'Gamma',enabled:true}]},
+  {action:'disableAll',expected:[{keyword:'Alpha',enabled:false},{keyword:'Beta',enabled:false},{keyword:'Gamma',enabled:false}]},
  ])('applies $action to hidden keywords even when search has no results',async({action,expected})=>{
   const w=mount(BuiltinKeywordPanel);await flushPromises()
   await w.get('input').setValue('no matching keyword')
