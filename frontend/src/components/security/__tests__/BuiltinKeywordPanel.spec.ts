@@ -30,6 +30,20 @@ describe('builtin keyword selection',()=>{
   await w.get('input').setValue('GAM');expect(w.findAll('[role="switch"]')).toHaveLength(1)
   expect(w.text()).toContain('Gamma');w.unmount()
  })
+ it.each([
+  {action:'enableAll',expected:[{keyword:'Gamma',enabled:true}]},
+  {action:'disableAll',expected:[{keyword:'Alpha',enabled:false},{keyword:'Beta',enabled:false}]},
+ ])('applies $action to hidden keywords even when search has no results',async({action,expected})=>{
+  const w=mount(BuiltinKeywordPanel);await flushPromises()
+  await w.get('input').setValue('no matching keyword')
+  expect(w.findAll('[role="switch"]')).toHaveLength(0)
+  const button=w.findAll('button').find(b=>b.text()===`admin.riskControl.secpol.${action}`)!
+  await button.trigger('click');await flushPromises()
+  expect(mocks.updateBuiltin).toHaveBeenCalledWith(expected)
+  await w.get('input').setValue('')
+  expect(w.findAll('[role="switch"]').every(b=>b.attributes('aria-checked')===String(action==='enableAll'))).toBe(true)
+  w.unmount()
+ })
  it('retains displayed state when saving fails and prevents duplicate pending writes',async()=>{
   let reject!:(e:Error)=>void;mocks.updateBuiltin.mockReturnValue(new Promise((_r,r)=>{reject=r}))
   const w=mount(BuiltinKeywordPanel);await flushPromises()
