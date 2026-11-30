@@ -229,6 +229,7 @@ func registerSecurityPolicyRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	secpol := admin.Group("/security-policy")
 	{
 		secpol.GET("/keywords/builtin", h.Admin.SecurityPolicy.ListBuiltin)
+		secpol.PUT("/keywords/builtin", h.Admin.SecurityPolicy.UpdateBuiltin)
 		secpol.GET("/keywords", h.Admin.SecurityPolicy.ListKeywords)
 		secpol.POST("/keywords", h.Admin.SecurityPolicy.CreateKeyword)
 		secpol.PUT("/keywords/:id", h.Admin.SecurityPolicy.UpdateKeyword)
