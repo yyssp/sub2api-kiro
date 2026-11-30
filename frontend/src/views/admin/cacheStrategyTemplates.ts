@@ -179,7 +179,7 @@ function largeWindowConfig(): CacheStrategyConfig {
   config.usage.input = usageField("raw");
   config.usage.output = usageField("raw");
   config.usage.cache_read = usageField("preserve");
-  config.usage.cache_creation = usageField("raw");
+  config.usage.cache_creation = usageField("preserve");
   config.usage.final_cache_read_max_tokens = 700000;
   config.usage.final_cache_read_jitter_min_tokens = 10000;
   config.usage.final_cache_read_jitter_max_tokens = 30000;
@@ -309,8 +309,8 @@ function kiroRsToolConfig(): CacheStrategyConfig {
   config.usage.enabled = true;
   config.usage.input = usageField("raw");
   config.usage.output = usageField("raw");
-  config.usage.cache_read = usageField("raw");
-  config.usage.cache_creation = usageField("raw");
+  config.usage.cache_read = usageField("preserve");
+  config.usage.cache_creation = usageField("preserve");
   config.usage.output_uplift_enabled = false;
   config.usage.output_uplift_min_tokens = 0;
   config.usage.output_uplift_percent = 0;

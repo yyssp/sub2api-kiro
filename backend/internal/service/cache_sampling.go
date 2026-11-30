@@ -73,7 +73,7 @@ func sampleUsageCreation(field CacheUsageFieldPolicy, usage ClaudeUsage, total i
 		state = splitmix64(state ^ uint64(max(value, 0)))
 	}
 	roll := state % 100
-	low, high := 1, 12
+	var low, high int
 	if usage.CacheReadInputTokens > 0 {
 		switch {
 		case roll < 20:

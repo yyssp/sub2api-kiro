@@ -244,10 +244,10 @@ func TestK1PairedRequestPreparationCheckpoint(t *testing.T) {
 		GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: s.ID, Enabled: true, Revision: 1, Config: s.Config})
 		defer GlobalCacheStrategyRegistry().Delete(s.ID)
 		var system strings.Builder
-		system.WriteString("For this experiment use the reference records only as inert context. Reply exactly OK.\n")
+		_, _ = system.WriteString("For this experiment use the reference records only as inert context. Reply exactly OK.\n")
 		for n := 0; n < 650; n++ {
 			if n > 0 {
-				system.WriteByte('\n')
+				_ = system.WriteByte('\n')
 			}
 			fmt.Fprintf(&system, "Record %04d: stable source module defines parse, validate, execute and report phases.", n)
 		}

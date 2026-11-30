@@ -590,5 +590,13 @@
       "reported_ttl_mode": "follow_request_default_1h",
       "source_no_cache": false
     }
-  ]
+  ],
+  "compensation_parameter_http": {
+    "requests": 896,
+    "mock_calls": 896,
+    "errors": [],
+    "cleanup_errors": [],
+    "checkpoints": 616,
+    "scope": "8 compensation fields x Anthropic/Gemini x all 7 strategy kinds; per-field boundaries, stream scope and invalid values"
+  }
 }

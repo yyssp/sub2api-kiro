@@ -101,8 +101,8 @@ describe("cache strategy templates", () => {
     // 四项一律按真值上报，不做采样/抬升
     expect(config?.usage.input.mode).toBe("raw");
     expect(config?.usage.output.mode).toBe("raw");
-    expect(config?.usage.cache_read.mode).toBe("raw");
-    expect(config?.usage.cache_creation.mode).toBe("raw");
+    expect(config?.usage.cache_read.mode).toBe("preserve");
+    expect(config?.usage.cache_creation.mode).toBe("preserve");
     expect(config?.usage).toMatchObject({
       enabled: true,
       output_uplift_enabled: false,
@@ -209,7 +209,7 @@ describe("cache strategy templates", () => {
       token_scale: 2,
       max_simulated_input_tokens: 3000000,
       usage: {
-        cache_creation: { mode: "raw" },
+        cache_creation: { mode: "preserve" },
         final_cache_read_max_tokens: 700000,
         final_cache_creation_max_tokens: 500000,
       },

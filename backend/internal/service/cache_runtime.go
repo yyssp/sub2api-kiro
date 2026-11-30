@@ -37,10 +37,6 @@ const (
 	// 缓存粒度，不应随 default 一起调整。见 minimumCacheableTokens。
 	cacheMinTokensGPT        = 1024
 	cachePrefixLookbackLimit = 10
-	// cacheSampleMaxMinJitterTokens 是 sample_max 抖动带的绝对下限。纯比例带
-	// （5%）在小上限下会塌缩成单值：max_tokens<=20 时恒等于 max_tokens-1，
-	// 与 seed 无关。见 sampleMaxWithJitter。
-	cacheSampleMaxMinJitterTokens = 4
 	// Hard safety ceiling used when the model capability registry does not
 	// provide a context window. Strategy values can further reduce it. Keep
 	// this above the combined 700k read + 500k creation stress boundary; a
@@ -380,36 +376,6 @@ func cacheMaxInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-func cacheMaxFloat(a, b float64) float64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-// sampleMaxWithJitter returns a positive value at or below maxTokens. The
-// range is intentionally small (up to 5% of the cap) so sample_max remains a
-// ceiling rather than becoming a target-shaped projection.
-//
-// The 5% band alone degenerates at small caps: maxTokens/20 floors to 1 for
-// any cap <= 20, and jitterWithin(1, 1, …) ignores the seed entirely, so every
-// capped record reports exactly maxTokens-1. A strategy configured with
-// max_tokens=20 emitted input_tokens=19 on all 22 turns of a real session —
-// precisely the "the numbers never move" symptom the jitter exists to prevent.
-//
-// So the band gets an absolute floor as well as the proportional one. It stays
-// clamped below maxTokens, which keeps sample_max a ceiling.
-func sampleMaxWithJitter(maxTokens int, seed uint64) int {
-	if maxTokens <= 1 {
-		return maxTokens
-	}
-	jitterMax := max(maxTokens/20, cacheSampleMaxMinJitterTokens)
-	if jitterMax >= maxTokens {
-		jitterMax = maxTokens - 1
-	}
-	return maxTokens - jitterWithin(1, jitterMax, seed)
 }
 
 func capCacheCreationBreakdown(cache5m, cache1h, total int) (int, int) {

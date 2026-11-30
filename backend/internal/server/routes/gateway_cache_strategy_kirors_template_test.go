@@ -88,8 +88,8 @@ func kiroRsToolTemplateConfig() service.CacheStrategyConfig {
 	cfg.Usage.Enabled = true
 	cfg.Usage.Input = service.CacheUsageFieldPolicy{Mode: service.CacheUsageFieldRaw, NormalMaxMultiplier: 1.1}
 	cfg.Usage.Output = service.CacheUsageFieldPolicy{Mode: service.CacheUsageFieldRaw, NormalMaxMultiplier: 1.1}
-	cfg.Usage.CacheRead = service.CacheUsageFieldPolicy{Mode: service.CacheUsageFieldRaw, NormalMaxMultiplier: 1.1}
-	cfg.Usage.CacheCreation = service.CacheUsageFieldPolicy{Mode: service.CacheUsageFieldRaw, NormalMaxMultiplier: 1.1}
+	cfg.Usage.CacheRead = service.CacheUsageFieldPolicy{Mode: service.CacheUsageFieldPreserve, NormalMaxMultiplier: 1.1}
+	cfg.Usage.CacheCreation = service.CacheUsageFieldPolicy{Mode: service.CacheUsageFieldPreserve, NormalMaxMultiplier: 1.1}
 	cfg.Usage.OutputUpliftEnabled = boolPtr(false)
 	cfg.Usage.OutputUpliftMinTokens = 0
 	cfg.Usage.OutputUpliftPercent = 0
