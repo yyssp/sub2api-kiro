@@ -31,3 +31,13 @@
 - 功能完整CI [46293962923](https://github.com/yyssp/sub2api-kiro/actions/runs/46293962923)、合入2ue后的[46294114594](https://github.com/yyssp/sub2api-kiro/actions/runs/46294114594)全部成功。正式tag安全扫描成功。
 - 17仅升级kiro-app，healthy，三个网络与其他容器保持；[升级证据](evidence/upgrade-0.2.26-kiro-005-verification.json)。[线上API](evidence/post-upgrade-005-verification.json)按账号/分组核对44条可比记录的新指标存在、汇总=breakdown=series、命中与输入占比边界正确。
 - [正式域名Chrome验收](evidence/production-browser.json)：桌面和390px、账号/分组、缓存命中趋势、真实数据筛选CSV均通过，0页面错误，scrollWidth=390。线上现有44请求中4次缓存命中，前后均9.1%，与现有未绑定整形策略的业务配置一致。
+
+## 官方金额与统计页面收敛
+
+官方金额独立保存同一请求时模型目录价格下的整形前后费用，含缓存读写及目录长上下文，排除分组/渠道自定义价及折扣倍率，原收费与上游成本字段保持独立。新增迁移261及两列，不回填历史以当前价冒充请求时价格。token/命中率完整性和官方金额完整性分别统计，缺价显示破折号。
+
+前端只对比金额/总token/缓存命中率，保留差额和百分比（命中率同时显示百分点）。请求仅单一总量，覆盖率说明样本。去掉单独缓存读/命中请求数前后对比。token卡/表/图/提示使用K/M/B，CSV保留精确计数。菜单缓存策略→策略管理/统计汇总。
+
+验证：官方helper及Anthropic/OpenAI实际RecordUsage测试通过，折扣不改变官方1.2→2.4、actual=.24；真实PostgreSQL验证4请求、3用量可比、2官方金额可比，官方.2→.4，旧缺价仍保留token命中；插入参数/单条shape和SQLmock通过。页面4项、聚合3项、菜单12项和i18n3项通过，lint/typecheck/生产构建通过。
+
+[真实HTTP官方价](evidence/official-cost-http.json)：Anthropic/Gemini×JSON/SSE×默认/自定组价8请求，官方费用均保持100%放大且默认/自定价对比一致，实际业务费用不同；每账号/组requests=2无虚构请求。[42次Gemini累计](evidence/gateway-official-cumulative.json)继续通过。[真实浏览器](evidence/refined-stats-browser.json)：菜单自动展开/active折叠与跳转、账号组独立官方金额/命中率、无缓存桶对比、390px无溢出。

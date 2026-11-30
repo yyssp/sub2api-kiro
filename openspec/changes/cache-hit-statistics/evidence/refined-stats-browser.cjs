@@ -1,0 +1,17 @@
+const {chromium}=require('playwright-core'),fs=require('fs');
+(async()=>{
+ const c=JSON.parse(fs.readFileSync('/tmp/sub2api-security-runtime/admin.json'));const r=await fetch('http://127.0.0.1:48893/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(c)});const login=(await r.json()).data;
+ const browser=await chromium.launch({executablePath:'/Applications/Google Chrome Dev.app/Contents/MacOS/Google Chrome Dev',headless:true});const page=await browser.newPage({viewport:{width:1440,height:1080}});page.setDefaultTimeout(45000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(d=>{localStorage.setItem('auth_token',d.access_token);localStorage.setItem('auth_user',JSON.stringify(d.user));localStorage.setItem('sub2api_locale','zh');localStorage.setItem(`admin_guide_${d.user.id}_${d.user.role}_v4_interactive`,'true')},login);
+ await page.goto('http://127.0.0.1:51991/admin/usage/shaping');await page.locator('[data-test=cache-hit-rate]').waitFor();await page.waitForFunction(()=>document.querySelector('[aria-busy=false]'));
+ const nav=page.locator('nav');if(!await nav.getByText('统计汇总',{exact:true}).isVisible())throw Error('group not auto-expanded');await nav.getByText('策略管理',{exact:true}).click();await page.waitForURL('**/admin/cache-strategies');await nav.getByText('缓存策略',{exact:true}).click();if(await nav.getByText('统计汇总',{exact:true}).isVisible())throw Error('cannot collapse active group');await nav.getByText('缓存策略',{exact:true}).click();await nav.getByText('统计汇总',{exact:true}).click();await page.waitForURL('**/admin/usage/shaping');await page.waitForFunction(()=>document.querySelector('[aria-busy=false]'));
+ for(const dimension of ['账号','分组']){
+  await page.locator('[role=group]').getByRole('button',{name:dimension,exact:true}).click();await page.waitForFunction(()=>document.querySelector('[aria-busy=false]'));
+  const head=await page.locator('thead').innerText();for(const expected of ['请求数','整形前官方金额','整形后官方金额','整形前缓存命中率','整形后缓存命中率'])if(!head.includes(expected))throw Error('missing '+expected);
+  if(head.includes('缓存读取')||head.includes('缓存命中请求'))throw Error('unwanted cache bucket comparison');
+  await page.getByRole('button',{name:'缓存命中率',exact:true}).click();
+  if(await page.locator('canvas').count()!==2)throw Error('missing charts');
+ }
+ await page.screenshot({path:'/tmp/sub2api-security-runtime/refined-stats-desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});await page.reload();await page.locator('[data-test=cache-hit-rate]').waitFor();await page.waitForFunction(()=>document.querySelector('[aria-busy=false]'));await page.waitForTimeout(400);const layout=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth}));if(layout.scroll>layout.viewport)throw Error('mobile overflow');await page.screenshot({path:'/tmp/sub2api-security-runtime/refined-stats-mobile.png',fullPage:true});
+ fs.writeFileSync('/tmp/sub2api-security-runtime/refined-stats-browser.json',JSON.stringify({actualApi:true,menuGrouping:true,activeCollapse:true,accountGroup:true,officialCostColumns:true,independentHitRate:true,noCacheBucketComparison:true,mobile:layout,errors},null,2));await browser.close();if(errors.length)throw Error(errors.join('\n'));console.log('PASS refined statistics and grouped menu')
+})().catch(e=>{console.error(e);process.exit(1)});
