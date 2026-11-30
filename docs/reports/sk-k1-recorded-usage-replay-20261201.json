@@ -403,5 +403,10 @@
     "sk_raw_output": 1,
     "sk_raw_write": 18656,
     "comparison_limit": "source and sk upstream output differ; write comparison uses same request input estimate and explicit cold state"
+  },
+  "full_service_regression": {
+    "artifact": "/tmp/sk-parity-round9-service-full.log",
+    "result": "PASS",
+    "limit": "before subsequent NoCache-specific follow-up"
   }
 }

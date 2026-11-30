@@ -94,7 +94,7 @@ func (p *cacheEmulationPlan) applyCompensation(u *ClaudeUsage, raw ClaudeUsage) 
 			}
 			// Plus and stable segments finalize their own fields and have no
 			// ordinary reported-cache policy in the source account pipeline.
-			if cfg := p.policyConfig(); normalizeCacheProtocol(cfg.Protocol) == PlatformAnthropic && (cfg.Kind == CacheStrategyKindToolPlus || cfg.Kind == CacheStrategyKindStableSegment || cfg.Kind == CacheStrategyKindDisabled) {
+			if !p.compensationCacheRepairAllowed() {
 				return
 			}
 			fields = []string{"read"}
@@ -127,6 +127,17 @@ func (p *cacheEmulationPlan) applyCompensation(u *ClaudeUsage, raw ClaudeUsage) 
 			}
 		}
 	}
+}
+
+func (p *cacheEmulationPlan) compensationCacheRepairAllowed() bool {
+	cfg := p.policyConfig()
+	if normalizeCacheProtocol(cfg.Protocol) != PlatformAnthropic || cfg.Kind == CacheStrategyKindUsageMultiplier {
+		return true
+	}
+	if cfg.Kind == CacheStrategyKindToolPlus || cfg.Kind == CacheStrategyKindStableSegment || cfg.Kind == CacheStrategyKindDisabled {
+		return false
+	}
+	return cfg.CacheSystem || cfg.CacheTools || cfg.CacheHistory || cfg.CacheToolResults || cfg.CacheCurrentUserStablePrefix
 }
 
 func (p *cacheEmulationPlan) compensationFloorRaw(raw ClaudeUsage) ClaudeUsage {

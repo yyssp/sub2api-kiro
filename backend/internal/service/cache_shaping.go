@@ -402,6 +402,7 @@ func (p *cacheEmulationPlan) shapePlus(u *ClaudeUsage, raw ClaudeUsage) {
 		u.InputTokens += u.CacheReadInputTokens + u.CacheCreationInputTokens
 		u.CacheReadInputTokens = 0
 		u.CacheCreationInputTokens = 0
+		u.CacheCreation5mTokens, u.CacheCreation1hTokens = 0, 0
 	}
 	if unshaped {
 		return
@@ -418,6 +419,7 @@ func (p *cacheEmulationPlan) shapePlus(u *ClaudeUsage, raw ClaudeUsage) {
 		*field.v = cacheShapeField(before, field.f, seed^field.s^0x510e527fade682d1, true)
 		overflow += max(before-*field.v, 0)
 	}
+	u.CacheCreation5mTokens, u.CacheCreation1hTokens = plusCreationBreakdown(u.CacheCreation5mTokens, u.CacheCreation1hTokens, u.CacheCreationInputTokens)
 	if profile.CapOverflowToInput {
 		u.InputTokens += overflow
 	}
@@ -428,16 +430,25 @@ func (p *cacheEmulationPlan) shapePlus(u *ClaudeUsage, raw ClaudeUsage) {
 		n = min(profile.Input.MinTokens-u.InputTokens, u.CacheCreationInputTokens)
 		u.CacheCreationInputTokens -= n
 		u.InputTokens += n
+		u.CacheCreation5mTokens, u.CacheCreation1hTokens = plusCreationBreakdown(u.CacheCreation5mTokens, u.CacheCreation1hTokens, u.CacheCreationInputTokens)
 	}
 	u.InputTokens = cacheShapeField(u.InputTokens, profile.Input, seed^0x6a09e667f3bcc908^0x510e527fade682d1, true)
 	if u.OutputTokens == 0 && raw.OutputTokens > 0 {
 		u.OutputTokens = profile.Output.MinTokens
 	}
 	u.OutputTokens = cacheShapeField(u.OutputTokens, profile.Output, seed^0xbb67ae8584caa73b^0x510e527fade682d1, true)
-	if p.pricing != nil && p.pricing.InputPricePerToken > 0 {
-		gap := cacheTokenCost(raw, p.pricing)*profile.MinCostRatio - cacheTokenCost(*u, p.pricing)
+	pricing := p.compensationPricing
+	if pricing == nil {
+		pricing = p.pricing
+	}
+	if pricing != nil && pricing.InputPricePerToken > 0 {
+		basis := raw
+		if p.profile.runtimeInputTokens > 0 {
+			basis = ClaudeUsage{InputTokens: p.profile.runtimeInputTokens, OutputTokens: raw.OutputTokens}
+		}
+		gap := cacheTokenCost(basis, pricing)*profile.MinCostRatio - cacheTokenCost(*u, pricing)
 		if gap > 0 {
-			u.InputTokens = saturatingAddInt(u.InputTokens, cacheRounded(math.Ceil(gap/p.pricing.InputPricePerToken)))
+			u.InputTokens = saturatingAddInt(u.InputTokens, cacheRounded(math.Ceil(gap/pricing.InputPricePerToken)))
 		}
 	}
 }
@@ -453,6 +464,7 @@ func (p *cacheEmulationPlan) preparePlus() {
 		u.InputTokens += u.CacheReadInputTokens + u.CacheCreationInputTokens
 		u.CacheReadInputTokens = 0
 		u.CacheCreationInputTokens = 0
+		u.CacheCreation5mInputTokens, u.CacheCreation1hInputTokens = 0, 0
 		p.profile.breakpoints = nil
 		p.creationControlDecision = cacheCreationControlDecision{}
 	}
@@ -462,6 +474,7 @@ func (p *cacheEmulationPlan) preparePlus() {
 	u.InputTokens = cacheShapeField(u.InputTokens, profile.Input, seed^0x6a09e667f3bcc908, false)
 	u.CacheReadInputTokens = cacheShapeField(u.CacheReadInputTokens, profile.CacheRead, seed^0x3c6ef372fe94f82b, false)
 	u.CacheCreationInputTokens = cacheShapeField(u.CacheCreationInputTokens, profile.CacheCreation, seed^0xa54ff53a5f1d36f1, false)
+	u.CacheCreation5mInputTokens, u.CacheCreation1hInputTokens = plusCreationBreakdown(u.CacheCreation5mInputTokens, u.CacheCreation1hInputTokens, u.CacheCreationInputTokens)
 	if !disable {
 		before := u.CacheCreationInputTokens
 		p.creationControlDecision = applyCacheCreationControl(p.cacheKey, p.policyConfig().CreationControl, u)
@@ -474,6 +487,19 @@ func (p *cacheEmulationPlan) preparePlus() {
 			u.InputTokens += suppressed
 		}
 	}
+}
+
+func plusCreationBreakdown(five, hour, total int) (int, int) {
+	five, hour, total = max(five, 0), max(hour, 0), max(total, 0)
+	before := saturatingAddInt(five, hour)
+	if total == 0 {
+		return 0, 0
+	}
+	if before == 0 {
+		return total, 0
+	}
+	hour = int(int64(hour) * int64(total) / int64(before))
+	return total - hour, hour
 }
 
 func applyStableReportedInputRange(u *ClaudeUsage, p StableSegmentCachePolicy, seed uint64) {
