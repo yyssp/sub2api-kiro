@@ -408,5 +408,187 @@
     "artifact": "/tmp/sk-parity-round9-service-full.log",
     "result": "PASS",
     "limit": "before subsequent NoCache-specific follow-up"
-  }
+  },
+  "migration_semantics": [
+    {
+      "strategy_id": 44,
+      "path": "/dfcache/cc",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 45,
+      "path": "/dfcache/mcc",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 46,
+      "path": "/dfcache/mine-haa",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 47,
+      "path": "/dfcache/mine-haa-wtsc",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 48,
+      "path": "/dfcache/minea",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 49,
+      "path": "/dfcache/mineb",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 50,
+      "path": "/dfcache/minehuaqiangbei",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 51,
+      "path": "/dfcache/minewdpd",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 52,
+      "path": "/dfcache/na",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": true
+    },
+    {
+      "strategy_id": 53,
+      "path": "/dfcache/tune-lp-84-5m",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 54,
+      "path": "/dfcache/tune-lp-95-5m",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 55,
+      "path": "/dfcache/tune-lp-95-5m-nz",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 56,
+      "path": "/dfcache/tune-r1-wa5",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 57,
+      "path": "/dfcache/tune-r1-wa5-5m",
+      "kind": "prefix_tool_plus",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 58,
+      "path": "/dfcache/tune-r1x5-d",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 59,
+      "path": "/dfcache/tune-ss6-r1a",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 60,
+      "path": "/dfcache/tune-ss7-75",
+      "kind": "stable_segment_cache",
+      "extra_hit_shaping": false,
+      "compensation_scope": "all",
+      "reported_ttl_mode": "follow_request_default_5m",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 61,
+      "path": "/dfcache/waijie-local",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_1h",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 62,
+      "path": "/dfcache/waijiea",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_1h",
+      "source_no_cache": false
+    },
+    {
+      "strategy_id": 63,
+      "path": "/dfcache/waijiea2",
+      "kind": "prefix",
+      "extra_hit_shaping": false,
+      "compensation_scope": "stream",
+      "reported_ttl_mode": "follow_request_default_1h",
+      "source_no_cache": false
+    }
+  ]
 }

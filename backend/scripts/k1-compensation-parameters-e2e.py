@@ -53,7 +53,7 @@ def trial_config(kind, compensation):
   usage[bucket] = {'mode': 'preserve', 'max_tokens': 0, 'target_tokens': 0,
                    'normal_max_multiplier': 1.1, 'move_delta_to_cache_read': False}
  return {'compensation': compensation, 'usage': usage, 'preserve_upstream_cache_usage': True,
-         'cache_system': False, 'cache_tools': False, 'cache_history': False,
+         'cache_system': False, 'cache_tools': True, 'cache_history': False,
          'cache_tool_results': False, 'cache_current_user_stable_prefix': False,
          'hit_shaping': {'enabled': False}, 'creation_control': {'enabled': False},
          'cold_request_guard': False, 'reported_input_min_tokens': 0, 'reported_input_max_tokens': 0,
@@ -130,8 +130,9 @@ def main():
         expected = copy.deepcopy(baseline[stream])
         if active:
          expected['read'] = scale(expected['read'], comp['cache_read_multiplier'])
+         original_write, original_hour = expected['write'], expected['1h']
          expected['write'] = scale(expected['write'], comp['cache_creation_multiplier']) if protocol == 'anthropic' else 0
-         expected['1h'] = round(expected['write'] * .4) if protocol == 'anthropic' else 0
+         expected['1h'] = math.floor(expected['write'] * original_hour / original_write + .5) if original_write else 0
          expected['5m'] = expected['write'] - expected['1h']
          if comp['output_threshold_tokens'] > 0 and expected['output'] >= comp['output_threshold_tokens']:
           expected['output'] = max(1, scale(expected['output'], comp['output_multiplier']))

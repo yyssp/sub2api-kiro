@@ -62,9 +62,12 @@ func TestK1UncachedRequestProjectionDoesNotRestoreUpstreamCache(t *testing.T) {
 	cfg.HitShaping.Enabled = false
 	cfg.Usage = isolatedUsagePolicy()
 	cfg.Usage.PreserveUpstreamCacheUsage = false
+	cfg.PreserveUpstreamCacheUsage = false
 	cfg.Usage.CacheRead.Mode = CacheUsageFieldRaw
 	cfg.Usage.CacheCreation.Mode = CacheUsageFieldRaw
 	cfg.Compensation = &CacheCompensationPolicy{Enabled: true, CacheReadMultiplier: 1.5, CacheCreationMultiplier: 1.5, OutputMultiplier: 1, CostFloorEnabled: true, CostFloorMarginPercent: 20}
+	_, err := NormalizeCacheStrategyConfig(cfg)
+	require.NoError(t, err, "uncached request projection must also be accepted by the admin API")
 	p := &cacheEmulationPlan{profile: &cacheProfile{model: "claude-sonnet-5-5", policy: cfg, runtimeInputTokens: 12000}, usagePolicy: cfg.Usage, compensationPricing: &ModelPricing{InputPricePerToken: 2e-6, OutputPricePerToken: 10e-6, CacheReadPricePerToken: .1e-6, CacheCreationPricePerToken: 2.5e-6}}
 	raw := ClaudeUsage{InputTokens: 1, OutputTokens: 100, CacheReadInputTokens: 20000, CacheCreationInputTokens: 5000, CacheCreation5mTokens: 5000}
 	u := raw
