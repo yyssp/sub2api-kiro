@@ -1,0 +1,14 @@
+{
+  "actualApi": true,
+  "allOffUnderSearch": true,
+  "allOffPersists": true,
+  "allOnWithZeroMatches": true,
+  "all126Updated": true,
+  "search": true,
+  "category": true,
+  "mobile": {
+    "viewport": 390,
+    "scroll": 390
+  },
+  "errors": []
+}

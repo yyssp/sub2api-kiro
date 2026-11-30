@@ -13,7 +13,13 @@
         <Select v-model="category" :options="categoryOptions" class="w-full sm:w-36" :aria-label="t('admin.riskControl.secpol.category')" />
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <span class="mr-auto text-xs text-gray-500" data-test="builtin-count">{{ t('admin.riskControl.secpol.builtinCount', { enabled: enabledCount, total: keywords.length, visible: visible.length }) }}</span>
+        <span class="w-full text-xs text-gray-500 sm:mr-auto sm:w-auto" data-test="builtin-count">{{ t('admin.riskControl.secpol.builtinCount', { enabled: enabledCount, total: keywords.length, visible: visible.length }) }}</span>
+        <button type="button" class="btn btn-secondary" :disabled="saving || enabledCount === keywords.length" @click="update(keywords, true)">{{ t('admin.riskControl.secpol.enableAll') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="saving || enabledCount === 0" @click="update(keywords, false)">{{ t('admin.riskControl.secpol.disableAll') }}</button>
+      </div>
+      <p class="text-xs text-gray-500">{{ t('admin.riskControl.secpol.allSelectionHint') }}</p>
+      <div v-if="search.trim() || category" class="flex flex-wrap items-center gap-2">
+        <span class="mr-auto text-xs text-gray-500">{{ t('admin.riskControl.secpol.filteredSelection') }}</span>
         <button type="button" class="btn btn-secondary" :disabled="saving || !visible.some(word => !word.enabled)" @click="update(visible, true)">{{ t('admin.riskControl.secpol.enableFiltered') }}</button>
         <button type="button" class="btn btn-secondary" :disabled="saving || !visible.some(word => word.enabled)" @click="update(visible, false)">{{ t('admin.riskControl.secpol.disableFiltered') }}</button>
       </div>

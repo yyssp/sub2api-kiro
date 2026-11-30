@@ -26,3 +26,9 @@
 - 功能代码CI [46340322520](https://github.com/yyssp/sub2api-kiro/actions/runs/46340322520)单测、集成、lint、前端、部署脚本全部成功；正式tag安全扫描成功。
 - [17升级](evidence/upgrade-0.2.26-kiro-006-verification.json)仅kiro-app，healthy；配置含自定义词库和默认归一化后的内置启停前后一致，其他容器和网络保持。[线上API核对](evidence/post-upgrade-006-verification.json)：126条内置词enabled字段齐全、全部保持启用；35条缓存策略与Gemini适配参数保留。
 - [正式域名浏览器](evidence/production-browser.json)：126条、现有选择、搜索、类别、外点收起、390px无溢出、0页面错误，配置写入0。
+
+## 全量一键启停补充
+
+独立“全部开启/全部关闭”始终传全部内置词集合，搜索/分类只影响可见列表；筛选批量按钮仅在存在筛选时单独展示。已有搜索保留。
+
+新增隐藏词/零搜索结果两项回归，面板6项+i18n3项共9项通过，ESLint通过。[真实Chrome与管理API](evidence/all-controls-browser.json)验证搜索单词后全部关闭126条、刷新持久化、无搜索结果时全部开启126条、搜索/分类及390px布局，测试结束恢复隔离环境原始选择。
