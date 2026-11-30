@@ -836,5 +836,11 @@
       }
     },
     "limitations": "known sessions and historical intervals; missing sessions cold-isolated, body/prefix/output unavailable; not historical reproduction acceptance"
+  },
+  "round17_new_findings": {
+    "plus_primitive_golden_cases": 1152,
+    "plus_primitive_parity": "passed",
+    "creation_window": "confirmed pending fix: source sliding event window vs sk fixed window; Plus stable total-budget jitter and minimum partial 1024 absent",
+    "account_final_adjustment": "not invoked in source account chain; do not copy local-only final adjustment"
   }
 }
