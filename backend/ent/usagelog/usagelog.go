@@ -74,6 +74,10 @@ const (
 	FieldRawCacheCreationTokens = "raw_cache_creation_tokens"
 	// FieldRawTotalCost holds the string denoting the raw_total_cost field in the database.
 	FieldRawTotalCost = "raw_total_cost"
+	// FieldOfficialBeforeCost holds the string denoting the official_before_cost field in the database.
+	FieldOfficialBeforeCost = "official_before_cost"
+	// FieldOfficialAfterCost holds the string denoting the official_after_cost field in the database.
+	FieldOfficialAfterCost = "official_after_cost"
 	// FieldInputCost holds the string denoting the input_cost field in the database.
 	FieldInputCost = "input_cost"
 	// FieldOutputCost holds the string denoting the output_cost field in the database.
@@ -208,6 +212,8 @@ var Columns = []string{
 	FieldRawCacheReadTokens,
 	FieldRawCacheCreationTokens,
 	FieldRawTotalCost,
+	FieldOfficialBeforeCost,
+	FieldOfficialAfterCost,
 	FieldInputCost,
 	FieldOutputCost,
 	FieldCacheCreationCost,
@@ -481,6 +487,16 @@ func ByRawCacheCreationTokens(opts ...sql.OrderTermOption) OrderOption {
 // ByRawTotalCost orders the results by the raw_total_cost field.
 func ByRawTotalCost(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRawTotalCost, opts...).ToFunc()
+}
+
+// ByOfficialBeforeCost orders the results by the official_before_cost field.
+func ByOfficialBeforeCost(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOfficialBeforeCost, opts...).ToFunc()
+}
+
+// ByOfficialAfterCost orders the results by the official_after_cost field.
+func ByOfficialAfterCost(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOfficialAfterCost, opts...).ToFunc()
 }
 
 // ByInputCost orders the results by the input_cost field.

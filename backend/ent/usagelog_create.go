@@ -407,6 +407,34 @@ func (_c *UsageLogCreate) SetNillableRawTotalCost(v *float64) *UsageLogCreate {
 	return _c
 }
 
+// SetOfficialBeforeCost sets the "official_before_cost" field.
+func (_c *UsageLogCreate) SetOfficialBeforeCost(v float64) *UsageLogCreate {
+	_c.mutation.SetOfficialBeforeCost(v)
+	return _c
+}
+
+// SetNillableOfficialBeforeCost sets the "official_before_cost" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableOfficialBeforeCost(v *float64) *UsageLogCreate {
+	if v != nil {
+		_c.SetOfficialBeforeCost(*v)
+	}
+	return _c
+}
+
+// SetOfficialAfterCost sets the "official_after_cost" field.
+func (_c *UsageLogCreate) SetOfficialAfterCost(v float64) *UsageLogCreate {
+	_c.mutation.SetOfficialAfterCost(v)
+	return _c
+}
+
+// SetNillableOfficialAfterCost sets the "official_after_cost" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableOfficialAfterCost(v *float64) *UsageLogCreate {
+	if v != nil {
+		_c.SetOfficialAfterCost(*v)
+	}
+	return _c
+}
+
 // SetInputCost sets the "input_cost" field.
 func (_c *UsageLogCreate) SetInputCost(v float64) *UsageLogCreate {
 	_c.mutation.SetInputCost(v)
@@ -1212,6 +1240,14 @@ func (_c *UsageLogCreate) createSpec() (*UsageLog, *sqlgraph.CreateSpec) {
 		_spec.SetField(usagelog.FieldRawTotalCost, field.TypeFloat64, value)
 		_node.RawTotalCost = &value
 	}
+	if value, ok := _c.mutation.OfficialBeforeCost(); ok {
+		_spec.SetField(usagelog.FieldOfficialBeforeCost, field.TypeFloat64, value)
+		_node.OfficialBeforeCost = &value
+	}
+	if value, ok := _c.mutation.OfficialAfterCost(); ok {
+		_spec.SetField(usagelog.FieldOfficialAfterCost, field.TypeFloat64, value)
+		_node.OfficialAfterCost = &value
+	}
 	if value, ok := _c.mutation.InputCost(); ok {
 		_spec.SetField(usagelog.FieldInputCost, field.TypeFloat64, value)
 		_node.InputCost = value
@@ -2002,6 +2038,54 @@ func (u *UsageLogUpsert) AddRawTotalCost(v float64) *UsageLogUpsert {
 // ClearRawTotalCost clears the value of the "raw_total_cost" field.
 func (u *UsageLogUpsert) ClearRawTotalCost() *UsageLogUpsert {
 	u.SetNull(usagelog.FieldRawTotalCost)
+	return u
+}
+
+// SetOfficialBeforeCost sets the "official_before_cost" field.
+func (u *UsageLogUpsert) SetOfficialBeforeCost(v float64) *UsageLogUpsert {
+	u.Set(usagelog.FieldOfficialBeforeCost, v)
+	return u
+}
+
+// UpdateOfficialBeforeCost sets the "official_before_cost" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateOfficialBeforeCost() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldOfficialBeforeCost)
+	return u
+}
+
+// AddOfficialBeforeCost adds v to the "official_before_cost" field.
+func (u *UsageLogUpsert) AddOfficialBeforeCost(v float64) *UsageLogUpsert {
+	u.Add(usagelog.FieldOfficialBeforeCost, v)
+	return u
+}
+
+// ClearOfficialBeforeCost clears the value of the "official_before_cost" field.
+func (u *UsageLogUpsert) ClearOfficialBeforeCost() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldOfficialBeforeCost)
+	return u
+}
+
+// SetOfficialAfterCost sets the "official_after_cost" field.
+func (u *UsageLogUpsert) SetOfficialAfterCost(v float64) *UsageLogUpsert {
+	u.Set(usagelog.FieldOfficialAfterCost, v)
+	return u
+}
+
+// UpdateOfficialAfterCost sets the "official_after_cost" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateOfficialAfterCost() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldOfficialAfterCost)
+	return u
+}
+
+// AddOfficialAfterCost adds v to the "official_after_cost" field.
+func (u *UsageLogUpsert) AddOfficialAfterCost(v float64) *UsageLogUpsert {
+	u.Add(usagelog.FieldOfficialAfterCost, v)
+	return u
+}
+
+// ClearOfficialAfterCost clears the value of the "official_after_cost" field.
+func (u *UsageLogUpsert) ClearOfficialAfterCost() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldOfficialAfterCost)
 	return u
 }
 
@@ -3147,6 +3231,62 @@ func (u *UsageLogUpsertOne) UpdateRawTotalCost() *UsageLogUpsertOne {
 func (u *UsageLogUpsertOne) ClearRawTotalCost() *UsageLogUpsertOne {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.ClearRawTotalCost()
+	})
+}
+
+// SetOfficialBeforeCost sets the "official_before_cost" field.
+func (u *UsageLogUpsertOne) SetOfficialBeforeCost(v float64) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetOfficialBeforeCost(v)
+	})
+}
+
+// AddOfficialBeforeCost adds v to the "official_before_cost" field.
+func (u *UsageLogUpsertOne) AddOfficialBeforeCost(v float64) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddOfficialBeforeCost(v)
+	})
+}
+
+// UpdateOfficialBeforeCost sets the "official_before_cost" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateOfficialBeforeCost() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateOfficialBeforeCost()
+	})
+}
+
+// ClearOfficialBeforeCost clears the value of the "official_before_cost" field.
+func (u *UsageLogUpsertOne) ClearOfficialBeforeCost() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearOfficialBeforeCost()
+	})
+}
+
+// SetOfficialAfterCost sets the "official_after_cost" field.
+func (u *UsageLogUpsertOne) SetOfficialAfterCost(v float64) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetOfficialAfterCost(v)
+	})
+}
+
+// AddOfficialAfterCost adds v to the "official_after_cost" field.
+func (u *UsageLogUpsertOne) AddOfficialAfterCost(v float64) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddOfficialAfterCost(v)
+	})
+}
+
+// UpdateOfficialAfterCost sets the "official_after_cost" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateOfficialAfterCost() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateOfficialAfterCost()
+	})
+}
+
+// ClearOfficialAfterCost clears the value of the "official_after_cost" field.
+func (u *UsageLogUpsertOne) ClearOfficialAfterCost() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearOfficialAfterCost()
 	})
 }
 
@@ -4534,6 +4674,62 @@ func (u *UsageLogUpsertBulk) UpdateRawTotalCost() *UsageLogUpsertBulk {
 func (u *UsageLogUpsertBulk) ClearRawTotalCost() *UsageLogUpsertBulk {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.ClearRawTotalCost()
+	})
+}
+
+// SetOfficialBeforeCost sets the "official_before_cost" field.
+func (u *UsageLogUpsertBulk) SetOfficialBeforeCost(v float64) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetOfficialBeforeCost(v)
+	})
+}
+
+// AddOfficialBeforeCost adds v to the "official_before_cost" field.
+func (u *UsageLogUpsertBulk) AddOfficialBeforeCost(v float64) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddOfficialBeforeCost(v)
+	})
+}
+
+// UpdateOfficialBeforeCost sets the "official_before_cost" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateOfficialBeforeCost() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateOfficialBeforeCost()
+	})
+}
+
+// ClearOfficialBeforeCost clears the value of the "official_before_cost" field.
+func (u *UsageLogUpsertBulk) ClearOfficialBeforeCost() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearOfficialBeforeCost()
+	})
+}
+
+// SetOfficialAfterCost sets the "official_after_cost" field.
+func (u *UsageLogUpsertBulk) SetOfficialAfterCost(v float64) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetOfficialAfterCost(v)
+	})
+}
+
+// AddOfficialAfterCost adds v to the "official_after_cost" field.
+func (u *UsageLogUpsertBulk) AddOfficialAfterCost(v float64) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddOfficialAfterCost(v)
+	})
+}
+
+// UpdateOfficialAfterCost sets the "official_after_cost" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateOfficialAfterCost() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateOfficialAfterCost()
+	})
+}
+
+// ClearOfficialAfterCost clears the value of the "official_after_cost" field.
+func (u *UsageLogUpsertBulk) ClearOfficialAfterCost() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearOfficialAfterCost()
 	})
 }
 

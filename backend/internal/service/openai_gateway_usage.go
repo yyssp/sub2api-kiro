@@ -462,6 +462,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		ImageSizeBreakdown:       imageSizeBreakdown,
 		NativeCompactionV2:       input.NativeCompactionV2,
 	}
+	if textUsage && rawTotalCost != nil {
+		recordOfficialShapingCosts(usageLog, s.billingService, append([]string{result.UpstreamModel}, billingModels...), result.Usage.rawUsage.Tokens, tokens, serviceTier, pricingAt, result.Usage.rawUsage.isEmptyResponse())
+	}
+
 	isVideoUsage := isGrokVideoUsageResult(result, billingModels)
 	if isVideoUsage {
 		usageLog.VideoCount = result.VideoCount

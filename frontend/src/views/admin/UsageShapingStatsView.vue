@@ -16,17 +16,17 @@
         <div class="card p-4">
           <p class="text-xs text-gray-500" :title="t('admin.usageShaping.requestsHelp')">{{ t('admin.usageShaping.requests') }}</p>
           <p class="mt-3 text-2xl font-semibold tabular-nums">{{ loading ? '—' : totals.requests.toLocaleString() }}</p>
-          <p class="mt-2 text-xs text-gray-500">{{ t('admin.usageShaping.comparable') }} {{ totals.comparable_requests.toLocaleString() }} · {{ coverage }}%</p>
+          <p class="mt-2 text-xs text-gray-500">{{ t('admin.usageShaping.comparable') }} {{ totals.comparable_requests.toLocaleString() }} · {{ coverage }}%<br />{{ t('admin.usageShaping.costComparable') }} {{ totals.cost_comparable_requests.toLocaleString() }}</p>
         </div>
         <div v-for="stage in ['before', 'after'] as const" :key="stage" class="card p-4">
           <p class="text-xs text-gray-500">{{ t(`admin.usageShaping.${stage}Cost`) }} · USD</p>
-          <p class="mt-3 text-2xl font-semibold tabular-nums">{{ hasComparable && !loading ? money(stage === 'before' ? totals.before_cost : totals.after_cost) : '—' }}</p>
-          <p class="mt-2 text-xs text-gray-500">{{ t('admin.usageShaping.comparable') }} {{ totals.comparable_requests.toLocaleString() }}</p>
+          <p class="mt-3 text-2xl font-semibold tabular-nums">{{ hasCostComparable && !loading ? money(stage === 'before' ? totals.before_cost : totals.after_cost) : '—' }}</p>
+          <p class="mt-2 text-xs text-gray-500">{{ t('admin.usageShaping.costComparable') }} {{ totals.cost_comparable_requests.toLocaleString() }}</p>
         </div>
         <div class="card p-4">
           <p class="text-xs text-gray-500">{{ t('admin.usageShaping.costDelta') }}</p>
-          <p class="mt-3 text-2xl font-semibold tabular-nums" :class="tone(totals.after_cost - totals.before_cost)">{{ hasComparable && !loading ? signedMoney(totals.after_cost - totals.before_cost) : '—' }}</p>
-          <p class="mt-2 text-xs text-gray-500"><span class="font-medium" :class="tone(hasComparable ? changePercent(totals.before_cost, totals.after_cost) : null)">{{ hasComparable ? percent(totals.before_cost, totals.after_cost) : '—' }}</span> · {{ t('admin.usageShaping.percent') }}</p>
+          <p class="mt-3 text-2xl font-semibold tabular-nums" :class="tone(totals.after_cost - totals.before_cost)">{{ hasCostComparable && !loading ? signedMoney(totals.after_cost - totals.before_cost) : '—' }}</p>
+          <p class="mt-2 text-xs text-gray-500"><span class="font-medium" :class="tone(hasCostComparable ? changePercent(totals.before_cost, totals.after_cost) : null)">{{ hasCostComparable ? percent(totals.before_cost, totals.after_cost) : '—' }}</span> · {{ t('admin.usageShaping.percent') }}</p>
         </div>
         <div class="card p-4 sm:col-span-2 xl:col-span-1">
           <p class="text-xs text-gray-500">{{ t('admin.usageShaping.tokenComparison') }}</p>
@@ -34,16 +34,11 @@
           <p class="mt-2 text-xs font-medium" :class="tone(hasComparable ? totals.after_tokens - totals.before_tokens : null)">{{ hasComparable ? `${signedTokens(totals.after_tokens - totals.before_tokens)} · ${percent(totals.before_tokens, totals.after_tokens)}` : '—' }}</p>
         </div>
       </div>
-      <div class="grid gap-3 sm:grid-cols-2" data-test="cache-comparison">
-        <div class="card p-4" :title="t('admin.usageShaping.cacheHitHelp')">
-          <p class="text-xs text-gray-500">{{ t('admin.usageShaping.cacheHitRequests') }} · {{ t('admin.usageShaping.beforeAfter') }}</p>
-          <p class="mt-3 text-xl font-semibold tabular-nums">{{ hasComparable && !loading ? `${totals.before_cache_hit_requests.toLocaleString()} → ${totals.after_cache_hit_requests.toLocaleString()}` : '—' }}</p>
-          <p class="mt-2 text-sm tabular-nums">{{ t('admin.usageShaping.cache_hit_rate') }} {{ hasComparable ? `${cacheRate(totals, 'before')} → ${cacheRate(totals, 'after')}` : '—' }} <span class="font-medium" :class="tone(totals.after_cache_hit_requests - totals.before_cache_hit_requests)">{{ hasComparable ? percentagePoints(totals, 'cache_hit_rate') : '' }}</span></p>
-        </div>
-        <div class="card p-4" :title="t('admin.usageShaping.cacheShareHelp')">
-          <p class="text-xs text-gray-500">{{ t('admin.usageShaping.cache_read') }} · {{ t('admin.usageShaping.beforeAfter') }}</p>
-          <p class="mt-3 text-xl font-semibold tabular-nums">{{ hasComparable && !loading ? `${compact(totals.before_cache_read_tokens)} → ${compact(totals.after_cache_read_tokens)}` : '—' }}</p>
-          <p class="mt-2 text-sm tabular-nums">{{ t('admin.usageShaping.cacheShare') }} {{ hasComparable ? `${cacheShare(totals, 'before')} → ${cacheShare(totals, 'after')}` : '—' }} <span class="font-medium" :class="tone(totals.after_cache_read_tokens - totals.before_cache_read_tokens)">{{ hasComparable ? percent(totals.before_cache_read_tokens, totals.after_cache_read_tokens) : '' }}</span></p>
+      <div class="card p-4" data-test="cache-comparison" :title="t('admin.usageShaping.cacheHitHelp')">
+        <p class="text-xs text-gray-500">{{ t('admin.usageShaping.cache_hit_rate') }} · {{ t('admin.usageShaping.beforeAfter') }}</p>
+        <div class="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2 tabular-nums" data-test="cache-hit-rate">
+          <p class="text-2xl font-semibold">{{ hasComparable && !loading ? `${cacheRate(totals, 'before')} → ${cacheRate(totals, 'after')}` : '—' }}</p>
+          <p class="text-sm font-medium" :class="tone(totals.after_cache_hit_requests - totals.before_cache_hit_requests)">{{ hasComparable ? `${percentagePoints(totals, 'cache_hit_rate')} · ${percent(totals.before_cache_hit_requests, totals.after_cache_hit_requests)}` : '—' }}</p>
         </div>
       </div>
       <div class="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-5">
@@ -71,13 +66,38 @@
       </div>
       <section class="card min-w-0 overflow-hidden">
         <div class="flex flex-wrap items-center justify-between gap-3 p-4"><h2 class="text-sm font-semibold">{{ t(`admin.usageShaping.${dimension}`) }} · {{ t('admin.usageShaping.breakdown') }}</h2><div class="flex gap-2"><Select v-model="sort" :options="sortOptions" class="w-44" size="sm" :aria-label="t('admin.usageShaping.sort')" /><button type="button" class="btn btn-secondary" :disabled="!filteredRows.length" @click="exportAggregates">{{ t('admin.usageShaping.export') }}</button></div></div>
-        <div class="overflow-x-auto"><table class="w-full whitespace-nowrap text-right text-sm tabular-nums"><thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-800"><tr><th class="px-4 py-3 text-left">{{ t(`admin.usageShaping.${dimension}`) }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.requests') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.comparable') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.tokenComparison') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.cacheHitRequests') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.cache_read') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.beforeCost') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.afterCost') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.costDelta') }}</th><th class="px-4 py-3">{{ t('admin.usageShaping.percent') }}</th></tr></thead>
-          <tbody class="divide-y divide-gray-100 dark:divide-dark-700"><tr v-for="row in paginatedRows" :key="entityKey(row.id)"><td class="max-w-72 truncate px-4 py-4 text-left" :title="entityName(row)">{{ entityName(row) }} <span v-if="row.id != null" class="text-xs text-gray-400">#{{ row.id }}</span></td><td class="px-4 py-4">{{ row.requests.toLocaleString() }}</td><td class="px-4 py-4">{{ row.comparable_requests.toLocaleString() }}</td><td class="px-4 py-4"><template v-if="row.comparable_requests"><div>{{ compact(row.before_tokens) }} → {{ compact(row.after_tokens) }}</div><div class="mt-1 text-xs" :class="tone(row.after_tokens - row.before_tokens)">{{ signedTokens(row.after_tokens - row.before_tokens) }} · {{ percent(row.before_tokens, row.after_tokens) }}</div></template><span v-else>—</span></td><td class="px-4 py-4"><template v-if="row.comparable_requests"><div>{{ row.before_cache_hit_requests.toLocaleString() }} → {{ row.after_cache_hit_requests.toLocaleString() }}</div><div class="mt-1 text-xs" :class="tone(row.after_cache_hit_requests - row.before_cache_hit_requests)">{{ cacheRate(row, 'before') }} → {{ cacheRate(row, 'after') }} · {{ percentagePoints(row, 'cache_hit_rate') }}</div></template><span v-else>—</span></td><td class="px-4 py-4"><template v-if="row.comparable_requests"><div>{{ compact(row.before_cache_read_tokens) }} → {{ compact(row.after_cache_read_tokens) }}</div><div class="mt-1 text-xs text-gray-500">{{ cacheShare(row, 'before') }} → {{ cacheShare(row, 'after') }}</div></template><span v-else>—</span></td><td class="px-4 py-4" :title="row.before_cost.toFixed(8)">{{ row.comparable_requests ? money(row.before_cost) : '—' }}</td><td class="px-4 py-4" :title="row.after_cost.toFixed(8)">{{ row.comparable_requests ? money(row.after_cost) : '—' }}</td><td class="px-4 py-4" :class="tone(row.after_cost - row.before_cost)">{{ row.comparable_requests ? signedMoney(row.after_cost - row.before_cost) : '—' }}</td><td class="px-4 py-4 font-medium" :class="tone(row.comparable_requests ? changePercent(row.before_cost, row.after_cost) : null)">{{ row.comparable_requests ? percent(row.before_cost, row.after_cost) : '—' }}</td></tr><tr v-if="!paginatedRows.length"><td colspan="10" class="p-10 text-center text-gray-400">{{ loading ? t('common.loading') : t('admin.usageShaping.empty') }}</td></tr></tbody>
-          <tfoot v-if="filteredRows.length" class="border-t border-gray-200 bg-gray-50 font-medium dark:border-dark-700 dark:bg-dark-800"><tr><td class="px-4 py-4 text-left">{{ t('admin.usageShaping.summary') }}</td><td class="px-4 py-4">{{ totals.requests.toLocaleString() }}</td><td class="px-4 py-4">{{ totals.comparable_requests.toLocaleString() }}</td><td class="px-4 py-4">{{ hasComparable ? `${compact(totals.before_tokens)} → ${compact(totals.after_tokens)}` : '—' }}<div v-if="hasComparable" class="mt-1 text-xs" :class="tone(totals.after_tokens - totals.before_tokens)">{{ signedTokens(totals.after_tokens - totals.before_tokens) }} · {{ percent(totals.before_tokens, totals.after_tokens) }}</div></td><td class="px-4 py-4">{{ hasComparable ? `${totals.before_cache_hit_requests.toLocaleString()} → ${totals.after_cache_hit_requests.toLocaleString()}` : '—' }}<div class="mt-1 text-xs" :class="tone(totals.after_cache_hit_requests - totals.before_cache_hit_requests)">{{ hasComparable ? `${cacheRate(totals, 'before')} → ${cacheRate(totals, 'after')}` : '—' }}</div></td><td class="px-4 py-4">{{ hasComparable ? `${compact(totals.before_cache_read_tokens)} → ${compact(totals.after_cache_read_tokens)}` : '—' }}<div class="mt-1 text-xs text-gray-500">{{ hasComparable ? `${cacheShare(totals, 'before')} → ${cacheShare(totals, 'after')}` : '—' }}</div></td><td class="px-4 py-4">{{ hasComparable ? money(totals.before_cost) : '—' }}</td><td class="px-4 py-4">{{ hasComparable ? money(totals.after_cost) : '—' }}</td><td class="px-4 py-4" :class="tone(totals.after_cost - totals.before_cost)">{{ hasComparable ? signedMoney(totals.after_cost - totals.before_cost) : '—' }}</td><td class="px-4 py-4" :class="tone(hasComparable ? changePercent(totals.before_cost, totals.after_cost) : null)">{{ hasComparable ? percent(totals.before_cost, totals.after_cost) : '—' }}</td></tr></tfoot>
+        <div class="overflow-x-auto"><table class="w-full whitespace-nowrap text-right text-sm tabular-nums">
+          <thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-800"><tr>
+            <th class="px-4 py-3 text-left">{{ t(`admin.usageShaping.${dimension}`) }}</th>
+            <th v-for="key in ['requests', 'beforeCost', 'afterCost', 'costDelta', 'percent', 'tokenComparison', 'beforeCacheHitRate', 'afterCacheHitRate', 'cacheHitRateDelta']" :key="key" class="px-4 py-3">{{ t(`admin.usageShaping.${key}`) }}</th>
+          </tr></thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
+            <tr v-for="row in paginatedRows" :key="entityKey(row.id)">
+              <td class="max-w-72 truncate px-4 py-4 text-left" :title="entityName(row)">{{ entityName(row) }} <span v-if="row.id != null" class="text-xs text-gray-400">#{{ row.id }}</span></td>
+              <td class="px-4 py-4" :title="sampleCoverage(row)">{{ row.requests.toLocaleString() }}</td>
+              <td class="px-4 py-4" :title="row.before_cost.toFixed(8)">{{ row.cost_comparable_requests ? money(row.before_cost) : '—' }}</td>
+              <td class="px-4 py-4" :title="row.after_cost.toFixed(8)">{{ row.cost_comparable_requests ? money(row.after_cost) : '—' }}</td>
+              <td class="px-4 py-4" :class="tone(row.after_cost-row.before_cost)">{{ row.cost_comparable_requests ? signedMoney(row.after_cost-row.before_cost) : '—' }}</td>
+              <td class="px-4 py-4 font-medium" :class="tone(row.cost_comparable_requests ? changePercent(row.before_cost,row.after_cost) : null)">{{ row.cost_comparable_requests ? percent(row.before_cost,row.after_cost) : '—' }}</td>
+              <td class="px-4 py-4"><template v-if="row.comparable_requests"><div>{{ compact(row.before_tokens) }} → {{ compact(row.after_tokens) }}</div><div class="mt-1 text-xs" :class="tone(row.after_tokens-row.before_tokens)">{{ signedTokens(row.after_tokens-row.before_tokens) }} · {{ percent(row.before_tokens,row.after_tokens) }}</div></template><span v-else>—</span></td>
+              <td class="px-4 py-4" data-test="before-hit-rate">{{ cacheRate(row,'before') }}</td><td class="px-4 py-4" data-test="after-hit-rate">{{ cacheRate(row,'after') }}</td>
+              <td class="px-4 py-4 font-medium" :class="tone(row.after_cache_hit_requests-row.before_cache_hit_requests)"><template v-if="row.comparable_requests"><div>{{ percentagePoints(row,'cache_hit_rate') }}</div><div class="mt-1 text-xs">{{ percent(row.before_cache_hit_requests,row.after_cache_hit_requests) }}</div></template><span v-else>—</span></td>
+            </tr>
+            <tr v-if="!paginatedRows.length"><td colspan="10" class="p-10 text-center text-gray-400">{{ loading ? t('common.loading') : t('admin.usageShaping.empty') }}</td></tr>
+          </tbody>
+          <tfoot v-if="filteredRows.length" class="border-t border-gray-200 bg-gray-50 font-medium dark:border-dark-700 dark:bg-dark-800"><tr>
+            <td class="px-4 py-4 text-left">{{ t('admin.usageShaping.summary') }}</td><td class="px-4 py-4" :title="sampleCoverage(totals)">{{ totals.requests.toLocaleString() }}</td>
+            <td class="px-4 py-4">{{ hasCostComparable ? money(totals.before_cost) : '—' }}</td><td class="px-4 py-4">{{ hasCostComparable ? money(totals.after_cost) : '—' }}</td>
+            <td class="px-4 py-4" :class="tone(totals.after_cost-totals.before_cost)">{{ hasCostComparable ? signedMoney(totals.after_cost-totals.before_cost) : '—' }}</td>
+            <td class="px-4 py-4" :class="tone(hasCostComparable ? changePercent(totals.before_cost,totals.after_cost) : null)">{{ hasCostComparable ? percent(totals.before_cost,totals.after_cost) : '—' }}</td>
+            <td class="px-4 py-4">{{ hasComparable ? `${compact(totals.before_tokens)} → ${compact(totals.after_tokens)}` : '—' }}<div v-if="hasComparable" class="mt-1 text-xs" :class="tone(totals.after_tokens-totals.before_tokens)">{{ signedTokens(totals.after_tokens-totals.before_tokens) }} · {{ percent(totals.before_tokens,totals.after_tokens) }}</div></td>
+            <td class="px-4 py-4">{{ cacheRate(totals,'before') }}</td><td class="px-4 py-4">{{ cacheRate(totals,'after') }}</td>
+            <td class="px-4 py-4" :class="tone(totals.after_cache_hit_requests-totals.before_cache_hit_requests)"><template v-if="hasComparable"><div>{{ percentagePoints(totals,'cache_hit_rate') }}</div><div class="mt-1 text-xs">{{ percent(totals.before_cache_hit_requests,totals.after_cache_hit_requests) }}</div></template><span v-else>—</span></td>
+          </tr></tfoot>
         </table></div>
         <Pagination v-if="filteredRows.length" :page="page" :page-size="pageSize" :total="filteredRows.length" @update:page="page = $event" @update:page-size="pageSize = $event; page = 1" />
       </section>
-      <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.usageShaping.coverage') }} {{ t('admin.usageShaping.pricingNote') }} {{ t('admin.usageShaping.allFiltered') }} {{ t('admin.usageShaping.cacheHitHelp') }} {{ t('admin.usageShaping.cacheShareHelp') }}</p>
+      <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.usageShaping.coverage') }} {{ t('admin.usageShaping.pricingNote') }} {{ t('admin.usageShaping.allFiltered') }} {{ t('admin.usageShaping.cacheHitHelp') }}</p>
     </div>
   </AppLayout>
 </template>
@@ -94,16 +114,17 @@ import Pagination from '@/components/common/Pagination.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { getShapingStats, type UsageShapingStat, type UsageShapingStats, type UsageShapingPoint, type UsageShapingMetrics } from '@/api/admin/usage'
+import { formatCompactNumber } from '@/utils/format'
 import { sumMetrics, emptyMetrics, changePercent, entityKey, ratioPercent } from '@/features/usage-shaping/metrics'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Legend)
 const { t, locale } = useI18n()
 const isDark = useDark()
 const dimensions = ['account', 'group'] as const
-const metrics = ['cost', 'tokens', 'requests', 'cache_hit_rate', 'cache_read'] as const
+const metrics = ['cost', 'tokens', 'requests', 'cache_hit_rate'] as const
 const dimension = ref<'account' | 'group'>('account')
 const metric = ref<typeof metrics[number]>('cost')
-const rankMetric = ref<'delta' | 'cost' | 'tokens' | 'requests'>('delta')
+const rankMetric = ref<'delta' | 'cost' | 'tokens' | 'requests' | 'cache_hit_rate'>('delta')
 const granularity = ref<'auto' | 'hour' | 'day'>('auto')
 const data = ref<UsageShapingStats | null>(null)
 const selected = ref(''), search = ref(''), sort = ref('after')
@@ -120,12 +141,14 @@ const rankMetricOptions = computed<SelectOption[]>(() => [
   { value: 'delta', label: t('admin.usageShaping.costDelta') },
   { value: 'cost', label: t('admin.usageShaping.compareCost') },
   { value: 'tokens', label: t('admin.usageShaping.compareTokens') },
+  { value: 'cache_hit_rate', label: t('admin.usageShaping.cache_hit_rate') },
   { value: 'requests', label: t('admin.usageShaping.requests') },
 ])
 const sortOptions = computed<SelectOption[]>(() => [
   { value: 'after', label: t('admin.usageShaping.sortAfter') },
   { value: 'delta', label: t('admin.usageShaping.sortDelta') },
   { value: 'tokens', label: t('admin.usageShaping.sortTokens') },
+  { value: 'cache_hit_rate', label: t('admin.usageShaping.afterCacheHitRate') },
   { value: 'requests', label: t('admin.usageShaping.requests') },
 ])
 const page = ref(1), pageSize = ref(20)
@@ -140,25 +163,26 @@ const filteredRows = computed(() => {
   const query = search.value.trim().toLowerCase()
   return (data.value?.breakdown ?? []).filter(row => (!selected.value || entityKey(row.id) === selected.value) && (!query || entityName(row).toLowerCase().includes(query) || String(row.id ?? '').includes(query)))
 })
-const sortedRows = computed(() => [...filteredRows.value].sort((a,b) => sort.value === 'delta' ? Math.abs(b.after_cost-b.before_cost)-Math.abs(a.after_cost-a.before_cost) : sort.value === 'tokens' ? Math.abs(b.after_tokens-b.before_tokens)-Math.abs(a.after_tokens-a.before_tokens) : sort.value === 'requests' ? b.requests-a.requests : b.after_cost-a.after_cost))
+const sortedRows = computed(() => [...filteredRows.value].sort((a,b) => sort.value === 'delta' ? Math.abs(b.after_cost-b.before_cost)-Math.abs(a.after_cost-a.before_cost) : sort.value === 'tokens' ? Math.abs(b.after_tokens-b.before_tokens)-Math.abs(a.after_tokens-a.before_tokens) : sort.value === 'requests' ? b.requests-a.requests : sort.value === 'cache_hit_rate' ? rankHitRate(b)-rankHitRate(a) : b.after_cost-a.after_cost))
 const paginatedRows = computed(() => sortedRows.value.slice((page.value-1)*pageSize.value,page.value*pageSize.value))
 const totals = computed(() => sumMetrics(filteredRows.value))
 const hasComparable = computed(() => totals.value.comparable_requests > 0)
+const hasCostComparable = computed(() => totals.value.cost_comparable_requests > 0)
+const sampleCoverage = (row: UsageShapingMetrics) => t('admin.usageShaping.samples', {token: row.comparable_requests, cost: row.cost_comparable_requests, total: row.requests})
 const coverage = computed(() => totals.value.requests ? (totals.value.comparable_requests/totals.value.requests*100).toFixed(1) : '0.0')
 const money = (n: number) => '$'+n.toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4})
-const compact = (n: number) => n.toLocaleString(locale.value,{notation:'compact',maximumFractionDigits:2})
+const compact = (n: number) => formatCompactNumber(n)
 const signedMoney = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${money(Math.abs(n))}`
 const signedTokens = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${compact(Math.abs(n))}`
 const percent = (before: number, after: number) => { const value = changePercent(before,after); return value == null ? '—' : `${value>0?'+':''}${value.toFixed(1)}%` }
 type ComparisonMetric = Exclude<typeof metrics[number], 'requests'>
 function metricValue(row: UsageShapingMetrics, stage: 'before' | 'after', kind: ComparisonMetric): number | null {
-  if (!row.comparable_requests) return null
+  if (!(kind === 'cost' ? row.cost_comparable_requests : row.comparable_requests)) return null
   if (kind === 'cache_hit_rate') return ratioPercent(row[`${stage}_cache_hit_requests`], row.comparable_requests)
-  return kind === 'cost' ? row[`${stage}_cost`] : kind === 'tokens' ? row[`${stage}_tokens`] : row[`${stage}_cache_read_tokens`]
+  return kind === 'cost' ? row[`${stage}_cost`] : row[`${stage}_tokens`]
 }
 const rateText = (n: number | null) => n == null ? '—' : `${n.toFixed(1)}%`
 const cacheRate = (row: UsageShapingMetrics, stage: 'before' | 'after') => rateText(metricValue(row, stage, 'cache_hit_rate'))
-const cacheShare = (row: UsageShapingMetrics, stage: 'before' | 'after') => rateText(row.comparable_requests ? ratioPercent(row[`${stage}_cache_read_tokens`], row[`${stage}_input_tokens`]) : null)
 function percentagePoints(row: UsageShapingMetrics, kind: 'cache_hit_rate'): string {
  const before = metricValue(row, 'before', kind), after = metricValue(row, 'after', kind)
  if (before == null || after == null) return '—'
@@ -194,7 +218,7 @@ const trendOptions = computed<ChartOptions<'line'>>(() => ({
   label: (ctx: TooltipItem<'line'>) => `${ctx.dataset.label}: ${formatMetric(ctx.raw == null ? null : Number(ctx.raw), comparisonMetric.value)}`,
   footer: (items: TooltipItem<'line'>[]) => {
    const point = points.value[items[0]?.dataIndex]
-   if (!point?.comparable_requests) return t('admin.usageShaping.noComparable')
+   if (!point || !(comparisonMetric.value === 'cost' ? point.cost_comparable_requests : point.comparable_requests)) return t('admin.usageShaping.noComparable')
    const kind = comparisonMetric.value, before = metricValue(point, 'before', kind)!, after = metricValue(point, 'after', kind)!
    const delta = kind === 'cache_hit_rate' ? percentagePoints(point, kind) : `${kind === 'cost' ? signedMoney(after-before) : signedTokens(after-before)} (${percent(before,after)})`
    return `${t('admin.usageShaping.delta')}: ${delta}\n${t('admin.usageShaping.comparable')}: ${point.comparable_requests.toLocaleString()}`
@@ -203,9 +227,13 @@ const trendOptions = computed<ChartOptions<'line'>>(() => ({
  scales: {...chartBase().scales, y: {...chartBase().scales.y, ...(metric.value === 'cache_hit_rate' ? {max: 100} : {}), ticks: {color: colors.value.text, callback: value => formatMetric(Number(value), comparisonMetric.value)}}},
 }))
 const requestOptions = computed<ChartOptions<'bar'>>(()=>({...chartBase(),scales:{...chartBase().scales,y:{...chartBase().scales.y,ticks:{color:colors.value.text,precision:0}}},plugins:{...chartBase().plugins,tooltip:{callbacks:{footer:(items:TooltipItem<'bar'>[])=>{const p=points.value[items[0]?.dataIndex];return p?`${t('admin.usageShaping.comparable')}: ${p.comparable_requests.toLocaleString()} / ${p.requests.toLocaleString()}`:''}}}}}))
-const rankRows = computed(()=>filteredRows.value.filter(r=>rankMetric.value==='requests'||r.comparable_requests>0).slice().sort((a,b)=>rankMetric.value==='delta'?Math.abs(b.after_cost-b.before_cost)-Math.abs(a.after_cost-a.before_cost):rankMetric.value==='requests'?b.requests-a.requests:rankMetric.value==='tokens'?b.after_tokens-a.after_tokens:b.after_cost-a.after_cost).slice(0,8))
-const rankData = computed(()=>({labels:rankRows.value.map(entityName),datasets:rankMetric.value==='delta'?[{label:t('admin.usageShaping.costDelta'),data:rankRows.value.map(r=>r.after_cost-r.before_cost),backgroundColor:rankRows.value.map(r=>colors.value[direction(r.after_cost-r.before_cost)]),borderRadius:3}]:rankMetric.value==='requests'?[{label:t('admin.usageShaping.requests'),data:rankRows.value.map(r=>r.requests),backgroundColor:colors.value.after,borderRadius:3}]:(['before','after'] as const).map(stage=>({label:t(`admin.usageShaping.${stage}`),data:rankRows.value.map(r=>rankMetric.value==='cost'?r[`${stage}_cost`]:r[`${stage}_tokens`]),backgroundColor:colors.value[stage],borderRadius:3}))}))
-const rankOptions = computed<ChartOptions<'bar'>>(()=>({...chartBase(true),indexAxis:'y',onClick:(_event:ChartEvent,elements:ActiveElement[])=>{const row=rankRows.value[elements[0]?.index];if(row)selected.value=entityKey(row.id)},scales:{x:{...chartBase(true).scales.x,beginAtZero:true,ticks:{color:colors.value.text,callback:value=>rankMetric.value==='delta'||rankMetric.value==='cost'?'$'+Number(value).toLocaleString():compact(Number(value))}},y:{...chartBase(true).scales.y,grid:{display:false},ticks:{color:colors.value.text,callback:(_value,index)=>{const n=rankRows.value[index]?entityName(rankRows.value[index]):'';return n.length>18?n.slice(0,18)+'…':n}}}},plugins:{...chartBase().plugins,tooltip:{callbacks:{label:(ctx:TooltipItem<'bar'>)=>`${ctx.dataset.label}: ${rankMetric.value==='delta'||rankMetric.value==='cost'?money(Number(ctx.raw)):Number(ctx.raw).toLocaleString()}`,footer:()=>t('admin.usageShaping.rankHint')}}}}))
+const rankHitRate = (row: UsageShapingMetrics) => metricValue(row, 'after', 'cache_hit_rate') ?? -1
+const rankRows = computed(()=>filteredRows.value.filter(r=>rankMetric.value==='requests'||(rankMetric.value==='cost'||rankMetric.value==='delta'?r.cost_comparable_requests>0:r.comparable_requests>0)).slice().sort((a,b)=>rankMetric.value==='delta'?Math.abs(b.after_cost-b.before_cost)-Math.abs(a.after_cost-a.before_cost):rankMetric.value==='requests'?b.requests-a.requests:rankMetric.value==='cache_hit_rate'?rankHitRate(b)-rankHitRate(a):rankMetric.value==='tokens'?b.after_tokens-a.after_tokens:b.after_cost-a.after_cost).slice(0,8))
+const rankData = computed(()=>({labels:rankRows.value.map(entityName),datasets:rankMetric.value==='delta'?[{label:t('admin.usageShaping.costDelta'),data:rankRows.value.map(r=>r.after_cost-r.before_cost),backgroundColor:rankRows.value.map(r=>colors.value[direction(r.after_cost-r.before_cost)]),borderRadius:3}]:rankMetric.value==='requests'?[{label:t('admin.usageShaping.requests'),data:rankRows.value.map(r=>r.requests),backgroundColor:colors.value.after,borderRadius:3}]:(['before','after'] as const).map(stage=>({label:t(`admin.usageShaping.${stage}`),data:rankRows.value.map(r=>metricValue(r,stage,rankMetric.value==='cache_hit_rate'?'cache_hit_rate':rankMetric.value==='cost'?'cost':'tokens')),backgroundColor:colors.value[stage],borderRadius:3}))}))
+function formatRankingValue(value: number): string {
+ return rankMetric.value === 'cache_hit_rate' ? rateText(value) : rankMetric.value === 'tokens' ? compact(value) : rankMetric.value === 'requests' ? value.toLocaleString() : money(value)
+}
+const rankOptions = computed<ChartOptions<'bar'>>(()=>({...chartBase(true),indexAxis:'y',onClick:(_event:ChartEvent,elements:ActiveElement[])=>{const row=rankRows.value[elements[0]?.index];if(row)selected.value=entityKey(row.id)},scales:{x:{...chartBase(true).scales.x,beginAtZero:true,...(rankMetric.value==='cache_hit_rate'?{max:100}:{}),ticks:{color:colors.value.text,callback:value=>formatRankingValue(Number(value))}},y:{...chartBase(true).scales.y,grid:{display:false},ticks:{color:colors.value.text,callback:(_value,index)=>{const n=rankRows.value[index]?entityName(rankRows.value[index]):'';return n.length>18?n.slice(0,18)+'…':n}}}},plugins:{...chartBase().plugins,tooltip:{callbacks:{label:(ctx:TooltipItem<'bar'>)=>`${ctx.dataset.label}: ${formatRankingValue(Number(ctx.raw))}`,footer:()=>t('admin.usageShaping.rankHint')}}}}))
 async function load() {
   controller?.abort();const current=new AbortController();controller=current;error.value='';loading.value=true;data.value=null;page.value=1
   const days = (Date.parse(`${endDate.value}T00:00:00Z`) - Date.parse(`${startDate.value}T00:00:00Z`)) / 86400000 + 1
@@ -215,8 +243,11 @@ async function load() {
   finally{if(controller===current)loading.value=false}
 }
 function exportAggregates() {
-  const headers=[t(`admin.usageShaping.${dimension.value}`),t('admin.usageShaping.requests'),t('admin.usageShaping.comparable'),`${t('admin.usageShaping.before')} token`,`${t('admin.usageShaping.after')} token`,t('admin.usageShaping.beforeCost'),t('admin.usageShaping.afterCost'),t('admin.usageShaping.costDelta'),t('admin.usageShaping.percent'), ...(['before','after'] as const).flatMap(stage => [t(`admin.usageShaping.${stage}`)+' '+t('admin.usageShaping.cacheHitRequests'), t(`admin.usageShaping.${stage}`)+' '+t('admin.usageShaping.cache_hit_rate'), t(`admin.usageShaping.${stage}`)+' '+t('admin.usageShaping.cache_read'), t(`admin.usageShaping.${stage}`)+' '+t('admin.usageShaping.cacheShare')])]
-  const csv='\uFEFF'+[headers,...sortedRows.value.map(r=>[entityName(r),r.requests,r.comparable_requests,r.comparable_requests?r.before_tokens:'',r.comparable_requests?r.after_tokens:'',r.comparable_requests?r.before_cost.toFixed(10):'',r.comparable_requests?r.after_cost.toFixed(10):'',r.comparable_requests?(r.after_cost-r.before_cost).toFixed(10):'',r.comparable_requests?percent(r.before_cost,r.after_cost):'', ...(['before','after'] as const).flatMap(stage => r.comparable_requests ? [r[`${stage}_cache_hit_requests`],cacheRate(r,stage),r[`${stage}_cache_read_tokens`],cacheShare(r,stage)] : ['','','',''])])].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')
+  const headers = [t(`admin.usageShaping.${dimension.value}`), ...['requests','comparable','costComparable','beforeCost','afterCost','costDelta','percent','before','after','tokenDelta','tokenPercent','beforeCacheHitRate','afterCacheHitRate','cacheHitRateDelta','cacheHitRatePercent'].map(key=>t(`admin.usageShaping.${key}`))]
+  const rows = sortedRows.value.map(r=>[entityName(r),r.requests,r.comparable_requests,r.cost_comparable_requests,
+    ...(r.cost_comparable_requests?[r.before_cost.toFixed(10),r.after_cost.toFixed(10),(r.after_cost-r.before_cost).toFixed(10),percent(r.before_cost,r.after_cost)]:['','','','']),
+    ...(r.comparable_requests?[r.before_tokens,r.after_tokens,r.after_tokens-r.before_tokens,percent(r.before_tokens,r.after_tokens),cacheRate(r,'before'),cacheRate(r,'after'),percentagePoints(r,'cache_hit_rate'),percent(r.before_cache_hit_requests,r.after_cache_hit_requests)]:['','','','','','','',''])])
+  const csv='\uFEFF'+[headers,...rows].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`usage-shaping-${dimension.value}-${startDate.value}-${endDate.value}.csv`;a.click();URL.revokeObjectURL(url)
 }
 watch(dimension,()=>{selected.value='';search.value='';void load()})

@@ -83,6 +83,10 @@ type UsageLog struct {
 	RawCacheCreationTokens *int `json:"raw_cache_creation_tokens,omitempty"`
 	// RawTotalCost holds the value of the "raw_total_cost" field.
 	RawTotalCost *float64 `json:"raw_total_cost,omitempty"`
+	// OfficialBeforeCost holds the value of the "official_before_cost" field.
+	OfficialBeforeCost *float64 `json:"official_before_cost,omitempty"`
+	// OfficialAfterCost holds the value of the "official_after_cost" field.
+	OfficialAfterCost *float64 `json:"official_after_cost,omitempty"`
 	// InputCost holds the value of the "input_cost" field.
 	InputCost float64 `json:"input_cost,omitempty"`
 	// OutputCost holds the value of the "output_cost" field.
@@ -222,7 +226,7 @@ func (*UsageLog) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case usagelog.FieldUpstreamModelMismatch, usagelog.FieldLongContextBillingApplied, usagelog.FieldStream, usagelog.FieldCacheTTLOverridden:
 			values[i] = new(sql.NullBool)
-		case usagelog.FieldRawTotalCost, usagelog.FieldInputCost, usagelog.FieldOutputCost, usagelog.FieldCacheCreationCost, usagelog.FieldCacheReadCost, usagelog.FieldTotalCost, usagelog.FieldActualCost, usagelog.FieldRateMultiplier, usagelog.FieldAccountRateMultiplier:
+		case usagelog.FieldRawTotalCost, usagelog.FieldOfficialBeforeCost, usagelog.FieldOfficialAfterCost, usagelog.FieldInputCost, usagelog.FieldOutputCost, usagelog.FieldCacheCreationCost, usagelog.FieldCacheReadCost, usagelog.FieldTotalCost, usagelog.FieldActualCost, usagelog.FieldRateMultiplier, usagelog.FieldAccountRateMultiplier:
 			values[i] = new(sql.NullFloat64)
 		case usagelog.FieldID, usagelog.FieldUserID, usagelog.FieldAPIKeyID, usagelog.FieldAccountID, usagelog.FieldChannelID, usagelog.FieldGroupID, usagelog.FieldCacheStrategyID, usagelog.FieldSubscriptionID, usagelog.FieldInputTokens, usagelog.FieldOutputTokens, usagelog.FieldCacheCreationTokens, usagelog.FieldCacheReadTokens, usagelog.FieldCacheCreation5mTokens, usagelog.FieldCacheCreation1hTokens, usagelog.FieldCacheCreation30mTokens, usagelog.FieldCacheCreation12hTokens, usagelog.FieldRawInputTokens, usagelog.FieldRawOutputTokens, usagelog.FieldRawCacheReadTokens, usagelog.FieldRawCacheCreationTokens, usagelog.FieldBillingType, usagelog.FieldDurationMs, usagelog.FieldFirstTokenMs, usagelog.FieldImageCount, usagelog.FieldVideoCount, usagelog.FieldVideoDurationSeconds:
 			values[i] = new(sql.NullInt64)
@@ -447,6 +451,20 @@ func (_m *UsageLog) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.RawTotalCost = new(float64)
 				*_m.RawTotalCost = value.Float64
+			}
+		case usagelog.FieldOfficialBeforeCost:
+			if value, ok := values[i].(*sql.NullFloat64); !ok {
+				return fmt.Errorf("unexpected type %T for field official_before_cost", values[i])
+			} else if value.Valid {
+				_m.OfficialBeforeCost = new(float64)
+				*_m.OfficialBeforeCost = value.Float64
+			}
+		case usagelog.FieldOfficialAfterCost:
+			if value, ok := values[i].(*sql.NullFloat64); !ok {
+				return fmt.Errorf("unexpected type %T for field official_after_cost", values[i])
+			} else if value.Valid {
+				_m.OfficialAfterCost = new(float64)
+				*_m.OfficialAfterCost = value.Float64
 			}
 		case usagelog.FieldInputCost:
 			if value, ok := values[i].(*sql.NullFloat64); !ok {
@@ -799,6 +817,16 @@ func (_m *UsageLog) String() string {
 	builder.WriteString(", ")
 	if v := _m.RawTotalCost; v != nil {
 		builder.WriteString("raw_total_cost=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.OfficialBeforeCost; v != nil {
+		builder.WriteString("official_before_cost=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.OfficialAfterCost; v != nil {
+		builder.WriteString("official_after_cost=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

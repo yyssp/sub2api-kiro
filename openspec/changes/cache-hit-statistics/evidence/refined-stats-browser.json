@@ -1,0 +1,14 @@
+{
+  "actualApi": true,
+  "menuGrouping": true,
+  "activeCollapse": true,
+  "accountGroup": true,
+  "officialCostColumns": true,
+  "independentHitRate": true,
+  "noCacheBucketComparison": true,
+  "mobile": {
+    "viewport": 390,
+    "scroll": 390
+  },
+  "errors": []
+}

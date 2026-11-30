@@ -177,6 +177,8 @@ export default {
     profile: 'Profile',
     users: 'Users',
     groups: 'Groups',
+    cacheStrategyManagement: 'Strategy Management',
+    cacheStatistics: 'Statistics Summary',
     cacheStrategies: 'Cache Strategies',
     channels: 'Channels',
     availableChannels: 'Available Channels',

@@ -7,7 +7,7 @@ describe('shaping aggregates', () => {
       {...emptyMetrics(), requests: 20, comparable_requests: 10, before_cost: 100, after_cost: 200, before_tokens: 1000, after_tokens: 800},
       {...emptyMetrics(), requests: 10, comparable_requests: 10, before_cost: 900, after_cost: 900, before_tokens: 3000, after_tokens: 3200}
     ])
-    expect(total).toEqual({...emptyMetrics(),requests:30,comparable_requests:20,before_cost:1000,after_cost:1100,before_tokens:4000,after_tokens:4000})
+    expect(total).toEqual({...emptyMetrics(),cost_comparable_requests:0,requests:30,comparable_requests:20,before_cost:1000,after_cost:1100,before_tokens:4000,after_tokens:4000})
     expect(changePercent(total.before_cost,total.after_cost)).toBe(10)
     expect(changePercent(total.before_tokens,total.after_tokens)).toBe(0)
   })

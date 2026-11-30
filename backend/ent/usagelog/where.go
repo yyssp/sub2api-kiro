@@ -205,6 +205,16 @@ func RawTotalCost(v float64) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldRawTotalCost, v))
 }
 
+// OfficialBeforeCost applies equality check predicate on the "official_before_cost" field. It's identical to OfficialBeforeCostEQ.
+func OfficialBeforeCost(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldOfficialBeforeCost, v))
+}
+
+// OfficialAfterCost applies equality check predicate on the "official_after_cost" field. It's identical to OfficialAfterCostEQ.
+func OfficialAfterCost(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldOfficialAfterCost, v))
+}
+
 // InputCost applies equality check predicate on the "input_cost" field. It's identical to InputCostEQ.
 func InputCost(v float64) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldInputCost, v))
@@ -1793,6 +1803,106 @@ func RawTotalCostIsNil() predicate.UsageLog {
 // RawTotalCostNotNil applies the NotNil predicate on the "raw_total_cost" field.
 func RawTotalCostNotNil() predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldNotNull(FieldRawTotalCost))
+}
+
+// OfficialBeforeCostEQ applies the EQ predicate on the "official_before_cost" field.
+func OfficialBeforeCostEQ(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldOfficialBeforeCost, v))
+}
+
+// OfficialBeforeCostNEQ applies the NEQ predicate on the "official_before_cost" field.
+func OfficialBeforeCostNEQ(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNEQ(FieldOfficialBeforeCost, v))
+}
+
+// OfficialBeforeCostIn applies the In predicate on the "official_before_cost" field.
+func OfficialBeforeCostIn(vs ...float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldIn(FieldOfficialBeforeCost, vs...))
+}
+
+// OfficialBeforeCostNotIn applies the NotIn predicate on the "official_before_cost" field.
+func OfficialBeforeCostNotIn(vs ...float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNotIn(FieldOfficialBeforeCost, vs...))
+}
+
+// OfficialBeforeCostGT applies the GT predicate on the "official_before_cost" field.
+func OfficialBeforeCostGT(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGT(FieldOfficialBeforeCost, v))
+}
+
+// OfficialBeforeCostGTE applies the GTE predicate on the "official_before_cost" field.
+func OfficialBeforeCostGTE(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGTE(FieldOfficialBeforeCost, v))
+}
+
+// OfficialBeforeCostLT applies the LT predicate on the "official_before_cost" field.
+func OfficialBeforeCostLT(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLT(FieldOfficialBeforeCost, v))
+}
+
+// OfficialBeforeCostLTE applies the LTE predicate on the "official_before_cost" field.
+func OfficialBeforeCostLTE(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLTE(FieldOfficialBeforeCost, v))
+}
+
+// OfficialBeforeCostIsNil applies the IsNil predicate on the "official_before_cost" field.
+func OfficialBeforeCostIsNil() predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldIsNull(FieldOfficialBeforeCost))
+}
+
+// OfficialBeforeCostNotNil applies the NotNil predicate on the "official_before_cost" field.
+func OfficialBeforeCostNotNil() predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNotNull(FieldOfficialBeforeCost))
+}
+
+// OfficialAfterCostEQ applies the EQ predicate on the "official_after_cost" field.
+func OfficialAfterCostEQ(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldOfficialAfterCost, v))
+}
+
+// OfficialAfterCostNEQ applies the NEQ predicate on the "official_after_cost" field.
+func OfficialAfterCostNEQ(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNEQ(FieldOfficialAfterCost, v))
+}
+
+// OfficialAfterCostIn applies the In predicate on the "official_after_cost" field.
+func OfficialAfterCostIn(vs ...float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldIn(FieldOfficialAfterCost, vs...))
+}
+
+// OfficialAfterCostNotIn applies the NotIn predicate on the "official_after_cost" field.
+func OfficialAfterCostNotIn(vs ...float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNotIn(FieldOfficialAfterCost, vs...))
+}
+
+// OfficialAfterCostGT applies the GT predicate on the "official_after_cost" field.
+func OfficialAfterCostGT(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGT(FieldOfficialAfterCost, v))
+}
+
+// OfficialAfterCostGTE applies the GTE predicate on the "official_after_cost" field.
+func OfficialAfterCostGTE(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGTE(FieldOfficialAfterCost, v))
+}
+
+// OfficialAfterCostLT applies the LT predicate on the "official_after_cost" field.
+func OfficialAfterCostLT(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLT(FieldOfficialAfterCost, v))
+}
+
+// OfficialAfterCostLTE applies the LTE predicate on the "official_after_cost" field.
+func OfficialAfterCostLTE(v float64) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLTE(FieldOfficialAfterCost, v))
+}
+
+// OfficialAfterCostIsNil applies the IsNil predicate on the "official_after_cost" field.
+func OfficialAfterCostIsNil() predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldIsNull(FieldOfficialAfterCost))
+}
+
+// OfficialAfterCostNotNil applies the NotNil predicate on the "official_after_cost" field.
+func OfficialAfterCostNotNil() predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNotNull(FieldOfficialAfterCost))
 }
 
 // InputCostEQ applies the EQ predicate on the "input_cost" field.
