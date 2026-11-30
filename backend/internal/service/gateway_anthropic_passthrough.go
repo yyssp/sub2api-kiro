@@ -611,8 +611,8 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 			var sanitized strings.Builder
 			for _, line := range strings.SplitAfter(wire, "\n") {
 				line = strings.TrimSuffix(line, "\n")
-				sanitized.WriteString(stripPrivateUsageFieldsFromSSELine(line))
-				sanitized.WriteByte('\n')
+				_, _ = sanitized.WriteString(stripPrivateUsageFieldsFromSSELine(line))
+				_ = sanitized.WriteByte('\n')
 			}
 			if _, err := io.WriteString(w, strings.TrimSuffix(sanitized.String(), "\n")); err != nil {
 				startDrain()

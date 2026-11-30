@@ -27,7 +27,7 @@ func (g *anthropicStreamGuard) stage(event string, commit bool) (string, error) 
 	if len(event) > g.limit-g.pending.Len() {
 		return "", fmt.Errorf("%w: pre-output buffer exceeded %d bytes", errSSETransportLimit, g.limit)
 	}
-	g.pending.WriteString(event)
+	_, _ = g.pending.WriteString(event)
 	if !commit {
 		return "", nil
 	}

@@ -142,7 +142,7 @@ func TestK1PreOutputCancellationClosesUpstream(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest("POST", "/v1/messages", nil).WithContext(ctx)
 	reader, writer := io.Pipe()
-	defer writer.Close()
+	defer func() { _ = writer.Close() }()
 	svc := &GatewayService{cfg: &config.Config{}}
 	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
 	_, err := svc.handleStreamingResponseAnthropicAPIKeyPassthrough(ctx, &http.Response{Header: http.Header{}, Body: reader}, c, &Account{ID: 1}, time.Now(), "claude-sonnet-4-6")
@@ -162,7 +162,7 @@ func TestK1FirstOutputTimeoutRespectsRetrySwitch(t *testing.T) {
 			c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
 			setCachePlanContext(c, usageMultiplierPlan(cfg, []byte(`{"stream":true}`), "claude-sonnet-4-6", "anthropic_messages"))
 			reader, writer := io.Pipe()
-			defer writer.Close()
+			defer func() { _ = writer.Close() }()
 			go func() {
 				_, _ = io.WriteString(writer, "data: {\"type\":\"ping\"}\n\n")
 			}()
