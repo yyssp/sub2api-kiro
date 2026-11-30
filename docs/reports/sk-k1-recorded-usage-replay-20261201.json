@@ -598,5 +598,20 @@
     "cleanup_errors": [],
     "checkpoints": 616,
     "scope": "8 compensation fields x Anthropic/Gemini x all 7 strategy kinds; per-field boundaries, stream scope and invalid values"
+  },
+  "affected_parameter_http": {
+    "http_requests": 8120,
+    "selected_parameter_positions": 1680,
+    "platforms": 2,
+    "strategy_kinds": 7,
+    "errors": 0,
+    "cleanup_errors": 0,
+    "complete_full_legacy_matrix": false,
+    "scope": "本轮受影响usage、creation_control、tool_plus、模拟及上限字段；补偿字段另测"
+  },
+  "template_regression": {
+    "routes": "passed",
+    "frontend_tests": 37,
+    "reason": "cache raw表示请求无缓存桶；保留本地计算桶须使用preserve"
   }
 }

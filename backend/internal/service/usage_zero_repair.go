@@ -203,8 +203,11 @@ func (p *cacheEmulationPlan) repairClaudeUsage(u *ClaudeUsage) {
 			u.InputTokens = max(1, u.InputTokens)
 		}
 	}
-	if u.OutputTokens <= 0 && p.outputEvidence != nil && (p.nonStream || p.outputEvidence.final) {
-		u.OutputTokens = p.outputEvidence.estimate()
+	if p.outputEvidence != nil && (p.nonStream || p.outputEvidence.final) &&
+		(u.OutputTokens <= 0 || p.compensationActive() && normalizeCacheProtocol(p.policyConfig().Protocol) == PlatformAnthropic) {
+		// The source account projection repairs underreported positive output as
+		// well as zero output. Preserve the upstream snapshot for account cost.
+		u.OutputTokens = max(u.OutputTokens, p.outputEvidence.estimate())
 		// Imported fallbacks never manufacture a billable reply without response content.
 		if u.OutputTokens == 0 && (p.outputEvidence.content || p.outputEvidence.tool) && p.policyConfig().ZeroUsageRepair != nil {
 			u.OutputTokens = cacheZeroUsageFallback(p.policyConfig().ZeroUsageRepair.Output, u.InputTokens, p.usageSeed())
@@ -240,7 +243,7 @@ func (p *cacheEmulationPlan) limitRepairedUsage(u *ClaudeUsage) {
 	}
 	upstream := u.rawUsage.UpstreamTokens
 	limits := lookupCacheModelLimits(p.profile.model)
-	if upstream.OutputTokens <= 0 && u.OutputTokens > 0 {
+	if u.OutputTokens > upstream.OutputTokens {
 		cap := minPositiveCacheLimit(limits.Output, p.policyConfig().Limits.MaxOutputTokens)
 		for _, key := range []string{"max_tokens", "max_output_tokens", "max_completion_tokens", "generationConfig.maxOutputTokens"} {
 			if value := gjson.GetBytes(p.profile.rawBody, key).Int(); value > 0 {
