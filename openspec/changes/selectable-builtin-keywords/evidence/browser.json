@@ -1,0 +1,13 @@
+{
+  "actualApi": true,
+  "words": 126,
+  "togglePersisted": true,
+  "search": true,
+  "category": true,
+  "outsideClose": true,
+  "mobile": {
+    "viewport": 390,
+    "scroll": 390
+  },
+  "errors": []
+}

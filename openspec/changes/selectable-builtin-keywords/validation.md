@@ -1,0 +1,18 @@
+# 内置关键词选择验证
+
+## 行为与兼容
+
+内置词共126条，默认全部启用。管理端返回每条词文、分类和enabled状态；逐条/批量更新只覆盖提交的词，用现有settings单SQL原子upsert。无schema迁移。保存后当前节点快照失效，其他节点60秒内重建。重建读与保存串行协调，避免旧快照覆盖本次失效。
+
+内置选择是全局词包，对所有开启分组安全策略的分组生效；自定义全局和分组词独立。停用内置不解除既有会话封禁。词匹配仍是子串匹配，其他启用规则仍可能命中相同文本。
+
+## 验证
+
+- `go test -tags unit ./internal/service -run TestSecurityPolicy`：内置质量、原有安全策略测试与新增4项选择测试通过；覆盖126条默认、Anthropic/Gemini/OpenAI Chat/Responses启停、重新构建服务后持久、全部关闭、同名自定义词分组隔离、非法批量请求不部分写、读写故障与坏配置保留旧快照。
+- 前端22项：新词包面板4项、RiskControl15项、i18n3项，全部通过；类型检查、ESLint和生产构建通过。
+- [真实HTTP](evidence/gateway.json)：Anthropic/Gemini × JSON/SSE四组，启用拦截/停用放行/全部停用/同名自定义独立/重新启用；12次放行经真实调度和mock上游，wire=db=cost。拒绝无上游调用且不产生usage。管理API拒绝空更新、缺boolean、未知词、重复词及混合非法请求，普通用户无写权限。0失败、0清理失败，结束恢复测试前设置。
+- [真实Chrome](evidence/browser.json)：完整126条、保存启停、搜索、类别筛选、弹层下拉外点收起、390px页面无水平溢出，0页面错误。测试只操作隔离服务。
+
+## 审核分组范围核对
+
+`ContentModerationConfig.includesGroup`和独立PromptAudit支持全部或指定group IDs，未限制group.platform为openai。Anthropic Messages、Gemini generate/cache内容、OpenAI Chat/Responses及WS接入统一安全审核。配置页面OpenAI/TypeSafe指审核提供方，不是目标分组平台。分组安全开关独立，关闭后不做内置/自定义词拦截。
