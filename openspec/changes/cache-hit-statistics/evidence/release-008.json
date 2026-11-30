@@ -1,0 +1,18 @@
+{
+  "version": "v0.2.26-kiro-008",
+  "commit": "f1eb1154d1f1e8925739ed316ab8749ff7004bee",
+  "image": "ghcr.io/yyssp/sub2api:0.2.26-kiro-008",
+  "manifest": "sha256:823cc03d477a8f1f912063209536f4020a0767bbf4ced6a9d9691f4883ec3da7",
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "release_run": 46347658928,
+  "release_success": true,
+  "validation_commit": "b6779597b32bb54d7986b5bebda7d1815b6c9a42",
+  "validation_ci": 46348119478,
+  "validation_ci_success": true,
+  "runtime_diff_from_tag": false,
+  "validation_note": "Two legacy SQL test fixtures updated after tag; no runtime, build or deployment difference",
+  "arm64_version_verified": true
+}

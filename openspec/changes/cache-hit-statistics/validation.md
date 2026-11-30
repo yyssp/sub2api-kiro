@@ -41,3 +41,9 @@
 验证：官方helper及Anthropic/OpenAI实际RecordUsage测试通过，折扣不改变官方1.2→2.4、actual=.24；真实PostgreSQL验证4请求、3用量可比、2官方金额可比，官方.2→.4，旧缺价仍保留token命中；插入参数/单条shape和SQLmock通过。页面4项、聚合3项、菜单12项和i18n3项通过，lint/typecheck/生产构建通过。
 
 [真实HTTP官方价](evidence/official-cost-http.json)：Anthropic/Gemini×JSON/SSE×默认/自定组价8请求，官方费用均保持100%放大且默认/自定价对比一致，实际业务费用不同；每账号/组requests=2无虚构请求。[42次Gemini累计](evidence/gateway-official-cumulative.json)继续通过。[真实浏览器](evidence/refined-stats-browser.json)：菜单自动展开/active折叠与跳转、账号组独立官方金额/命中率、无缓存桶对比、390px无溢出。
+
+## 008正式发布与验收
+
+Release [46347658928](https://github.com/yyssp/sub2api-kiro/actions/runs/46347658928)及正式镜像成功，amd64/arm64齐全，本地正式arm64运行版本核对通过。完整CI [46348119478](https://github.com/yyssp/sub2api-kiro/actions/runs/46348119478)全部成功；tag后只修了两处旧SQLmock测试数据的73→75字段及位置断言，运行/构建/部署代码与tag无差异，未覆盖tag。
+
+[17升级](evidence/upgrade-0.2.26-kiro-008-verification.json)healthy，配置/三个网络/其他容器不变；[线上API](evidence/post-upgrade-008-verification.json)44条历史请求继续保留token和命中，官方价样本0符合无历史快照设计。[正式页面](evidence/production-refined-stats-browser.json)菜单分组、折叠、两个子页、账号/分组、金额/命中率列、命中趋势/排行和390px无水平溢出通过。业务价未冒充官方价，正式页面无新测试数据写入。
