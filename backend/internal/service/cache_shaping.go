@@ -47,7 +47,7 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 		dst.CacheCreation5mTokens = p.usage.CacheCreation5mInputTokens
 		dst.CacheCreation1hTokens = p.usage.CacheCreation1hInputTokens
 	} else {
-		projectClaudeUsage(dst, p.result(), policy, p.usageSeed())
+		projectClaudeUsage(dst, p.result(), policy, p.usageSeed(), p.profile.runtimeInputTokens)
 	}
 	cfg := p.policyConfig()
 	if !claudeUsageHasCacheEvidence(&raw) {

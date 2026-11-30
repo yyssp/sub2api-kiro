@@ -37,3 +37,31 @@ func TestK1GeminiNativePlanUsesRequestCatalogForFloor(t *testing.T) {
 	require.GreaterOrEqual(t, p.compensationCost(shaped)+1e-10, p.compensationCost(raw)*1.2)
 	require.Zero(t, shaped.CacheCreationInputTokens)
 }
+
+func TestK1SmallFallbackPlanRetainsCatalogAndRequestEstimate(t *testing.T) {
+	cfg := DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
+	cfg.MinCacheableTokens = 1024
+	cfg.AllowDerivedSession = false
+	cfg.HitShaping.Enabled = false
+	cfg.Usage.Input = CacheUsageFieldPolicy{Mode: CacheUsageFieldSampleMax, MaxTokens: 40000, MoveDeltaToCacheRead: true, NormalMaxMultiplier: 1.1}
+	cfg.Compensation = &CacheCompensationPolicy{Enabled: true, CacheReadMultiplier: 1.5, CacheCreationMultiplier: 1.5, OutputMultiplier: 1, CostFloorEnabled: true, CostFloorMarginPercent: 20}
+	const id int64 = 998902
+	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Enabled: true, Revision: 1, Config: cfg})
+	defer GlobalCacheStrategyRegistry().Delete(id)
+	group := &Group{ID: id + 1, Platform: PlatformAnthropic, CacheStrategyID: func() *int64 { v := id; return &v }()}
+	billing := newTestBillingServiceWithPrices(map[string]*ModelPricing{"claude-haiku-4.5": {InputPricePerToken: 1e-6, OutputPricePerToken: 5e-6, CacheReadPricePerToken: .1e-6, CacheCreationPricePerToken: 1.25e-6}})
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+	body := []byte(`{"model":"claude-haiku-4-5","stream":true,"max_tokens":100,"messages":[{"role":"user","content":"Respond OK"}]}`)
+	plan := prepareCachePlanForContext(context.Background(), c, &Account{ID: id + 2, Platform: PlatformAnthropic}, group, body, "claude-haiku-4-5", "anthropic_messages", 47, &GatewayService{billingService: billing})
+	require.NotNil(t, plan)
+	require.Nil(t, plan.usage)
+	require.NotNil(t, plan.compensationPricing)
+	require.Equal(t, 47, plan.profile.runtimeInputTokens)
+	raw := ClaudeUsage{InputTokens: 23, OutputTokens: 51, CacheReadInputTokens: 463, CacheCreationInputTokens: 107, CacheCreation5mTokens: 107}
+	shaped := raw
+	plan.projectClaude(&shaped)
+	require.GreaterOrEqual(t, plan.compensationCost(shaped)+1e-12, plan.compensationCost(raw)*1.2)
+	require.Positive(t, shaped.CacheCreationInputTokens, "source floor can repair writes without a local cache candidate")
+	require.Less(t, shaped.CacheReadInputTokens, 1024, "no unrelated hit-shaping minimum for this source route")
+}

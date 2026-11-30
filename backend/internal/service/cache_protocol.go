@@ -53,12 +53,7 @@ func cacheRequestProtocol(c *gin.Context) string {
 
 func prepareProtocolCachePlan(s *GatewayService, ctx context.Context, account *Account, group *Group, body []byte, model, wire string, input int) (plan *cacheEmulationPlan) {
 	defer func() {
-		if plan == nil || plan.profile == nil || s == nil || s.billingService == nil || (plan.policyConfig().Compensation == nil || !plan.policyConfig().Compensation.Enabled) {
-			return
-		}
-		if price, err := s.billingService.getModelPricingAt(model, time.Now()); err == nil && price != nil {
-			plan.compensationPricing = price
-		}
+		attachCompensationPricing(plan, s, model)
 	}()
 	cfg, enabled := effectiveCacheStrategyConfig(group)
 	if !enabled || !cacheProtocolMatches(cfg.Protocol, wire) {
@@ -72,6 +67,15 @@ func prepareProtocolCachePlan(s *GatewayService, ctx context.Context, account *A
 		return nil
 	}
 	return module.prepare(s, ctx, account, group, body, model, wire, input)
+}
+
+func attachCompensationPricing(plan *cacheEmulationPlan, s *GatewayService, model string) {
+	if plan == nil || plan.profile == nil || plan.compensationPricing != nil || s == nil || s.billingService == nil || plan.policyConfig().Compensation == nil || !plan.policyConfig().Compensation.Enabled {
+		return
+	}
+	if price, err := s.billingService.getModelPricingAt(model, time.Now()); err == nil && price != nil {
+		plan.compensationPricing = price
+	}
 }
 
 type anthropicCacheProtocol struct{}

@@ -52,7 +52,12 @@ func (p *cacheEmulationPlan) enforceUsageLimits(u *ClaudeUsage, raw ClaudeUsage)
 		}
 	}
 	limits := lookupCacheModelLimits(p.profile.model)
-	inputCap := minPositiveCacheLimit(limits.Input, limits.Context, cfg.ReportedInputMaxTokens, cfg.MaxSimulatedInputTokens, cfg.Limits.MaxInputTokens)
+	// Simulation caps constrain the candidate before field projection and
+	// compensation. Only model and explicit final limits constrain this stage.
+	inputCap := minPositiveCacheLimit(limits.Input, limits.Context, cfg.Limits.MaxInputTokens)
+	if !p.compensationActive() {
+		inputCap = min(inputCap, minPositiveCacheLimit(cfg.ReportedInputMaxTokens, cfg.MaxSimulatedInputTokens))
+	}
 	if cfg.Kind == CacheStrategyKindUsageMultiplier {
 		inputCap = minPositiveCacheLimit(limits.Input, limits.Context, cfg.Limits.MaxInputTokens)
 	}
@@ -90,7 +95,7 @@ func (p *cacheEmulationPlan) enforceUsageLimits(u *ClaudeUsage, raw ClaudeUsage)
 		u.CacheReadInputTokens = min(u.CacheReadInputTokens, minPositiveCacheLimit(policy.FinalCacheReadMaxTokens))
 		u.CacheCreationInputTokens = min(u.CacheCreationInputTokens, minPositiveCacheLimit(policy.FinalCacheCreationMaxTokens))
 	}
-	if cfg.Kind == CacheStrategyKindToolPlus {
+	if cfg.Kind == CacheStrategyKindToolPlus && !p.compensationActive() {
 		shape, unshaped, _ := p.selectedPlusProfile()
 		if !unshaped {
 			u.InputTokens = min(u.InputTokens, minPositiveCacheLimit(shape.Input.MaxTokens))
@@ -101,39 +106,41 @@ func (p *cacheEmulationPlan) enforceUsageLimits(u *ClaudeUsage, raw ClaudeUsage)
 			}
 		}
 	}
-	if cfg.CreationControl.Enabled {
+	if cfg.Kind == CacheStrategyKindBounded && cfg.CreationControl.Enabled {
 		if p.creationControlDecision.enabled {
 			u.CacheCreationInputTokens = min(u.CacheCreationInputTokens, max(p.creationControlDecision.allowed, 0))
 		}
 		u.CacheCreationInputTokens = min(u.CacheCreationInputTokens, minPositiveCacheLimit(cfg.CreationControl.MaxCreationTokensPerEvent))
 	}
-	u.CacheCreationInputTokens = min(u.CacheCreationInputTokens, minPositiveCacheLimit(cfg.MaxNewCreationTokensPerRequest))
-	if policy.CacheCreation.Mode == CacheUsageFieldSampleMax && policy.CacheCreation.MaxTokens > 0 {
-		u.CacheCreationInputTokens = min(u.CacheCreationInputTokens, policy.CacheCreation.MaxTokens)
-	}
-	if policy.Output.Mode == CacheUsageFieldSampleMax && policy.Output.MaxTokens > 0 {
-		u.OutputTokens = min(u.OutputTokens, policy.Output.MaxTokens)
+	if !p.compensationActive() {
+		u.CacheCreationInputTokens = min(u.CacheCreationInputTokens, minPositiveCacheLimit(cfg.MaxNewCreationTokensPerRequest))
+		for _, field := range []struct {
+			value  *int
+			policy CacheUsageFieldPolicy
+			cache  bool
+		}{
+			{&u.OutputTokens, policy.Output, false},
+			{&u.CacheReadInputTokens, policy.CacheRead, true},
+			{&u.CacheCreationInputTokens, policy.CacheCreation, true},
+		} {
+			if explicit && field.cache {
+				continue
+			}
+			switch field.policy.Mode {
+			case CacheUsageFieldSampleMax:
+				*field.value = min(*field.value, minPositiveCacheLimit(field.policy.MaxTokens))
+			case CacheUsageFieldSampleTarget:
+				if field.policy.TargetTokens > 0 {
+					*field.value = min(*field.value, safeScaledTokenLimit(field.policy.TargetTokens, field.policy.NormalMaxMultiplier))
+				}
+			}
+		}
 	}
 	if policy.Input.Mode == CacheUsageFieldSampleMax && policy.Input.MaxTokens > 0 {
 		u.InputTokens = min(u.InputTokens, policy.Input.MaxTokens)
 	}
-	if !explicit && policy.CacheRead.Mode == CacheUsageFieldSampleMax && policy.CacheRead.MaxTokens > 0 {
-		u.CacheReadInputTokens = min(u.CacheReadInputTokens, policy.CacheRead.MaxTokens)
-	}
-	for _, field := range []struct {
-		value  *int
-		policy CacheUsageFieldPolicy
-		cache  bool
-	}{
-		{&u.InputTokens, policy.Input, false}, {&u.OutputTokens, policy.Output, false},
-		{&u.CacheReadInputTokens, policy.CacheRead, true}, {&u.CacheCreationInputTokens, policy.CacheCreation, true},
-	} {
-		if explicit && field.cache {
-			continue
-		}
-		if field.policy.Mode == CacheUsageFieldSampleTarget && field.policy.TargetTokens > 0 {
-			*field.value = min(*field.value, safeScaledTokenLimit(field.policy.TargetTokens, field.policy.NormalMaxMultiplier))
-		}
+	if policy.Input.Mode == CacheUsageFieldSampleTarget && policy.Input.TargetTokens > 0 {
+		u.InputTokens = min(u.InputTokens, safeScaledTokenLimit(policy.Input.TargetTokens, policy.Input.NormalMaxMultiplier))
 	}
 	// Shrink the three buckets together so a hot request remains a cache hit at the model boundary.
 	u.InputTokens = min(u.InputTokens, cacheAbsoluteMaxInputTokens)

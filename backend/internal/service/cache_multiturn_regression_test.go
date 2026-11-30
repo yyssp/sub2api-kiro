@@ -705,14 +705,11 @@ func TestSampleMaxJitterSpreadsCappedValues(t *testing.T) {
 		}, maxTokens*2, 9),
 		"同一 seed 的 sample_max 触顶抖动必须稳定")
 
-	require.Equal(t, 99, projectUsageField(CacheUsageFieldPolicy{
-		Mode:      CacheUsageFieldSampleMax,
-		MaxTokens: maxTokens,
-	}, 99, 3), "未触顶值必须原样返回")
-	require.Equal(t, maxTokens, projectUsageField(CacheUsageFieldPolicy{
-		Mode:      CacheUsageFieldSampleMax,
-		MaxTokens: maxTokens,
-	}, maxTokens, 3), "刚好等于上限时不应额外扣减")
+	for _, current := range []int{99, maxTokens} {
+		got := projectUsageField(CacheUsageFieldPolicy{Mode: CacheUsageFieldSampleMax, MaxTokens: maxTokens}, current, 3)
+		require.Positive(t, got)
+		require.Less(t, got, current, "source sampling also samples values below the configured ceiling")
+	}
 	require.Zero(t, projectUsageField(CacheUsageFieldPolicy{
 		Mode:      CacheUsageFieldSampleMax,
 		MaxTokens: maxTokens,
