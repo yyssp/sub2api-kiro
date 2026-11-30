@@ -1,6 +1,6 @@
 # 内置关键词可查看与选择
 
-状态：In Progress；模式：execute-ready；分支：feature/selectable-builtin-keywords；基线：005后的2ue。
+状态：Done；模式：status-update；分支：feature/selectable-builtin-keywords；基线：005后的2ue。
 
 范围：分组安全策略的126条内置词展示、搜索/分类、逐条和筛选项批量启停。全局内置选择对所有开启分组安全策略的分组生效；自定义全局/分组词独立。默认保持全部启用，用户可全关；不自动改变生产选择和分组开关。解释内容审核按全部/指定分组工作，Anthropic/Gemini/OpenAI入口均接入。
 
@@ -10,4 +10,4 @@
 
 已完成后端、列表/搜索/分类/逐条及批量控制、规则及故障测试、12次真实HTTP和真实Chrome。证据见 [validation.md](validation.md)。
 
-Active TODO：累计合入2ue，发布并升级17，线上只读核对选择与原有配置。
+已累计合入2ue并发布 [v0.2.26-kiro-006](https://github.com/yyssp/sub2api-kiro/releases/tag/v0.2.26-kiro-006)，17的sk已升级，healthy；35条缓存策略、账号、分组、内置选择、自定义词库及三个网络保持，其他容器未改变。正式域名126词查看、搜索、分类、外点关闭、390px布局通过，无配置写入。无后续阻塞。

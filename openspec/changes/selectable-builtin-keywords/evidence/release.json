@@ -1,0 +1,17 @@
+{
+  "version": "v0.2.26-kiro-006",
+  "commit": "10062d6851aa4f011eaab9e725edd6e0413d97b2",
+  "image": "ghcr.io/yyssp/sub2api:0.2.26-kiro-006",
+  "manifest": "sha256:32b40966c9c0e183fd87b8925b2fc80ecaac984fa9c0fbd574ecb2ee9d0708ef",
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "release_run": 46340711602,
+  "release_success": true,
+  "code_ci_run": 46340322520,
+  "code_ci_success": true,
+  "security_run": 46340711559,
+  "security_success": true,
+  "arm64_version_verified": true
+}

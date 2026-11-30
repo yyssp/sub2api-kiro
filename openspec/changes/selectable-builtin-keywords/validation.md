@@ -19,3 +19,10 @@
 
 累计回归：原分组会话/解封/请求模式四组HTTP通过（12放行请求，拒绝无usage）；Groq safe/unsafe/error三态通过，仅safe进入生成上游。
 全部14种平台/缓存策略组合 × 冷/热 × JSON/SSE，共56次请求wire/db/cost一致，0失败、0清理失败。
+
+## 发布与升级
+
+- 累计版本 `v0.2.26-kiro-006` @ `10062d6851aa4f011eaab9e725edd6e0413d97b2`，代码与独立功能提交一致，包含005全部能力。[Release及镜像](evidence/release.json)成功；amd64/arm64清单及本地正式arm64镜像版本核对通过。
+- 功能代码CI [46340322520](https://github.com/yyssp/sub2api-kiro/actions/runs/46340322520)单测、集成、lint、前端、部署脚本全部成功；正式tag安全扫描成功。
+- [17升级](evidence/upgrade-0.2.26-kiro-006-verification.json)仅kiro-app，healthy；配置含自定义词库和默认归一化后的内置启停前后一致，其他容器和网络保持。[线上API核对](evidence/post-upgrade-006-verification.json)：126条内置词enabled字段齐全、全部保持启用；35条缓存策略与Gemini适配参数保留。
+- [正式域名浏览器](evidence/production-browser.json)：126条、现有选择、搜索、类别、外点收起、390px无溢出、0页面错误，配置写入0。

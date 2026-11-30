@@ -1,0 +1,14 @@
+{
+  "actualApi": true,
+  "words": 126,
+  "initialSelectionPreserved": true,
+  "search": true,
+  "category": true,
+  "outsideClose": true,
+  "mobile": {
+    "viewport": 390,
+    "scroll": 390
+  },
+  "configWrites": 0,
+  "errors": []
+}
