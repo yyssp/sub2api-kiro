@@ -1,0 +1,50 @@
+{
+  "version": "0.2.26-kiro-007",
+  "strategies": 35,
+  "anthropic": 28,
+  "gemini": 7,
+  "gemini_ids_and_limits_verified": true,
+  "statistics_checks": [
+    {
+      "dimension": "account",
+      "requests": 44,
+      "comparable_requests": 44,
+      "metrics_present": true,
+      "aggregate_consistent": true
+    },
+    {
+      "dimension": "group",
+      "requests": 44,
+      "comparable_requests": 44,
+      "metrics_present": true,
+      "aggregate_consistent": true
+    }
+  ],
+  "security_groups": [
+    {
+      "id": 2,
+      "enabled": false,
+      "mode": "block_session"
+    },
+    {
+      "id": 3,
+      "enabled": false,
+      "mode": "block_session"
+    },
+    {
+      "id": 4,
+      "enabled": false,
+      "mode": "block_session"
+    },
+    {
+      "id": 1,
+      "enabled": false,
+      "mode": "block_session"
+    }
+  ],
+  "builtin": {
+    "count": 126,
+    "enabled": 126,
+    "fields_present": true
+  }
+}

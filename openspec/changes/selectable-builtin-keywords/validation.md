@@ -33,3 +33,5 @@
 
 新增隐藏词/零搜索结果两项回归，面板6项+i18n3项共9项通过，ESLint通过。[真实Chrome与管理API](evidence/all-controls-browser.json)验证搜索单词后全部关闭126条、刷新持久化、无搜索结果时全部开启126条、搜索/分类及390px布局，测试结束恢复隔离环境原始选择。
 全量按钮提交完整126条，而非仅提交页面中看起来变化的条目；真实浏览器断言更新接口updated=126，搜索单词及无结果两种情况下均通过。最终生产构建通过。后端、部署和workflow相对006没有代码差异。
+
+007 Release 46343387158成功，manifest sha256:ad732a9633c840264e74d143facb743cceb0f00fca0c57efbc56c50208c037af；功能代码CI 46343130595全成功。17升级及官方域名只读页面证据见evidence/*007*和all-controls-production-browser.json。
