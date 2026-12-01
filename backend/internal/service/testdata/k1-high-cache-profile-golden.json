@@ -1,0 +1,258 @@
+[
+  {
+    "blocks": [
+      {
+        "canonical": "{\"kind\":\"request_prelude\",\"tool_choice\":null}",
+        "cumulative": 16,
+        "fingerprint": "effa2b2a76ec7fa7e4c2ca42ea900110dcee649066676622c648917073787816",
+        "message_end": false,
+        "tokens": 16,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"block\":{\"text\":\"hello\",\"type\":\"text\"},\"kind\":\"message\",\"role\":\"user\"}",
+        "cumulative": 42,
+        "fingerprint": "1501149cd545d5e6dc0bdf441bf75183f302527abb52eec83ba519b553c8d2c2",
+        "message_end": true,
+        "tokens": 26,
+        "ttl": null
+      }
+    ],
+    "body": {
+      "messages": [
+        {
+          "content": "hello",
+          "role": "user"
+        }
+      ],
+      "model": "claude-sonnet-4-6"
+    }
+  },
+  {
+    "blocks": [
+      {
+        "canonical": "{\"kind\":\"request_prelude\",\"tool_choice\":{\"type\":\"auto\"}}",
+        "cumulative": 21,
+        "fingerprint": "09850d0513643dbc43128915cab82fc0ec73b53f1fbe032d404cb0b758955dc9",
+        "message_end": false,
+        "tokens": 21,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"description\":\"\",\"input_schema\":{\"type\":\"object\"},\"kind\":\"tool\",\"max_uses\":null,\"name\":\"fetch\",\"type\":null}",
+        "cumulative": 61,
+        "fingerprint": "df7d4e7c0ea0c0d2d1fe6a7110e05a3f5863848382fe42d236f787cf14d265e2",
+        "message_end": false,
+        "tokens": 40,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"block\":{\"text\":\"policy\",\"type\":\"text\"},\"kind\":\"system\"}",
+        "cumulative": 82,
+        "fingerprint": "cc84433ac9d79a652f8d076d47de6d562543cc445f178aae617b486d8084e756",
+        "message_end": false,
+        "tokens": 21,
+        "ttl": 3600
+      },
+      {
+        "canonical": "{\"block\":{\"content\":\"<ok>\",\"tool_use_id\":null,\"type\":\"tool_result\"},\"kind\":\"message\",\"role\":\"user\"}",
+        "cumulative": 119,
+        "fingerprint": "d9e4c66af96bc12c96b553ec1bbf169a021ef97b20b685ba2373b9e87016e5df",
+        "message_end": true,
+        "tokens": 37,
+        "ttl": null
+      }
+    ],
+    "body": {
+      "messages": [
+        {
+          "content": [
+            {
+              "content": "<ok>",
+              "tool_use_id": "toolu_volatile",
+              "type": "tool_result"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "claude-sonnet-4-6",
+      "system": [
+        {
+          "text": " x-anthropic-billing-header: hidden"
+        },
+        {
+          "cache_control": {
+            "ttl": "2h",
+            "type": "ephemeral"
+          },
+          "text": "policy"
+        }
+      ],
+      "tool_choice": {
+        "type": "auto"
+      },
+      "tools": [
+        {
+          "input_schema": {
+            "type": "object"
+          },
+          "name": "fetch"
+        }
+      ]
+    }
+  },
+  {
+    "blocks": [
+      {
+        "canonical": "{\"kind\":\"request_prelude\",\"tool_choice\":null}",
+        "cumulative": 16,
+        "fingerprint": "effa2b2a76ec7fa7e4c2ca42ea900110dcee649066676622c648917073787816",
+        "message_end": false,
+        "tokens": 16,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"description\":\"description\",\"input_schema\":{\"properties\":{\"n\":{\"minimum\":1.5}}},\"kind\":\"tool\",\"max_uses\":3,\"name\":\"tool\",\"type\":\"custom\"}",
+        "cumulative": 67,
+        "fingerprint": "ca104321f6ddc4e86b20c759e327656b60165ca0aa54a8bbb2167684f28bc035",
+        "message_end": false,
+        "tokens": 51,
+        "ttl": 3600
+      },
+      {
+        "canonical": "{\"block\":{\"text\":\"中文系统 <&\",\"type\":\"text\"},\"kind\":\"system\"}",
+        "cumulative": 94,
+        "fingerprint": "c3a28910ff7c766ae123ee24d4dddb5de1ce0fc8ac81e9d07392375416d2161a",
+        "message_end": false,
+        "tokens": 27,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"block\":{\"id\":null,\"thinking\":\"think\",\"type\":\"thinking\"},\"kind\":\"message\",\"role\":\"assistant\"}",
+        "cumulative": 129,
+        "fingerprint": "4dfc0b5a131a33f298ec7e70c9df684005b76871b67bdd3ac8798d5bd1a67fe5",
+        "message_end": false,
+        "tokens": 35,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"block\":{\"id\":null,\"input\":{\"array\":[null,true,42],\"input_index\":4,\"requestId\":null},\"type\":\"tool_use\"},\"kind\":\"message\",\"role\":\"assistant\"}",
+        "cumulative": 181,
+        "fingerprint": "48d12d049c51281741ede3de08693333277cd901e3f63b713372253a45f7e947",
+        "message_end": true,
+        "tokens": 52,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"block\":{\"text\":\"tail\",\"type\":\"text\"},\"kind\":\"message\",\"role\":\"user\"}",
+        "cumulative": 207,
+        "fingerprint": "1b7a0a5083ea821550e86e54c0906abc209b5bddd7018ca79b4203afdbb830cd",
+        "message_end": true,
+        "tokens": 26,
+        "ttl": 300
+      }
+    ],
+    "body": {
+      "messages": [
+        {
+          "content": [
+            {
+              "id": "msg_123",
+              "thinking": "think",
+              "type": "thinking"
+            },
+            {
+              "id": "toolu_123",
+              "input": {
+                "array": [
+                  null,
+                  true,
+                  42
+                ],
+                "input_index": 4,
+                "requestId": "req_123"
+              },
+              "type": "tool_use"
+            }
+          ],
+          "role": "assistant"
+        },
+        {
+          "content": [
+            {
+              "cache_control": {
+                "ttl": "5m",
+                "type": "ephemeral"
+              },
+              "text": "tail",
+              "type": "text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "claude-opus-4-6",
+      "system": "中文系统 <&",
+      "tools": [
+        {
+          "cache_control": {
+            "ttl": 301,
+            "type": "ephemeral"
+          },
+          "description": "description",
+          "input_schema": {
+            "properties": {
+              "n": {
+                "minimum": 1.5
+              }
+            }
+          },
+          "max_uses": 3,
+          "name": "tool",
+          "type": "custom"
+        }
+      ]
+    }
+  },
+  {
+    "blocks": [
+      {
+        "canonical": "{\"kind\":\"request_prelude\",\"tool_choice\":null}",
+        "cumulative": 16,
+        "fingerprint": "effa2b2a76ec7fa7e4c2ca42ea900110dcee649066676622c648917073787816",
+        "message_end": false,
+        "tokens": 16,
+        "ttl": null
+      },
+      {
+        "canonical": "{\"block\":{\"text\":\"text outside array\",\"type\":\"text\"},\"kind\":\"message\",\"role\":\"user\"}",
+        "cumulative": 47,
+        "fingerprint": "ac684447683f78f5a68b461a6db9ce3198e56a48343a6030f0f5a26784762890",
+        "message_end": true,
+        "tokens": 31,
+        "ttl": 300
+      }
+    ],
+    "body": {
+      "messages": [
+        {
+          "content": null,
+          "role": "assistant"
+        },
+        {
+          "content": {
+            "cache_control": {
+              "ttl": "bad",
+              "type": "ephemeral"
+            },
+            "text": "text outside array",
+            "type": "text"
+          },
+          "role": "user"
+        }
+      ],
+      "model": "claude-sonnet-4-6"
+    }
+  }
+]

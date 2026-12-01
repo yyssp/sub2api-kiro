@@ -10,6 +10,7 @@ import (
 	"hash/fnv"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,6 +76,8 @@ type cacheTracker struct {
 type cacheControlState struct {
 	lastUsedAt              time.Time
 	retention               time.Duration
+	idleExpiryConfigured    bool
+	idleExpirySeconds       int
 	successfulRequests      int
 	successfulSinceCreation int
 	lastCreationAt          time.Time
@@ -128,6 +131,9 @@ type cacheEmulationPlan struct {
 	nonStream               bool
 	usagePolicy             CacheUsagePolicy
 	creationControlDecision cacheCreationControlDecision
+	creationControlKey      uint64
+	highCacheComputed       *cacheEmulationUsage
+	highCacheComputedTotal  int
 	committed               atomic.Bool
 }
 
@@ -159,6 +165,16 @@ func (p *cacheEmulationPlan) result() *cacheEmulationUsage {
 // but using it alone for usage projection made every capped turn emit the same
 // jittered number. Mixing the canonical request body keeps retries stable while
 // allowing successive turns and independent sessions to vary.
+func (p *cacheEmulationPlan) controlKey() uint64 {
+	if p == nil {
+		return 0
+	}
+	if p.creationControlKey != 0 {
+		return p.creationControlKey
+	}
+	return p.cacheKey
+}
+
 func (p *cacheEmulationPlan) usageSeed() uint64 {
 	if p == nil {
 		return 0
@@ -176,15 +192,17 @@ func (p *cacheEmulationPlan) commit() {
 	globalCacheTracker.update(p.cacheKey, p.profile, p.remote)
 	if normalizeCacheProtocol(p.policyConfig().Protocol) == PlatformAnthropic && p.policyConfig().Kind == CacheStrategyKindBounded && p.policyConfig().HitShaping.CostFloorTopUpInput && p.creationAllowed() {
 		globalCacheTracker.mu.Lock()
-		state := globalCacheTracker.controls[p.cacheKey]
+		state := globalCacheTracker.controls[p.controlKey()]
 		if p.costFloor > 0 {
 			state.costDeficit = math.Min(math.Max(0, state.costDeficit+p.costFloor-p.costReported), math.Max(state.costDeficit, p.costFloor*100))
 		}
-		globalCacheTracker.controls[p.cacheKey] = state
+		globalCacheTracker.controls[p.controlKey()] = state
 		globalCacheTracker.mu.Unlock()
 	}
-	if p.creationControlDecision.enabled {
-		globalCacheTracker.recordSuccess(p.cacheKey, p.creationControlDecision.attempted,
+	if p.highCacheComputed != nil {
+		p.commitHighCacheCreation()
+	} else if p.creationControlDecision.enabled {
+		globalCacheTracker.recordSuccess(p.controlKey(), p.creationControlDecision.attempted,
 			p.creationControlDecision.allowed)
 	}
 }
@@ -837,6 +855,15 @@ func effectiveMinCacheableTokens(group *Group, model string) int {
 	return cacheModelMinimum(policy, model)
 }
 
+// Generic k1 profiles require a breakpoint, but apply the minimum to their full target later.
+func cacheProfileBuildMinimum(group *Group, model string) int {
+	policy, enabled := effectiveCacheStrategyConfig(group)
+	if enabled && (policy.Kind == CacheStrategyKindPrefix || policy.Kind == CacheStrategyKindBounded) {
+		return 0
+	}
+	return effectiveMinCacheableTokens(group, model)
+}
+
 func (s *GatewayService) prepareCacheEmulationUsage(ctx context.Context, account *Account, group *Group, body []byte, model string, inputTokens int) *cacheEmulationPlan {
 	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && cfg.Kind == CacheStrategyKindUsageMultiplier && cacheProtocolMatches(cfg.Protocol, "anthropic_messages") {
 		return usageMultiplierPlan(cfg, body, model, "anthropic_messages")
@@ -848,8 +875,15 @@ func (s *GatewayService) prepareCacheEmulationUsage(ctx context.Context, account
 	if group == nil || account == nil || account.ID <= 0 || len(body) == 0 {
 		return nil
 	}
-	minCacheable := effectiveMinCacheableTokens(group, model)
-	profile, ok := buildCacheProfileWithMin(ctx, s.kiroMeteringAlgorithm(ctx), body, model, inputTokens, minCacheable)
+	minCacheable := cacheProfileBuildMinimum(group, model)
+	policy, enabled := effectiveCacheStrategyConfig(group)
+	var profile *cacheProfile
+	var ok bool
+	if enabled && (policy.Kind == CacheStrategyKindPrefix || policy.Kind == CacheStrategyKindBounded) {
+		profile, ok = buildK1HighCacheProfile(body, model, inputTokens)
+	} else {
+		profile, ok = buildCacheProfileWithMin(ctx, s.kiroMeteringAlgorithm(ctx), body, model, inputTokens, minCacheable)
+	}
 	if !ok {
 		return cacheIneligiblePlan(group, body)
 	}
@@ -869,7 +903,7 @@ func (s *GatewayService) prepareResponsesCacheUsage(ctx context.Context, account
 	if group == nil || account == nil || account.ID <= 0 || len(body) == 0 {
 		return nil
 	}
-	minCacheable := effectiveMinCacheableTokens(group, model)
+	minCacheable := cacheProfileBuildMinimum(group, model)
 	profile, ok := buildResponsesCacheProfileWithMin(ctx, body, model, inputTokens, minCacheable)
 	if !ok {
 		return cacheIneligiblePlan(group, body)
@@ -890,7 +924,7 @@ func (s *GatewayService) prepareChatCompletionsCacheUsage(ctx context.Context, a
 	if group == nil || account == nil || account.ID <= 0 || len(body) == 0 {
 		return nil
 	}
-	minCacheable := effectiveMinCacheableTokens(group, model)
+	minCacheable := cacheProfileBuildMinimum(group, model)
 	profile, ok := buildChatCompletionsCacheProfileWithMin(ctx, body, model, inputTokens, minCacheable)
 	if !ok {
 		return cacheIneligiblePlan(group, body)
@@ -933,6 +967,10 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 	if cacheKey == 0 {
 		return nil
 	}
+	creationControlKey := cacheKey
+	if usesHighCacheTarget(policy) {
+		creationControlKey = cacheCreationControlKey(account, group, profile.protocolFamily, profile.model, profile.rawBody, scopeClient, apiKeyID)
+	}
 	var remote KiroCacheEmulationRemoteStore
 	if account.Platform == PlatformKiro && policy.Kind != CacheStrategyKindStableSegment {
 		remote = s.kiroCacheEmulationRemoteStore()
@@ -968,11 +1006,55 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 		CacheCreation5mInputTokens: result.CacheCreation5mInputTokens,
 		CacheCreation1hInputTokens: result.CacheCreation1hInputTokens,
 	}
+	// High-cache kinds report kiro.rs CacheSimulation::to_usage: the target is
+	// CacheAmplification::apply(raw) × effective ratio, a hit keeps its
+	// unamplified read and the difference lands on creation, and the real input
+	// stays uncached on top (total = raw + read + creation). Creation control
+	// then sees the amplified creation, matching the source order (amplify,
+	// then control). The committed write set above stays unamplified because it
+	// describes real prefix state.
+	highCacheTotal := 0
+	var highCacheComputed *cacheEmulationUsage
+	if usesHighCacheTarget(policy) {
+		// The hit shape (partial / full / cold) comes from the tracker candidate,
+		// as compute_with_bounds feeds it to to_target_ratio_usage. sk's own
+		// per-request creation limits have no current_high_cache counterpart in
+		// the source; they apply to the targeted creation afterwards so a
+		// suppressed write cannot turn a partial hit into a full-target read.
+		seed, _ := cacheProfileSourceSeed(profile)
+		basis := cacheAmplifiedTotal(policy, profile.runtimeInputTokens, seed)
+		candidate := &cacheEmulationUsage{
+			CacheReadInputTokens:       rawReadTokens,
+			CacheCreationInputTokens:   result.CacheCreationInputTokens,
+			CacheCreation5mInputTokens: result.CacheCreation5mInputTokens,
+			CacheCreation1hInputTokens: result.CacheCreation1hInputTokens,
+		}
+		applyHighCacheTarget(candidate, profile.runtimeInputTokens, basis, cacheEffectiveTargetRatio(policy.CoverageRatio, profile))
+		highCacheTotal = max(profile.runtimeInputTokens, 0) + candidate.CacheReadInputTokens + candidate.CacheCreationInputTokens
+		write := candidate.CacheCreationInputTokens
+		if policy.MaxNewCreationTokensPerRequest > 0 {
+			write = min(write, policy.MaxNewCreationTokensPerRequest)
+		}
+		if !policy.IncrementalCreateEnabled && candidate.CacheReadInputTokens > 0 {
+			write = 0
+		}
+		controlUsage = candidate
+		setCreationControlUsage(controlUsage, write)
+		if normalizeCacheProtocol(policy.Protocol) == PlatformAnthropic {
+			computed := *controlUsage
+			highCacheComputed = &computed
+		}
+	}
 	creationControl := policy.CreationControl
 	if policy.Kind == CacheStrategyKindToolPlus {
 		creationControl = CacheCreationControl{}
 	}
-	creationControlDecision := applyCacheCreationControl(cacheKey, creationControl, controlUsage)
+	var creationControlDecision cacheCreationControlDecision
+	if highCacheComputed != nil {
+		creationControlDecision = previewHighCacheCreationControl(creationControlKey, creationControl, controlUsage)
+	} else {
+		creationControlDecision = applyCacheCreationControl(creationControlKey, creationControl, controlUsage)
+	}
 	rawCreationTokens = controlUsage.CacheCreationInputTokens
 	if rawCreationTokens <= 0 {
 		controlUsage.CacheCreation5mInputTokens = 0
@@ -987,7 +1069,7 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 			controlUsage.CacheCreation1hInputTokens,
 			rawCreationTokens,
 		)
-	result.CacheReadInputTokens = rawReadTokens
+	result.CacheReadInputTokens = controlUsage.CacheReadInputTokens
 	result.CacheCreationInputTokens = rawCreationTokens
 	result.CacheCreation5mInputTokens = controlUsage.CacheCreation5mInputTokens
 	result.CacheCreation1hInputTokens = controlUsage.CacheCreation1hInputTokens
@@ -1012,6 +1094,13 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 	if reportedTotal <= 0 {
 		reportedTotal = inputTokens
 	}
+	if highCacheTotal > 0 {
+		// Suppressed creation reflows into input exactly like
+		// with_allowed_creation's input += suppressed, because the total keeps
+		// the pre-control creation.
+		reportedTotal = highCacheTotal
+		profile.reportedInputTokens = highCacheTotal
+	}
 	if policy.Kind == CacheStrategyKindStableSegment {
 		realInput := max(profile.runtimeInputTokens-result.CacheReadInputTokens-result.CacheCreationInputTokens, 0)
 		if profile.runtimeInputTokens >= policy.ScaleMinInputTokens && policy.TokenScale > 1 {
@@ -1034,11 +1123,14 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 		// A ratio-disabled or otherwise non-reportable plan must not advance the
 		// creation controller. There was no observable cache write to account for.
 		creationControlDecision = cacheCreationControlDecision{}
+		highCacheComputed = nil
 	}
 	plan := &cacheEmulationPlan{
 		usage: result, cacheKey: cacheKey, profile: profile, remote: remote, usagePolicy: policy.Usage,
 		nonStream:               !requestBodyWantsStream(profile.rawBody),
 		creationControlDecision: creationControlDecision,
+		creationControlKey:      creationControlKey,
+		highCacheComputed:       highCacheComputed, highCacheComputedTotal: highCacheTotal,
 	}
 	if s.billingService != nil {
 		resolver := NewModelPricingResolver(s.channelService, s.billingService)
@@ -1058,6 +1150,125 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 // false，与各网关「默认非流式」的行为一致。
 func requestBodyWantsStream(body []byte) bool {
 	return gjson.GetBytes(body, "stream").Bool()
+}
+
+// usesHighCacheTarget reports whether the kind follows kiro.rs's high-cache
+// simulation (PromptCacheStrategyType::uses_high_cache_simulation:
+// current_high_cache and bounded_high_cache). Those kinds report
+// CacheSimulation::to_target_ratio_usage: the real input stays uncached and the
+// cached buckets come on top of it, sized from the amplified basis.
+func usesHighCacheTarget(policy CacheStrategyConfig) bool {
+	return policy.Kind == CacheStrategyKindPrefix || policy.Kind == CacheStrategyKindBounded
+}
+
+// cacheAmplificationMaxTokenScale is CacheAmplification::MAX_TOKEN_SCALE.
+const cacheAmplificationMaxTokenScale = 3.0
+
+// cacheAmplifiedTotal is kiro.rs CacheAmplification::new + apply
+// (src/anthropic/cache.rs:1717-1790) for both protocols: below
+// scale_min_input_tokens the total is unchanged; otherwise it is scaled, never
+// below the base, and above max_simulated_input_tokens it is held under a soft
+// cap that subtracts the deterministic cap_jitter. reported_input_min/max are
+// not part of the source amplification and must not be applied here.
+func cacheAmplifiedTotal(cfg CacheStrategyConfig, rawTotal int, seed uint64) int {
+	scale := cfg.TokenScale
+	if math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
+		scale = 1
+	}
+	scale = math.Min(math.Max(scale, 1), cacheAmplificationMaxTokenScale)
+	maxSimulated := max(cfg.MaxSimulatedInputTokens, 0)
+	jitterMin, jitterMax := max(cfg.CapJitterMinTokens, 0), max(cfg.CapJitterMaxTokens, 0)
+	if jitterMin > jitterMax {
+		jitterMin, jitterMax = jitterMax, jitterMin
+	}
+	base := max(rawTotal, 0)
+	if base <= 1 || base < max(cfg.ScaleMinInputTokens, 0) {
+		return base
+	}
+	scaled := max(cacheRounded(float64(base)*scale), base)
+	if maxSimulated <= 1 || scaled <= maxSimulated {
+		return scaled
+	}
+	jitter := 0
+	if jitterMax > 0 {
+		relative := int(math.Round(float64(maxSimulated) * 0.08))
+		maxJitter := max(min(jitterMax, relative, maxSimulated-1), 0)
+		if maxJitter > 0 {
+			minJitter := max(min(jitterMin, maxJitter), 0)
+			jitter = minJitter + int(seed%uint64(maxJitter-minJitter+1))
+		}
+	}
+	softCap := min(max(maxSimulated-jitter, 1), maxSimulated)
+	return min(scaled, softCap)
+}
+
+// cacheProfileSourceSeed is PromptCacheProfile::cache_jitter_seed: the first
+// eight bytes (big endian) of the last lookup point's prefix fingerprint. The
+// high-cache source profile looks up every block, so the last block is used.
+func cacheProfileSourceSeed(profile *cacheProfile) (uint64, bool) {
+	if profile == nil || len(profile.blocks) == 0 {
+		return 0, false
+	}
+	fp := profile.blocks[len(profile.blocks)-1].prefixFingerprint
+	return binary.BigEndian.Uint64(fp[:8]), true
+}
+
+// cacheTargetReadRatioSpread is TARGET_READ_RATIO_SPREAD (prompt_cache.rs:18).
+const cacheTargetReadRatioSpread = 0.03
+
+// cacheEffectiveTargetRatio is effective_cache_read_ratio
+// (prompt_cache.rs:1865): the configured ratio is spread ±0.03 by the
+// profile fingerprint, inside [0, 0.99]. Without a fingerprint the unit is 0.5.
+func cacheEffectiveTargetRatio(target float64, profile *cacheProfile) float64 {
+	target = math.Min(math.Max(target, 0), 0.99)
+	if target <= 0 {
+		return 0
+	}
+	low, high := math.Max(target-cacheTargetReadRatioSpread, 0), math.Min(target+cacheTargetReadRatioSpread, 0.99)
+	if high <= low {
+		return low
+	}
+	unit := 0.5
+	if seed, ok := cacheProfileSourceSeed(profile); ok {
+		unit = float64(seed) / float64(math.MaxUint64)
+	}
+	// The explicit conversion keeps arm64 from fusing this into an FMA, which
+	// would differ from Rust in the last bit.
+	return low + float64(unit*(high-low))
+}
+
+// applyHighCacheTarget is CacheSimulation::to_target_ratio_usage
+// (cache.rs:2106): the cached target is cache_basis × ratio; a partial hit
+// keeps its unamplified read and the difference becomes creation, a full hit
+// reads the whole target, a cold request writes it. Any 1h creation in the
+// candidate moves the whole creation to 1h.
+func applyHighCacheTarget(usage *cacheEmulationUsage, rawInput, basis int, ratio float64) {
+	if usage == nil {
+		return
+	}
+	read, write := max(usage.CacheReadInputTokens, 0), max(usage.CacheCreationInputTokens, 0)
+	hour := usage.CacheCreation1hInputTokens > 0
+	target := 0
+	if rawInput > 1 {
+		target = cacheRounded(float64(max(basis, 0)) * math.Min(math.Max(ratio, 0), 0.99))
+	}
+	switch {
+	case rawInput <= 1:
+		read, write = 0, 0
+	case read > 0 && write > 0:
+		read = min(read, target)
+		write = target - read
+	case read > 0:
+		read = target
+	case write > 0:
+		write = target
+	}
+	usage.CacheReadInputTokens = read
+	usage.CacheCreationInputTokens = write
+	usage.CacheCreation5mInputTokens, usage.CacheCreation1hInputTokens = write, 0
+	if hour {
+		usage.CacheCreation5mInputTokens, usage.CacheCreation1hInputTokens = 0, write
+	}
 }
 
 // uncachedInputBand describes the range the reported uncached input_tokens is
@@ -1177,6 +1388,9 @@ func limitCacheProfileWriteSet(profile *cacheProfile, readTokens, creationTokens
 		return 0
 	}
 	limit := max(readTokens, 0) + max(creationTokens, 0)
+	if profile.k1HighCacheBlocks && limit >= profile.cacheTargetTokens() {
+		return max(profile.cacheTargetTokens()-max(readTokens, 0), 0)
+	}
 	if profile.policy.Kind == CacheStrategyKindStableSegment {
 		filtered := make([]cacheBreakpoint, 0, len(profile.breakpoints))
 		actualTarget := 0
@@ -1232,13 +1446,15 @@ func applyCacheStrategyToProfile(profile *cacheProfile, policy CacheStrategyConf
 	if profile == nil {
 		return
 	}
-	excludeDynamicCacheTail(profile, policy)
+	if !profile.k1HighCacheBlocks {
+		excludeDynamicCacheTail(profile, policy)
+	}
 	if policy.Kind == CacheStrategyKindStableSegment {
 		prepareStableSegmentProfile(profile, policy)
-	} else {
+	} else if !profile.k1HighCacheBlocks {
 		profile.pendingBlocks = filterCacheStrategyBlocks(profile.pendingBlocks, policy)
 	}
-	if policy.BreakpointMode == CacheBreakpointAuto && policy.Kind != CacheStrategyKindStableSegment {
+	if policy.BreakpointMode == CacheBreakpointAuto && policy.Kind != CacheStrategyKindStableSegment && !profile.k1HighCacheBlocks {
 		applyDefaultCacheBreakpoints(profile.pendingBlocks, cacheDefaultTTL)
 		profile.defaultedBreakpoints = true
 	}
@@ -1246,7 +1462,7 @@ func applyCacheStrategyToProfile(profile *cacheProfile, policy CacheStrategyConf
 	// Automatically-derived breakpoints must stop before the current dynamic
 	// user turn. An explicit client cache_control remains authoritative, while
 	// auto/hybrid fallback only caches stable history/system/tool prefixes.
-	if profile.defaultedBreakpoints && !policy.CacheCurrentUserStablePrefix {
+	if profile.defaultedBreakpoints && !policy.CacheCurrentUserStablePrefix && !profile.k1HighCacheBlocks {
 		removeFinalMessageBreakpoints(profile)
 	}
 	runtimeInputTokens := profile.runtimeInputTokens
@@ -1485,18 +1701,34 @@ func rebuildCacheProfile(profile *cacheProfile) {
 	cumulativeTokens := 0
 	var activeTTL *time.Duration
 	seenBreakpoints := make(map[int]struct{})
+	sourceHasher := sha256.New()
 	for index, block := range profile.pendingBlocks {
 		cumulativeTokens += max(block.tokens, 0)
-		blockJSON, err := canonicalJSON(block.value)
+		var blockJSON []byte
+		var err error
+		if profile.k1HighCacheBlocks {
+			blockJSON, err = k1CacheCanonicalJSON(block.value)
+		} else {
+			blockJSON, err = canonicalJSON(block.value)
+		}
 		if err != nil {
 			continue
 		}
-		blockHash := sha256.Sum256(blockJSON)
-		h := sha256.New()
-		_, _ = h.Write(prefixState)
-		_, _ = h.Write(blockHash[:])
-		prefixFingerprint := [32]byte(h.Sum(nil))
-		prefixState = prefixFingerprint[:]
+		var prefixFingerprint [32]byte
+		if profile.k1HighCacheBlocks {
+			_, _ = sourceHasher.Write([]byte(strconv.Itoa(len(blockJSON))))
+			_, _ = sourceHasher.Write([]byte{0})
+			_, _ = sourceHasher.Write(blockJSON)
+			_, _ = sourceHasher.Write([]byte{0})
+			copy(prefixFingerprint[:], sourceHasher.Sum(nil))
+		} else {
+			blockHash := sha256.Sum256(blockJSON)
+			h := sha256.New()
+			_, _ = h.Write(prefixState)
+			_, _ = h.Write(blockHash[:])
+			prefixFingerprint = [32]byte(h.Sum(nil))
+			prefixState = prefixFingerprint[:]
+		}
 		profile.blocks = append(profile.blocks, cacheBlock{prefixFingerprint: prefixFingerprint, cumulativeTokens: cumulativeTokens})
 		if block.breakpointTTL != nil {
 			ttl := minDuration(*block.breakpointTTL, cacheMaxSupportedTTL)
@@ -1557,6 +1789,26 @@ func scaleCacheCreationTTLTokens(tokens5m, tokens1h, scaledTotal int, ratio floa
 	return scaled5m, scaled1h
 }
 
+// kiro.rs prompt_cache.rs:1865-1888 (5b5bfaf4).
+
+func deterministicRatioUnit(p *cacheProfile) float64 {
+	points := p.lookupPoints()
+	if len(points) == 0 {
+		return 0.5
+	}
+	last := points[len(points)-1]
+	if last.blockIndex < 0 || last.blockIndex >= len(p.blocks) {
+		return 0.5
+	}
+	fp := p.blocks[last.blockIndex].prefixFingerprint
+	raw := binary.BigEndian.Uint64(fp[:8])
+	return float64(raw) / float64(math.MaxUint64)
+}
+
+func effectiveCacheReadRatio(p *cacheProfile, targetReadRatio float64) float64 {
+	return cacheEffectiveTargetRatio(targetReadRatio, p)
+}
+
 func scaleCacheTokens(tokens int, ratio float64) int {
 	if tokens <= 0 || ratio <= 0 {
 		return 0
@@ -1568,19 +1820,21 @@ func scaleCacheTokens(tokens int, ratio float64) int {
 }
 
 type cacheProfile struct {
-	committedCacheTokens int
-	totalInputTokens     int
-	runtimeInputTokens   int
-	reportedInputTokens  int
-	minCacheable         int
-	model                string
-	protocolFamily       string
-	rawBody              []byte
-	policy               CacheStrategyConfig
-	policyEnabled        bool
-	defaultedBreakpoints bool
-	preludeCanonical     []byte
-	pendingBlocks        []pendingCacheBlock
+	committedCacheTokens          int
+	totalInputTokens              int
+	runtimeInputTokens            int
+	reportedInputTokens           int
+	minCacheable                  int
+	model                         string
+	protocolFamily                string
+	rawBody                       []byte
+	policy                        CacheStrategyConfig
+	policyEnabled                 bool
+	defaultedBreakpoints          bool
+	k1HighCacheBlocks             bool
+	suppressFirstTurnFallbackRead bool
+	preludeCanonical              []byte
+	pendingBlocks                 []pendingCacheBlock
 	// scaleBreakpointsToInputTokens 决定断点累计值是否归一化到 totalInputTokens 所在的
 	// token 空间，三条协议路径都必须置为 true。
 	//
@@ -2272,12 +2526,46 @@ func (p *cacheProfile) cacheableBreakpoints() []resolvedCacheBreakpoint {
 }
 
 func (p *cacheProfile) lastCacheableBreakpoint() *resolvedCacheBreakpoint {
+	if p == nil {
+		return nil
+	}
+	if p.usesPerBlockLookupPoints() {
+		for i := len(p.breakpoints) - 1; i >= 0; i-- {
+			b := p.breakpoints[i]
+			if b.blockIndex >= 0 && b.blockIndex < len(p.blocks) {
+				return &resolvedCacheBreakpoint{blockIndex: b.blockIndex, cumulativeTokens: p.blocks[b.blockIndex].cumulativeTokens, ttl: b.ttl}
+			}
+		}
+		return nil
+	}
 	breakpoints := p.cacheableBreakpoints()
 	if len(breakpoints) == 0 {
 		return nil
 	}
 	last := breakpoints[len(breakpoints)-1]
 	return &last
+}
+
+func (p *cacheProfile) usesPerBlockLookupPoints() bool {
+	return p != nil && (p.policy.Kind == CacheStrategyKindPrefix || p.policy.Kind == CacheStrategyKindBounded)
+}
+
+func (p *cacheProfile) lookupPoints() []resolvedCacheBreakpoint {
+	if p == nil {
+		return nil
+	}
+	if !p.usesPerBlockLookupPoints() {
+		return p.cacheableBreakpoints()
+	}
+	uniformTTL := cacheDefaultTTL
+	if n := len(p.breakpoints); n > 0 {
+		uniformTTL = p.breakpoints[n-1].ttl
+	}
+	resolved := make([]resolvedCacheBreakpoint, 0, len(p.blocks))
+	for i, block := range p.blocks {
+		resolved = append(resolved, resolvedCacheBreakpoint{blockIndex: i, cumulativeTokens: block.cumulativeTokens, ttl: uniformTTL})
+	}
+	return resolved
 }
 
 func (t *cacheTracker) compute(ctx context.Context, remote KiroCacheEmulationRemoteStore, cacheKey uint64, profile *cacheProfile) *cacheEmulationUsage {
@@ -2290,29 +2578,45 @@ func (t *cacheTracker) compute(ctx context.Context, remote KiroCacheEmulationRem
 		return out
 	}
 	lastBreakpointTokens := profile.cacheTokensForBreakpoint(lastBreakpoint.cumulativeTokens)
+	if profile.usesPerBlockLookupPoints() {
+		lastBreakpointTokens = profile.cacheTargetTokens()
+	}
+	if profile.usesPerBlockLookupPoints() && lastBreakpointTokens <= 0 {
+		return out
+	}
+	if profile.suppressFirstTurnFallbackRead {
+		out.CacheCreationInputTokens = lastBreakpointTokens
+		out.CacheCreation5mInputTokens, out.CacheCreation1hInputTokens = profile.ttlBreakdown(0)
+		return out
+	}
 	now := time.Now()
 	t.mu.Lock()
 	t.pruneLocked(now)
 
 	matchedTokens := 0
+	var refreshed *KiroCacheRemoteEntry
 	if accountEntries := t.entries[cacheKey]; accountEntries != nil {
-		breakpoints := profile.cacheableBreakpoints()
-		// The common case is a hit in one of the newest breakpoints, so keep
-		// the bounded lookback as the fast path. Creation limits can, however,
-		// persist only an older breakpoint (for example the first complete
-		// block of a large request). If the fast path misses, scan the older
-		// breakpoints as a correctness fallback; otherwise a valid cached
-		// prefix would be reported as a cold request solely because the
-		// profile contains more than cachePrefixLookbackLimit boundaries.
+		breakpoints := profile.lookupPoints()
+		perBlock := profile.usesPerBlockLookupPoints()
 		lookup := func(from, to int) bool {
 			for i := from; i >= to; i-- {
 				breakpoint := breakpoints[i]
+				if perBlock && breakpoint.cumulativeTokens < profile.minCacheable {
+					continue
+				}
 				candidate := profile.blocks[breakpoint.blockIndex]
 				entry, ok := accountEntries[candidate.prefixFingerprint]
 				if !ok || !entry.expiresAt.After(now) {
 					continue
 				}
-				// Successful commit refreshes TTL; speculative/failed reads must not keep entries alive.
+				if perBlock {
+					matchedTokens = min(max(entry.tokens, 0), lastBreakpointTokens)
+					entry.lastUsedAt = now
+					entry.expiresAt = now.Add(cacheStateTTL(profile.policy, entry.ttl))
+					accountEntries[candidate.prefixFingerprint] = entry
+					refreshed = &KiroCacheRemoteEntry{Fingerprint: candidate.prefixFingerprint, Tokens: entry.tokens, TTL: cacheStateTTL(profile.policy, entry.ttl)}
+					return true
+				}
 				matchedTokens = profile.cacheTokensForBreakpoint(breakpoint.cumulativeTokens)
 				if profile.policy.Kind == CacheStrategyKindStableSegment {
 					matchedTokens = min(matchedTokens, entry.tokens)
@@ -2331,6 +2635,9 @@ func (t *cacheTracker) compute(ctx context.Context, remote KiroCacheEmulationRem
 		}
 	}
 	t.mu.Unlock()
+	if refreshed != nil && remote != nil {
+		refreshKiroCacheRemote(remote, cacheKey, *refreshed)
+	}
 
 	if matchedTokens == 0 && remote != nil && ctx != nil {
 		matchedTokens = t.lookupRemoteAndBackfill(ctx, remote, cacheKey, profile, now)
@@ -2343,25 +2650,35 @@ func (t *cacheTracker) compute(ctx context.Context, remote KiroCacheEmulationRem
 }
 
 func (t *cacheTracker) lookupRemoteAndBackfill(ctx context.Context, remote KiroCacheEmulationRemoteStore, cacheKey uint64, profile *cacheProfile, now time.Time) int {
-	breakpoints := profile.cacheableBreakpoints()
-	candidates := make([]resolvedCacheBreakpoint, 0, cachePrefixLookbackLimit)
-	fingerprints := make([][32]byte, 0, cachePrefixLookbackLimit)
-	for i, seen := len(breakpoints)-1, 0; i >= 0 && seen < cachePrefixLookbackLimit; i, seen = i-1, seen+1 {
-		breakpoint := breakpoints[i]
-		candidates = append(candidates, breakpoint)
-		fingerprints = append(fingerprints, profile.blocks[breakpoint.blockIndex].prefixFingerprint)
+	perBlock := profile.usesPerBlockLookupPoints()
+	points := profile.lookupPoints()
+	candidates := make([]resolvedCacheBreakpoint, 0, len(points))
+	fingerprints := make([][32]byte, 0, len(points))
+	for i := len(points) - 1; i >= 0; i-- {
+		point := points[i]
+		if perBlock && point.cumulativeTokens < profile.minCacheable {
+			continue
+		}
+		candidates = append(candidates, point)
+		fingerprints = append(fingerprints, profile.blocks[point.blockIndex].prefixFingerprint)
 	}
 	alive, err := remote.LookupAlive(ctx, cacheKey, fingerprints)
 	if err != nil {
 		return 0
 	}
-	for i, breakpoint := range candidates {
-		ttl, ok := alive[fingerprints[i]]
-		if !ok || ttl <= 0 {
+	for i, point := range candidates {
+		stored, ok := alive[fingerprints[i]]
+		if !ok || stored.TTL <= 0 || stored.RemainingTTL <= 0 {
 			continue
 		}
-		ttl = minDuration(ttl, breakpoint.ttl)
-		block := profile.blocks[breakpoint.blockIndex]
+		ttl := minDuration(stored.TTL, point.ttl)
+		remaining := minDuration(stored.RemainingTTL, ttl)
+		tokens := profile.blocks[point.blockIndex].cumulativeTokens
+		if perBlock {
+			tokens = stored.Tokens
+			ttl = cacheStateTTL(profile.policy, stored.TTL)
+			remaining = ttl
+		}
 		t.mu.Lock()
 		accountEntries := t.entries[cacheKey]
 		if accountEntries == nil {
@@ -2369,22 +2686,53 @@ func (t *cacheTracker) lookupRemoteAndBackfill(ctx context.Context, remote KiroC
 			t.entries[cacheKey] = accountEntries
 		}
 		accountEntries[fingerprints[i]] = cacheEntry{
-			tokens:             block.cumulativeTokens,
-			ttl:                ttl,
-			expiresAt:          now.Add(ttl),
-			lastUsedAt:         now,
-			estimatedBytes:     64,
-			expireAfterIdleSec: profile.policy.ExpireAfterIdleSeconds,
+			tokens: tokens, ttl: ttl, expiresAt: now.Add(remaining), lastUsedAt: now,
+			estimatedBytes: 64, expireAfterIdleSec: profile.policy.ExpireAfterIdleSeconds,
 		}
 		t.mu.Unlock()
-		return profile.cacheTokensForBreakpoint(breakpoint.cumulativeTokens)
+		if perBlock {
+			refreshKiroCacheRemote(remote, cacheKey, KiroCacheRemoteEntry{Fingerprint: fingerprints[i], Tokens: tokens, TTL: ttl})
+			return min(max(tokens, 0), profile.cacheTargetTokens())
+		}
+		return profile.cacheTokensForBreakpoint(point.cumulativeTokens)
 	}
 	return 0
+}
+
+// target_cache_tokens is based on the request total, not on breakpoint position.
+func (p *cacheProfile) cacheTargetTokens() int {
+	if p == nil {
+		return 0
+	}
+	total := p.runtimeInputTokens
+	if p.k1HighCacheBlocks {
+		total = p.totalInputTokens
+	}
+	if total <= 1 {
+		return 0
+	}
+	target := min(scaleCacheTokens(total, effectiveCacheReadRatio(p, p.policy.CoverageRatio)), total-1)
+	if p.policy.MaxCoverageTokens > 0 {
+		target = min(target, p.policy.MaxCoverageTokens)
+	}
+	if target < p.minCacheable {
+		return 0
+	}
+	return target
 }
 
 func (p *cacheProfile) cacheTokensForBreakpoint(cumulativeTokens int) int {
 	if p == nil {
 		return 0
+	}
+	if p.usesPerBlockLookupPoints() && p.policyEnabled {
+		points := p.lookupPoints()
+		if len(points) == 0 || points[len(points)-1].cumulativeTokens <= 0 {
+			return 0
+		}
+		flatTotal := points[len(points)-1].cumulativeTokens
+		target := p.cacheTargetTokens()
+		return min(cacheRounded(float64(max(cumulativeTokens, 0))/float64(flatTotal)*float64(target)), target)
 	}
 	if !p.scaleBreakpointsToInputTokens {
 		tokens := min(max(cumulativeTokens, 0), p.runtimeInputTokens)
@@ -2428,6 +2776,9 @@ func (p *cacheProfile) creationTokens(matchedTokens int) int {
 	lastBreakpoint := p.lastCacheableBreakpoint()
 	if lastBreakpoint == nil {
 		return 0
+	}
+	if p.usesPerBlockLookupPoints() {
+		return max(p.cacheTargetTokens()-matchedTokens, 0)
 	}
 	return max(p.cacheTokensForBreakpoint(lastBreakpoint.cumulativeTokens)-matchedTokens, 0)
 }
@@ -2552,7 +2903,26 @@ func (t *cacheTracker) update(cacheKey uint64, profile *cacheProfile, remote Kir
 		accountEntries = make(map[[32]byte]cacheEntry)
 		t.entries[cacheKey] = accountEntries
 	}
-	for _, breakpoint := range profile.cacheableBreakpoints() {
+	perBlock := profile.usesPerBlockLookupPoints()
+	lookupPoints := profile.lookupPoints()
+	flatTotalTokens := 0
+	if perBlock && len(lookupPoints) > 0 {
+		flatTotalTokens = lookupPoints[len(lookupPoints)-1].cumulativeTokens
+	}
+	lastBreakpoint := profile.lastCacheableBreakpoint()
+	targetTokens := 0
+	if perBlock && lastBreakpoint != nil {
+		targetTokens = profile.cacheTargetTokens()
+		if targetTokens < profile.minCacheable {
+			targetTokens = 0
+		}
+	}
+	if perBlock && targetTokens <= 0 {
+		t.enforceBoundsLocked(cacheKey, profile.policy)
+		t.mu.Unlock()
+		return
+	}
+	for _, breakpoint := range lookupPoints {
 		block := profile.blocks[breakpoint.blockIndex]
 		if profile.policy.Kind == CacheStrategyKindStableSegment {
 			if profile.committedCacheTokens <= 0 {
@@ -2563,8 +2933,30 @@ func (t *cacheTracker) update(cacheKey uint64, profile *cacheProfile, remote Kir
 				continue
 			}
 		}
+		if perBlock {
+			if flatTotalTokens <= 0 || targetTokens <= 0 {
+				continue
+			}
+			scaled := int(math.Round(float64(block.cumulativeTokens) / float64(flatTotalTokens) * float64(targetTokens)))
+			scaled = min(max(scaled, 0), targetTokens)
+			if scaled < profile.minCacheable {
+				continue
+			}
+			block.cumulativeTokens = scaled
+		}
 		stateTTL := cacheStateTTL(profile.policy, breakpoint.ttl)
 		expiresAt := now.Add(stateTTL)
+		if perBlock {
+			accountEntries[block.prefixFingerprint] = cacheEntry{
+				tokens:             block.cumulativeTokens,
+				ttl:                stateTTL,
+				expiresAt:          expiresAt,
+				lastUsedAt:         now,
+				estimatedBytes:     64,
+				expireAfterIdleSec: profile.policy.ExpireAfterIdleSeconds,
+			}
+			continue
+		}
 		entry, ok := accountEntries[block.prefixFingerprint]
 		if ok {
 			entry.tokens = max(entry.tokens, block.cumulativeTokens)
@@ -2594,13 +2986,24 @@ func (t *cacheTracker) update(cacheKey uint64, profile *cacheProfile, remote Kir
 	if remote == nil {
 		return
 	}
-	breakpoints := profile.cacheableBreakpoints()
-	entries := make([]KiroCacheRemoteEntry, 0, len(breakpoints))
-	for _, breakpoint := range breakpoints {
+	entries := make([]KiroCacheRemoteEntry, 0, len(lookupPoints))
+	for _, breakpoint := range lookupPoints {
 		block := profile.blocks[breakpoint.blockIndex]
+		tokens := block.cumulativeTokens
+		if perBlock {
+			if flatTotalTokens <= 0 || targetTokens <= 0 {
+				continue
+			}
+			scaled := int(math.Round(float64(tokens) / float64(flatTotalTokens) * float64(targetTokens)))
+			scaled = min(max(scaled, 0), targetTokens)
+			if scaled < profile.minCacheable {
+				continue
+			}
+			tokens = scaled
+		}
 		entries = append(entries, KiroCacheRemoteEntry{
 			Fingerprint: block.prefixFingerprint,
-			Tokens:      block.cumulativeTokens,
+			Tokens:      tokens,
 			TTL:         cacheStateTTL(profile.policy, breakpoint.ttl),
 		})
 	}
@@ -2641,37 +3044,7 @@ func (t *cacheTracker) recordSuccess(cacheKey uint64, attemptedCreationTokens, a
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.controls == nil {
-		t.controls = make(map[uint64]cacheControlState)
-	}
-	state := t.controls[cacheKey]
-	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
-	pruneCreationWindow(&state, now)
-	state.lastUsedAt = now
-	state.successfulRequests++
-	attemptedCreationTokens = max(attemptedCreationTokens, 0)
-	allowedCreationTokens = min(max(allowedCreationTokens, 0), attemptedCreationTokens)
-	if allowedCreationTokens > 0 {
-		state.lastCreationAt = now
-		state.successfulSinceCreation = 0
-		// Match kiro.rs: once a creation is allowed, previously pending
-		// suppressed tokens are consumed; only this event's remainder stays
-		// pending when the event cap/window trimmed it.
-		state.pendingCreationTokens = 0
-		if allowedCreationTokens < attemptedCreationTokens {
-			state.pendingCreationTokens = attemptedCreationTokens - allowedCreationTokens
-		}
-	} else {
-		state.successfulSinceCreation++
-		state.pendingCreationTokens = saturatingAddInt(state.pendingCreationTokens, attemptedCreationTokens)
-	}
-	if state.windowStart.IsZero() {
-		state.windowStart = now
-	}
-	if state.windowSeconds > 0 && allowedCreationTokens > 0 {
-		appendCreationWindow(&state, now, allowedCreationTokens)
-	}
-	t.controls[cacheKey] = state
+	t.recordSuccessLocked(cacheKey, attemptedCreationTokens, allowedCreationTokens, now)
 }
 
 func applyCacheCreationControl(cacheKey uint64, control CacheCreationControl, usage *cacheEmulationUsage, stableWindow ...bool) cacheCreationControlDecision {
@@ -2689,53 +3062,7 @@ func applyCacheCreationControl(cacheKey uint64, control CacheCreationControl, us
 	now := time.Now()
 	state := globalCacheTracker.creationWindowState(cacheKey, control, now)
 	stable := len(stableWindow) > 0 && stableWindow[0]
-	if control.MinSuccessfulRequestsBetween > 0 &&
-		!state.lastCreationAt.IsZero() &&
-		state.successfulSinceCreation < control.MinSuccessfulRequestsBetween {
-		setCreationControlUsage(usage, 0)
-		decision.allowed = 0
-		return decision
-	}
-	if control.MinCreationIntervalSeconds > 0 &&
-		!state.lastCreationAt.IsZero() &&
-		now.Sub(state.lastCreationAt) < time.Duration(control.MinCreationIntervalSeconds)*time.Second {
-		setCreationControlUsage(usage, 0)
-		decision.allowed = 0
-		return decision
-	}
-	// The minimum delta is a release threshold, not a per-event cap. A
-	// suppressed event contributes to pendingCreationTokens and the next
-	// eligible event may release its current creation once the accumulated
-	// amount reaches the threshold, matching kiro.rs.
-	if control.MinCreationDeltaTokens > 0 &&
-		!state.lastCreationAt.IsZero() &&
-		saturatingAddInt(state.pendingCreationTokens, decision.attempted) < control.MinCreationDeltaTokens {
-		setCreationControlUsage(usage, 0)
-		decision.allowed = 0
-		return decision
-	}
-	if control.MaxCreationTokensPerEvent > 0 {
-		cap := jitteredCreationLimit(
-			control.MaxCreationTokensPerEvent,
-			creationControlSeed(cacheKey, state, control, decision.attempted, 0x9b6d9f4321a40f17),
-		)
-		setCreationControlUsage(usage, min(usage.CacheCreationInputTokens, cap))
-	}
-	if control.CreationBudgetWindowSeconds > 0 && control.MaxCreationTokensPerWindow > 0 {
-		remaining := max(control.MaxCreationTokensPerWindow-state.windowTokens, 0)
-		seed := creationControlSeed(cacheKey, state, control, decision.attempted, 0xc2a45d138e9f62b7)
-		if stable {
-			remaining = min(remaining, max(jitteredCreationLimit(control.MaxCreationTokensPerWindow, seed)-state.windowTokens, 0))
-		} else {
-			remaining = jitteredCreationLimit(remaining, seed)
-		}
-		setCreationControlUsage(usage, min(usage.CacheCreationInputTokens, remaining))
-	}
-	if stable && usage.CacheCreationInputTokens < decision.attempted && usage.CacheCreationInputTokens < 1024 {
-		setCreationControlUsage(usage, 0)
-	}
-	decision.allowed = max(usage.CacheCreationInputTokens, 0)
-	return decision
+	return applyCacheCreationControlWithState(cacheKey, control, usage, state, now, stable)
 }
 
 func (t *cacheTracker) creationWindowState(cacheKey uint64, control CacheCreationControl, now time.Time) cacheControlState {
@@ -2744,18 +3071,7 @@ func (t *cacheTracker) creationWindowState(cacheKey uint64, control CacheCreatio
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.controls == nil {
-		t.controls = make(map[uint64]cacheControlState)
-	}
-	state := t.controls[cacheKey]
-	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
-	state.lastUsedAt = now
-	state.retention = maxDuration(time.Hour, time.Duration(max(control.CreationBudgetWindowSeconds, control.MinCreationIntervalSeconds))*time.Second)
-	state.windowSeconds = control.CreationBudgetWindowSeconds
-	pruneCreationWindow(&state, now)
-	t.controls[cacheKey] = state
-	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
-	return state
+	return t.creationWindowStateLocked(cacheKey, control, now)
 }
 
 func pruneCreationWindow(state *cacheControlState, now time.Time) {
@@ -2861,6 +3177,12 @@ func (t *cacheTracker) pruneLocked(now time.Time) {
 		}
 	}
 	for key, state := range t.controls {
+		if state.idleExpiryConfigured {
+			if creationControlIdleExpired(state, now, state.idleExpirySeconds) {
+				delete(t.controls, key)
+			}
+			continue
+		}
 		last := state.lastUsedAt
 		if last.IsZero() {
 			last = state.windowStart
@@ -3054,6 +3376,87 @@ func countKiroInputTokensFromPayload(ctx context.Context, alg anthropictokenizer
 		tokens += len(tools) * kiroTokensPerTool
 	}
 	return max(tokens, 1)
+}
+
+// estimateKiroInputTokensK1 matches k1 token.rs for cache plans; metering keeps its existing estimator.
+func estimateKiroInputTokensK1(body []byte) int {
+	if len(body) == 0 {
+		return 1
+	}
+	var payload map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if !json.Valid(body) || decoder.Decode(&payload) != nil || payload == nil {
+		tokens := len(body) / 4
+		if tokens == 0 {
+			return 1
+		}
+		return tokens
+	}
+	return int(anthropictokenizer.K1CountAllTokens(
+		k1SystemFromPayload(payload["system"]),
+		k1MessagesFromPayload(payload["messages"]),
+		k1ToolsFromPayload(payload["tools"]),
+	))
+}
+
+func k1SystemFromPayload(value any) any {
+	switch v := value.(type) {
+	case string:
+		return v
+	case []any:
+		blocks := make([]anthropictokenizer.K1SystemMessage, 0, len(v))
+		for _, item := range v {
+			block, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			text, _ := block["text"].(string)
+			blocks = append(blocks, anthropictokenizer.K1SystemMessage{Text: text})
+		}
+		return blocks
+	default:
+		return nil
+	}
+}
+
+func k1MessagesFromPayload(value any) []any {
+	messages, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	contents := make([]any, 0, len(messages))
+	for _, item := range messages {
+		msg, ok := item.(map[string]any)
+		if !ok {
+			contents = append(contents, nil)
+			continue
+		}
+		contents = append(contents, msg["content"])
+	}
+	return contents
+}
+
+func k1ToolsFromPayload(value any) []anthropictokenizer.K1Tool {
+	tools, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]anthropictokenizer.K1Tool, 0, len(tools))
+	for _, item := range tools {
+		tool, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := tool["name"].(string)
+		description, _ := tool["description"].(string)
+		out = append(out, anthropictokenizer.K1Tool{
+			Name:        name,
+			Description: description,
+			InputSchema: tool["input_schema"],
+		})
+	}
+	return out
 }
 
 func countKiroSystemBlockTokens(value any) int {

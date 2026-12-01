@@ -449,6 +449,12 @@ export default {
       cacheToolResultsHint:
         "工具结果会进入稳定前缀；如果结果包含动态 ID、时间戳等字段，重复 creation 的概率会更高。",
       creationControlEnabled: "启用 Creation 限流",
+      creationControlScopeMode: "创建控制作用域",
+      creationControlConversationModel: "会话 + 模型（跨凭据共享）",
+      creationControlCredentialConversationModel: "凭据 + 会话 + 模型",
+      creationControlScopeModeHint: "控制创建间隔、请求间隔和窗口额度的共享范围，与前缀缓存作用域独立。",
+      creationControlExpireAfterIdleSeconds: "创建控制空闲过期（秒）",
+      creationControlExpireAfterIdleSecondsHint: "成功请求后空闲达到此时长，重置创建间隔、待释放量、窗口额度和计费差额；0 不按空闲清理，最多 30 天。",
       creationControlEnabledHint:
         "控制 creation 的出现频次、单次显示量和窗口预算；不限制已有 cache_read。",
       minCreationDeltaTokens: "最小 Creation 增量 Token",

@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-func TestCacheUsageExtremeMatrix(t *testing.T) {
+func TestCacheUsageExplicitLimitsExtremeMatrix(t *testing.T) {
 	kinds := []string{CacheStrategyKindPrefix, CacheStrategyKindToolAware, CacheStrategyKindStableSegment, CacheStrategyKindToolPlus, CacheStrategyKindBounded}
 	models := []struct {
 		name                   string
@@ -33,6 +33,11 @@ func TestCacheUsageExtremeMatrix(t *testing.T) {
 							if wire == "gemini" {
 								c.Protocol = PlatformGemini
 								cacheProtocolModules[PlatformGemini].normalize(c)
+							}
+							// Explicit limits remain available; k1 does not infer a final cap from the model catalog.
+							c.Limits = CacheStrategyLimits{MaxInputTokens: model.input, MaxOutputTokens: model.output}
+							if model.context > 0 {
+								c.Limits.MaxInputTokens = min(c.Limits.MaxInputTokens, model.context-model.output)
 							}
 							c.TokenScale = 3
 							c.MaxSimulatedInputTokens = 0
@@ -74,7 +79,9 @@ func TestCacheUsageExtremeMatrix(t *testing.T) {
 							}
 							total := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 							require.LessOrEqual(t, total, model.input)
-							require.LessOrEqual(t, u.OutputTokens, 777)
+							// 请求体 max_tokens=777 不截断上报 output：kiro.rs 5b5bfaf4 只把 requested_max_tokens
+							// 写进 UsageRecord（src/external_pool.rs），输出只受策略 limits 约束。
+							require.LessOrEqual(t, u.OutputTokens, model.output)
 							require.GreaterOrEqual(t, u.InputTokens, 0)
 							require.GreaterOrEqual(t, u.CacheReadInputTokens, 0)
 							require.GreaterOrEqual(t, u.CacheCreationInputTokens, 0)
@@ -190,7 +197,7 @@ func TestCacheDefaultsSharedSnapshot(t *testing.T) {
 	require.JSONEq(t, string(b), string(actual), "regenerate with UPDATE_CACHE_DEFAULTS=1")
 }
 
-func TestCacheUsageMillionModelExamples(t *testing.T) {
+func TestCacheUsageExplicitMillionLimits(t *testing.T) {
 	for _, tc := range []struct {
 		model string
 		cap   int
@@ -202,6 +209,7 @@ func TestCacheUsageMillionModelExamples(t *testing.T) {
 			p.profile.totalInputTokens = 1500000
 			p.profile.reportedInputTokens = 1500000
 			c := &p.profile.policy
+			c.Limits.MaxInputTokens = tc.cap
 			c.MaxSimulatedInputTokens = 0
 			c.UncachedInputMinTokens = 0
 			c.UncachedInputMaxTokens = 0
@@ -224,6 +232,26 @@ func TestCacheUsageMillionModelExamples(t *testing.T) {
 			t.Logf("AUDIT model=%s raw_input=1500000 final_input=%d read=%d write=%d output=%d input_total=%d", tc.model, u.InputTokens, u.CacheReadInputTokens, u.CacheCreationInputTokens, u.OutputTokens, total)
 		})
 	}
+}
+
+func TestCacheUsageProjectionDoesNotInferModelContextCaps(t *testing.T) {
+	cfg := DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
+	cfg.ReportedInputMaxTokens, cfg.MaxSimulatedInputTokens = 0, 0
+	cfg.MaxNewCreationTokensPerRequest = 0
+	cfg.Usage = CacheUsagePolicy{Enabled: true, FinalOutputGuardEnabled: boolPtr(false)}
+	p := &cacheEmulationPlan{profile: &cacheProfile{model: "unknown-alias", policy: cfg, runtimeInputTokens: 100000}, usagePolicy: cfg.Usage}
+	raw := ClaudeUsage{InputTokens: 100000, OutputTokens: 8192}
+	u := ClaudeUsage{InputTokens: 100000, CacheReadInputTokens: 200000, CacheCreationInputTokens: 100000, CacheCreation5mTokens: 100000, OutputTokens: 100000}
+	expected := u
+	// external_pool.rs project_usage_value has only configured reported guards;
+	// to_target_ratio_usage may report raw + amplified cache beyond model context.
+	p.enforceUsageLimits(&u, raw)
+	require.Equal(t, expected, u)
+	cfg.Limits = CacheStrategyLimits{MaxInputTokens: 250000, MaxOutputTokens: 50000}
+	p.profile.policy = cfg
+	p.enforceUsageLimits(&u, raw)
+	require.Equal(t, 250000, u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens)
+	require.Equal(t, 50000, u.OutputTokens)
 }
 
 func TestCacheUsageGeminiDefaultNativeExtremeWire(t *testing.T) {
@@ -255,7 +283,9 @@ func TestCacheUsageGeminiDefaultNativeExtremeWire(t *testing.T) {
 					require.Equal(t, result.Usage.OutputTokens, int(meta.Get("candidatesTokenCount").Int()+meta.Get("thoughtsTokenCount").Int()))
 					require.Equal(t, int(meta.Get("promptTokenCount").Int()+meta.Get("candidatesTokenCount").Int()+meta.Get("thoughtsTokenCount").Int()+3), int(meta.Get("totalTokenCount").Int()))
 					require.LessOrEqual(t, result.Usage.InputTokens+result.Usage.CacheReadInputTokens, 25000)
-					require.LessOrEqual(t, result.Usage.OutputTokens, 80)
+					// generationConfig.maxOutputTokens=80 不再截断（kiro.rs 不按请求上限截断上报 output），
+					// 策略 limits.max_output_tokens=100 仍生效。
+					require.LessOrEqual(t, result.Usage.OutputTokens, 100)
 					require.Zero(t, result.Usage.CacheCreationInputTokens)
 					if turn == 0 {
 						require.Zero(t, result.Usage.CacheReadInputTokens)
@@ -274,6 +304,7 @@ func TestCacheUsageNoBreakpointStillEnforcesLimits(t *testing.T) {
 	c := DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
 	c.Limits = CacheStrategyLimits{MaxInputTokens: 1000, MaxOutputTokens: 50}
 	c.AllowDerivedSession = false
+	c.MinCacheableTokens = cacheAbsoluteMaxInputTokens
 	c.HitShaping.Enabled = true
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: *group.CacheStrategyID, Enabled: true, Revision: 3, Config: c})
 	ctx, _ := gin.CreateTestContext(nil)
@@ -283,7 +314,8 @@ func TestCacheUsageNoBreakpointStillEnforcesLimits(t *testing.T) {
 	u := ClaudeUsage{InputTokens: 1500000, OutputTokens: 10000}
 	mergeAndCommitCachePlan(ctx, &u, false)
 	require.LessOrEqual(t, u.InputTokens, 1000)
-	require.LessOrEqual(t, u.OutputTokens, 40)
+	// 请求 max_tokens=40 不截断（kiro.rs 只记录 requested_max_tokens），策略 limits 50 仍生效。
+	require.LessOrEqual(t, u.OutputTokens, 50)
 	require.Zero(t, u.CacheReadInputTokens)
 	require.Zero(t, u.CacheCreationInputTokens)
 }

@@ -89,6 +89,8 @@ describe("cache strategy templates", () => {
 
     // 创建控制整组关闭
     expect(config?.creation_control).toEqual({
+      scope_mode: "conversation_model",
+      expire_after_idle_seconds: 3600,
       enabled: false,
       min_creation_delta_tokens: 0,
       min_successful_requests_between: 0,

@@ -98,6 +98,8 @@ export interface CacheStrategyConfig {
     final_output_jitter_max_tokens: number;
   };
   creation_control: {
+    scope_mode: "conversation_model" | "credential_conversation_model";
+    expire_after_idle_seconds: number;
     enabled: boolean;
     min_creation_delta_tokens: number;
     min_successful_requests_between: number;

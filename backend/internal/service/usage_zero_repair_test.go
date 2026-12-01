@@ -169,6 +169,8 @@ func TestZeroUsageStreamRepairsOnlyAfterTerminalAndCombinesFragments(t *testing.
 	require.Equal(t, anthropictokenizer.CountTokens("hello world!"), e.estimate())
 }
 
+// 修复出的 output 不按请求 max_tokens 截断：kiro.rs 5b5bfaf4 的 project_usage_value 取
+// max(上游 output, 响应估算) 且不读 max_tokens（requested_max_tokens 只进 UsageRecord）。
 func TestZeroUsageRepairedOutputRespectsRequestCapWhenProjectionSkipped(t *testing.T) {
 	for _, protocol := range []string{PlatformAnthropic, PlatformGemini} {
 		for _, mode := range []string{"guard", "skip", "raw"} {

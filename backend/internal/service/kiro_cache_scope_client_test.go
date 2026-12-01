@@ -82,7 +82,7 @@ func TestKiroCacheScopeClientDisabledKeepsAccountIsolation(t *testing.T) {
 	resetKiroCacheTracker()
 	svc := withKiroCacheScopeClient(t, false)
 	group := kiroCacheGroup(1)
-	body := kiroCacheBodyWithUserID(t, "scope off", "user_x_account__session_aaaa-1111")
+	body := kiroCacheBodyWithUserID(t, "scope off", "user_x_account__session_12345678-1234-1234-1234-123456789abc")
 	ctx := kiroCacheKeyCtx(9)
 	_ = svc.buildKiroCacheEmulationUsage(ctx, kiroCacheAccount(1, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
 	other := svc.buildKiroCacheEmulationUsage(ctx, kiroCacheAccount(2, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
@@ -94,7 +94,7 @@ func TestKiroCacheScopeClientSurvivesAccountSwitch(t *testing.T) {
 	resetKiroCacheTracker()
 	svc := withKiroCacheScopeClient(t, true)
 	group := kiroCacheGroup(1)
-	body := kiroCacheBodyWithUserID(t, "scope on", "user_x_account__session_aaaa-1111")
+	body := kiroCacheBodyWithUserID(t, "scope on", "user_x_account__session_12345678-1234-1234-1234-123456789abc")
 	ctx := kiroCacheKeyCtx(9)
 	_ = svc.buildKiroCacheEmulationUsage(ctx, kiroCacheAccount(1, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
 	other := svc.buildKiroCacheEmulationUsage(ctx, kiroCacheAccount(2, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
@@ -107,13 +107,13 @@ func TestKiroCacheScopeClientIsolatesSessionsAndKeys(t *testing.T) {
 	svc := withKiroCacheScopeClient(t, true)
 	group := kiroCacheGroup(1)
 	acct := kiroCacheAccount(1, "r", "a")
-	_ = svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(9), acct, group, kiroCacheBodyWithUserID(t, "iso", "user_x_account__session_aaaa-1111"), "claude-sonnet-4-6", 2000)
+	_ = svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(9), acct, group, kiroCacheBodyWithUserID(t, "iso", "user_x_account__session_12345678-1234-1234-1234-123456789abc"), "claude-sonnet-4-6", 2000)
 
-	otherSession := svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(9), acct, group, kiroCacheBodyWithUserID(t, "iso", "user_x_account__session_bbbb-2222"), "claude-sonnet-4-6", 2000)
+	otherSession := svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(9), acct, group, kiroCacheBodyWithUserID(t, "iso", "user_x_account__session_22345678-1234-1234-1234-123456789abc"), "claude-sonnet-4-6", 2000)
 	require.NotNil(t, otherSession)
 	require.Zero(t, otherSession.CacheReadInputTokens, "不同 session 不应命中")
 
-	otherKey := svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(10), acct, group, kiroCacheBodyWithUserID(t, "iso", "user_x_account__session_aaaa-1111"), "claude-sonnet-4-6", 2000)
+	otherKey := svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(10), acct, group, kiroCacheBodyWithUserID(t, "iso", "user_x_account__session_12345678-1234-1234-1234-123456789abc"), "claude-sonnet-4-6", 2000)
 	require.NotNil(t, otherKey)
 	require.Zero(t, otherKey.CacheReadInputTokens, "不同 API key 不应命中")
 }
@@ -126,14 +126,16 @@ func TestKiroCacheScopeClientWithoutSessionUsesDerivedConversation(t *testing.T)
 	_ = svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(9), kiroCacheAccount(1, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
 	other := svc.buildKiroCacheEmulationUsage(kiroCacheKeyCtx(9), kiroCacheAccount(2, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, other)
-	require.Positive(t, other.CacheReadInputTokens)
+	// k1 never reads a repeated first turn without a valid explicit session.
+	require.Zero(t, other.CacheReadInputTokens)
+	require.Positive(t, other.CacheCreationInputTokens)
 }
 
 func TestKiroCacheScopeClientWithoutAPIKeyFallsBackToAccount(t *testing.T) {
 	resetKiroCacheTracker()
 	svc := withKiroCacheScopeClient(t, true)
 	group := kiroCacheGroup(1)
-	body := kiroCacheBodyWithUserID(t, "no key", "user_x_account__session_aaaa-1111")
+	body := kiroCacheBodyWithUserID(t, "no key", "user_x_account__session_12345678-1234-1234-1234-123456789abc")
 	_ = svc.buildKiroCacheEmulationUsage(context.Background(), kiroCacheAccount(1, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
 	other := svc.buildKiroCacheEmulationUsage(context.Background(), kiroCacheAccount(2, "r", "a"), group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, other)

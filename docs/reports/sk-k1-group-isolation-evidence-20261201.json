@@ -1,0 +1,247 @@
+{
+  "records": [
+    {
+      "id": "req_01tCb8E9Basd491EaNWMdSag",
+      "route": "/dfcache/waijiea/v1/messages",
+      "started_at": "2026-11-29T16:31:25.101227Z",
+      "completed_at": "2026-11-29T16:31:29.41601+00:00",
+      "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+      "prior_cross_group": [
+        {
+          "id": "req_01Hm43yTkVnpXo9MwkEh3L84",
+          "route": "/dfcache/waijie-local/v1/messages",
+          "started_at": "2026-11-29T16:31:10.602821Z",
+          "completed_at": "2026-11-29T16:31:21.401718+00:00",
+          "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+          "matched_prefix_fingerprint": "f91551ec9a218ab56a396beb6b7ff12b983639a8446270bef1bf436918dcf149",
+          "matched_cumulative_tokens": 176592,
+          "target_flat_total_tokens": 177555
+        }
+      ],
+      "has_matching_cross_group_prefix": true
+    },
+    {
+      "id": "req_01SeJErzEEzxJFuGqcWuo54E",
+      "route": "/dfcache/waijiea2/v1/messages",
+      "started_at": "2026-11-29T16:31:32.654304Z",
+      "completed_at": "2026-11-29T16:31:39.282543+00:00",
+      "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+      "prior_cross_group": [
+        {
+          "id": "req_01Hm43yTkVnpXo9MwkEh3L84",
+          "route": "/dfcache/waijie-local/v1/messages",
+          "started_at": "2026-11-29T16:31:10.602821Z",
+          "completed_at": "2026-11-29T16:31:21.401718+00:00",
+          "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+          "matched_prefix_fingerprint": "f91551ec9a218ab56a396beb6b7ff12b983639a8446270bef1bf436918dcf149",
+          "matched_cumulative_tokens": 176592,
+          "target_flat_total_tokens": 178013
+        },
+        {
+          "id": "req_01tCb8E9Basd491EaNWMdSag",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T16:31:25.101227Z",
+          "completed_at": "2026-11-29T16:31:29.41601+00:00",
+          "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+          "matched_prefix_fingerprint": "1a9e73a26a455e30a9ce5fd8b15426cffd4744321804bb0443c8d422c495d9ce",
+          "matched_cumulative_tokens": 177555,
+          "target_flat_total_tokens": 178013
+        }
+      ],
+      "has_matching_cross_group_prefix": true
+    },
+    {
+      "id": "req_01m1tX7xH3bBb4nujZJrongJ",
+      "route": "/dfcache/waijie-local/v1/messages",
+      "started_at": "2026-11-29T16:32:09.242585Z",
+      "completed_at": "2026-11-29T16:32:13.221163+00:00",
+      "scope_fingerprint": "4770f6fad72db9c2400a2740d6ed036ae312e9028a467e46c88ff2d1e3e83375",
+      "prior_cross_group": [
+        {
+          "id": "req_01MyGA4tqagtRH45vDhmChAn",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T16:31:52.526302Z",
+          "completed_at": "2026-11-29T16:31:55.75581+00:00",
+          "scope_fingerprint": "4770f6fad72db9c2400a2740d6ed036ae312e9028a467e46c88ff2d1e3e83375",
+          "matched_prefix_fingerprint": "5cba6c66822b2dfdc4dde76a7aa3ace7ed74fc48c74531f6bc4a87118d976ba7",
+          "matched_cumulative_tokens": 127379,
+          "target_flat_total_tokens": 128750
+        },
+        {
+          "id": "req_01xTAvhCN68v4qxPnQxU35Gi",
+          "route": "/dfcache/waijiea2/v1/messages",
+          "started_at": "2026-11-29T16:31:58.506887Z",
+          "completed_at": "2026-11-29T16:32:05.393856+00:00",
+          "scope_fingerprint": "4770f6fad72db9c2400a2740d6ed036ae312e9028a467e46c88ff2d1e3e83375",
+          "matched_prefix_fingerprint": "b1e1085e2f1ba948ce654a03041c16ee7298dee99eb60d34c2ae712be9115dd8",
+          "matched_cumulative_tokens": 127924,
+          "target_flat_total_tokens": 128750
+        }
+      ],
+      "has_matching_cross_group_prefix": true
+    },
+    {
+      "id": "req_01T6XkQboPRrDEzUCDPMPG2V",
+      "route": "/dfcache/waijie-local/v1/messages",
+      "started_at": "2026-11-29T16:31:43.106777Z",
+      "completed_at": "2026-11-29T16:32:15.906763+00:00",
+      "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+      "prior_cross_group": [
+        {
+          "id": "req_01tCb8E9Basd491EaNWMdSag",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T16:31:25.101227Z",
+          "completed_at": "2026-11-29T16:31:29.41601+00:00",
+          "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+          "matched_prefix_fingerprint": "1a9e73a26a455e30a9ce5fd8b15426cffd4744321804bb0443c8d422c495d9ce",
+          "matched_cumulative_tokens": 177555,
+          "target_flat_total_tokens": 178676
+        },
+        {
+          "id": "req_01SeJErzEEzxJFuGqcWuo54E",
+          "route": "/dfcache/waijiea2/v1/messages",
+          "started_at": "2026-11-29T16:31:32.654304Z",
+          "completed_at": "2026-11-29T16:31:39.282543+00:00",
+          "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+          "matched_prefix_fingerprint": "639a953283bb528115dab7ae4b552d9184e24d84c3ddf2fcde6add82a6e3560c",
+          "matched_cumulative_tokens": 178013,
+          "target_flat_total_tokens": 178676
+        }
+      ],
+      "has_matching_cross_group_prefix": true
+    },
+    {
+      "id": "req_015c4KTtQkxGJ8rwVu2bFSqb",
+      "route": "/dfcache/waijiea2/v1/messages",
+      "started_at": "2026-11-29T16:31:59.565448Z",
+      "completed_at": "2026-11-29T16:32:40.85618+00:00",
+      "scope_fingerprint": "79857ab0ea21c9233ebafac9559839654622ceedf7f4480fc96b01679fcbf13b",
+      "prior_cross_group": [
+        {
+          "id": "req_01wo4agBrsTZQC8MxTkLNNyF",
+          "route": "/dfcache/waijie-local/v1/messages",
+          "started_at": "2026-11-29T16:31:26.429097Z",
+          "completed_at": "2026-11-29T16:31:56.619536+00:00",
+          "scope_fingerprint": "79857ab0ea21c9233ebafac9559839654622ceedf7f4480fc96b01679fcbf13b",
+          "matched_prefix_fingerprint": "9fdbf7b062ffa9d0b8b6b091868f1f201679da7c4c181e3ea29f74b8b7aef510",
+          "matched_cumulative_tokens": 54359,
+          "target_flat_total_tokens": 80122
+        }
+      ],
+      "has_matching_cross_group_prefix": true
+    },
+    {
+      "id": "req_01wXespn5TU7hCDKpAQkEWeU",
+      "route": "/dfcache/waijiea/v1/messages",
+      "started_at": "2026-11-29T17:08:35.274860Z",
+      "completed_at": "2026-11-29T17:08:42.211119+00:00",
+      "scope_fingerprint": "58b312a1ebe07373db0a2e5a8ae7d64ecf6653d95608a55032f02c0047259a69",
+      "prior_cross_group": [
+        {
+          "id": "req_018FqvNFynpjBpTSZsxjvhHw",
+          "route": "/dfcache/waijie-local/v1/messages",
+          "started_at": "2026-11-29T17:07:10.753142Z",
+          "completed_at": "2026-11-29T17:07:33.824375+00:00",
+          "scope_fingerprint": "58b312a1ebe07373db0a2e5a8ae7d64ecf6653d95608a55032f02c0047259a69",
+          "matched_prefix_fingerprint": "f26574843d4a68f46d7702212e05fc660a3446fe7eae91b7853063ff60342e28",
+          "matched_cumulative_tokens": 36061,
+          "target_flat_total_tokens": 63802
+        }
+      ],
+      "has_matching_cross_group_prefix": true
+    },
+    {
+      "id": "req_01HbtskRzVsS7g5D8864WL8R",
+      "route": "/dfcache/waijie-local/v1/messages",
+      "started_at": "2026-11-29T17:14:25.651469Z",
+      "completed_at": "2026-11-29T17:14:33.429796+00:00",
+      "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+      "prior_cross_group": [
+        {
+          "id": "req_01Vzbk2kSFnvSTr3k8RxL2RA",
+          "route": "/dfcache/waijiea2/v1/messages",
+          "started_at": "2026-11-29T16:57:48.427239Z",
+          "completed_at": "2026-11-29T16:57:51.722911+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "9bad722c06f7ef39da425d5de0fabcdc4ab1ee20cad3d51d7a53a98e361d1fcd",
+          "matched_cumulative_tokens": 20481,
+          "target_flat_total_tokens": 28064
+        },
+        {
+          "id": "req_01vKUHJ11o5xbnKdLp8bpRmR",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T16:59:03.421429Z",
+          "completed_at": "2026-11-29T16:59:07.129433+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "9bad722c06f7ef39da425d5de0fabcdc4ab1ee20cad3d51d7a53a98e361d1fcd",
+          "matched_cumulative_tokens": 20481,
+          "target_flat_total_tokens": 28064
+        },
+        {
+          "id": "req_01B9CPEF11n8yqvyDn82uyED",
+          "route": "/dfcache/waijiea2/v1/messages",
+          "started_at": "2026-11-29T16:59:19.646174Z",
+          "completed_at": "2026-11-29T16:59:23.326791+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "9bad722c06f7ef39da425d5de0fabcdc4ab1ee20cad3d51d7a53a98e361d1fcd",
+          "matched_cumulative_tokens": 20481,
+          "target_flat_total_tokens": 28064
+        },
+        {
+          "id": "req_01iHGy9tZRUFRDDxJcJC9Gz3",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T17:00:15.055767Z",
+          "completed_at": "2026-11-29T17:00:18.57741+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "9bad722c06f7ef39da425d5de0fabcdc4ab1ee20cad3d51d7a53a98e361d1fcd",
+          "matched_cumulative_tokens": 20481,
+          "target_flat_total_tokens": 28064
+        },
+        {
+          "id": "req_01HymqUvvtZaGzU9r2QRjwBp",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T17:02:58.985314Z",
+          "completed_at": "2026-11-29T17:03:01.475372+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "9bad722c06f7ef39da425d5de0fabcdc4ab1ee20cad3d51d7a53a98e361d1fcd",
+          "matched_cumulative_tokens": 20481,
+          "target_flat_total_tokens": 28064
+        },
+        {
+          "id": "req_01wKUdSLUkn27oqbJrQPARs6",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T17:03:49.010307Z",
+          "completed_at": "2026-11-29T17:03:54.768093+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "9bad722c06f7ef39da425d5de0fabcdc4ab1ee20cad3d51d7a53a98e361d1fcd",
+          "matched_cumulative_tokens": 20481,
+          "target_flat_total_tokens": 28064
+        },
+        {
+          "id": "req_01zuJh8TsiT5D575C3CBSjRE",
+          "route": "/dfcache/waijiea2/v1/messages",
+          "started_at": "2026-11-29T17:05:55.151480Z",
+          "completed_at": "2026-11-29T17:05:58.588784+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "9bad722c06f7ef39da425d5de0fabcdc4ab1ee20cad3d51d7a53a98e361d1fcd",
+          "matched_cumulative_tokens": 20481,
+          "target_flat_total_tokens": 28064
+        },
+        {
+          "id": "req_01npG7iQ7KBGNJmGQz8FyXrU",
+          "route": "/dfcache/waijiea/v1/messages",
+          "started_at": "2026-11-29T17:09:30.133875Z",
+          "completed_at": "2026-11-29T17:09:47.560255+00:00",
+          "scope_fingerprint": "b95bfc3a808fa5292fe3e9ac7e679c13946f90d71ffe9d5205fc54f4fa48a2f3",
+          "matched_prefix_fingerprint": "d5ee8a978f4b878259f94a1ee6029aeddbe5a31e30e8e0d3993ca90b0cbbb082",
+          "matched_cumulative_tokens": 25580,
+          "target_flat_total_tokens": 28064
+        }
+      ],
+      "has_matching_cross_group_prefix": true
+    }
+  ],
+  "count": 7,
+  "projected_records_checked": 89,
+  "condition": "same source conversation seed, earlier successful completion on another route, and identical source SHA256 prefix fingerprint; group isolation prevents this prefix state from being reused"
+}

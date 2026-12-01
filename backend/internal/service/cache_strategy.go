@@ -279,14 +279,43 @@ type CacheStrategyConfig struct {
 	Usage                      CacheUsagePolicy     `json:"usage"`
 }
 
+const (
+	CacheCreationScopeConversationModel           = "conversation_model"
+	CacheCreationScopeCredentialConversationModel = "credential_conversation_model"
+	cacheCreationDefaultIdleSeconds               = 3600
+)
+
 type CacheCreationControl struct {
-	Enabled                      bool `json:"enabled"`
-	MinCreationDeltaTokens       int  `json:"min_creation_delta_tokens"`
-	MinSuccessfulRequestsBetween int  `json:"min_successful_requests_between"`
-	MinCreationIntervalSeconds   int  `json:"min_creation_interval_seconds"`
-	MaxCreationTokensPerEvent    int  `json:"max_creation_tokens_per_event"`
-	CreationBudgetWindowSeconds  int  `json:"creation_budget_window_seconds"`
-	MaxCreationTokensPerWindow   int  `json:"max_creation_tokens_per_window"`
+	ScopeMode                    string `json:"scope_mode"`
+	ExpireAfterIdleSeconds       int    `json:"expire_after_idle_seconds"`
+	Enabled                      bool   `json:"enabled"`
+	MinCreationDeltaTokens       int    `json:"min_creation_delta_tokens"`
+	MinSuccessfulRequestsBetween int    `json:"min_successful_requests_between"`
+	MinCreationIntervalSeconds   int    `json:"min_creation_interval_seconds"`
+	MaxCreationTokensPerEvent    int    `json:"max_creation_tokens_per_event"`
+	CreationBudgetWindowSeconds  int    `json:"creation_budget_window_seconds"`
+	MaxCreationTokensPerWindow   int    `json:"max_creation_tokens_per_window"`
+}
+
+// Persisted JSON defaults missing fields; an explicit zero disables idle expiry.
+func (c *CacheCreationControl) UnmarshalJSON(data []byte) error {
+	type config CacheCreationControl
+	value := config(*c)
+	if value.ScopeMode == "" {
+		value.ScopeMode = CacheCreationScopeConversationModel
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if _, present := fields["expire_after_idle_seconds"]; !present && value.ExpireAfterIdleSeconds == 0 {
+		value.ExpireAfterIdleSeconds = cacheCreationDefaultIdleSeconds
+	}
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*c = CacheCreationControl(value)
+	return nil
 }
 
 func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
@@ -336,6 +365,8 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 		//
 		// 要节流请显式配这三项 —— 内置模板 rapid_growth 就是这么做的。
 		CreationControl: CacheCreationControl{
+			ScopeMode:                    CacheCreationScopeConversationModel,
+			ExpireAfterIdleSeconds:       cacheCreationDefaultIdleSeconds,
 			Enabled:                      true,
 			MinCreationDeltaTokens:       0,
 			MinSuccessfulRequestsBetween: 0,
@@ -361,7 +392,7 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 		c.TokenScale = 1
 		c.UncachedInputMinTokens, c.UncachedInputMaxTokens = 0, 0
 		c.CapJitterMinTokens, c.CapJitterMaxTokens = 0, 0
-		c.CreationControl = CacheCreationControl{}
+		c.CreationControl = CacheCreationControl{ScopeMode: CacheCreationScopeConversationModel, ExpireAfterIdleSeconds: cacheCreationDefaultIdleSeconds}
 		c.Usage.OutputUpliftEnabled = boolPtr(false)
 	}
 	if kind == CacheStrategyKindToolAware || kind == CacheStrategyKindToolPlus {
@@ -373,7 +404,7 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 		c.TokenScale, c.ScaleMinInputTokens, c.MaxSimulatedInputTokens = 1, 0, 0
 		c.CapJitterMinTokens, c.CapJitterMaxTokens = 0, 0
 		c.UncachedInputMinTokens, c.UncachedInputMaxTokens = 32, 4096
-		c.CreationControl = CacheCreationControl{}
+		c.CreationControl = CacheCreationControl{ScopeMode: CacheCreationScopeConversationModel, ExpireAfterIdleSeconds: cacheCreationDefaultIdleSeconds}
 	}
 	if kind == CacheStrategyKindToolPlus {
 		c.Usage.Input.Mode = CacheUsageFieldPreserve
@@ -383,7 +414,7 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 		c.TokenScale, c.MaxSimulatedInputTokens, c.ScaleMinInputTokens = 1, 0, 0
 		c.CapJitterMinTokens, c.CapJitterMaxTokens = 0, 0
 		c.UncachedInputMinTokens, c.UncachedInputMaxTokens = 0, 0
-		c.CreationControl = CacheCreationControl{}
+		c.CreationControl = CacheCreationControl{ScopeMode: CacheCreationScopeConversationModel, ExpireAfterIdleSeconds: cacheCreationDefaultIdleSeconds}
 		c.Usage = CacheUsagePolicy{Enabled: true, Input: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), Output: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), CacheRead: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), CacheCreation: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), OutputUpliftEnabled: boolPtr(false), FinalOutputGuardEnabled: boolPtr(false)}
 	}
 	if kind == CacheStrategyKindDisabled {
@@ -392,7 +423,7 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 		c.IncrementalCreateEnabled = false
 		c.CapJitterMinTokens, c.CapJitterMaxTokens = 0, 0
 		c.UncachedInputMinTokens, c.UncachedInputMaxTokens = 0, 0
-		c.CreationControl = CacheCreationControl{}
+		c.CreationControl = CacheCreationControl{ScopeMode: CacheCreationScopeConversationModel, ExpireAfterIdleSeconds: cacheCreationDefaultIdleSeconds}
 		c.Usage = DefaultCacheUsagePolicy()
 		c.Usage.Enabled = false
 		c.PreserveUpstreamCacheUsage = false
@@ -504,6 +535,16 @@ func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, 
 	}
 	if in.HourTTLSeconds < in.DefaultTTLSeconds {
 		return in, errors.New("config.hour_ttl_seconds must be >= default_ttl_seconds")
+	}
+	in.CreationControl.ScopeMode = strings.ToLower(strings.TrimSpace(in.CreationControl.ScopeMode))
+	if in.CreationControl.ScopeMode == "" {
+		in.CreationControl.ScopeMode = CacheCreationScopeConversationModel
+	}
+	if in.CreationControl.ScopeMode != CacheCreationScopeConversationModel && in.CreationControl.ScopeMode != CacheCreationScopeCredentialConversationModel {
+		return in, errors.New("config.creation_control.scope_mode must be conversation_model or credential_conversation_model")
+	}
+	if in.CreationControl.ExpireAfterIdleSeconds < 0 || in.CreationControl.ExpireAfterIdleSeconds > 2592000 {
+		return in, errors.New("config.creation_control.expire_after_idle_seconds must be between 0 and 2592000")
 	}
 	if in.CreationControl.MinCreationDeltaTokens < 0 ||
 		in.CreationControl.MinSuccessfulRequestsBetween < 0 ||

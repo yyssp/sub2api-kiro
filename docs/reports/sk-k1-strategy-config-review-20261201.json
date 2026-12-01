@@ -1,0 +1,890 @@
+{
+  "source_commit": "5b5bfaf4",
+  "snapshot_at": "2026-11-30T13:42:41.065615+00:00",
+  "strategy_count": 55,
+  "basis": "Existing 35 strategies plus 20 round19-adapted k1 routes; no compatibility switches; no live writes.",
+  "changes": [
+    {
+      "id": 9,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 10,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 11,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 12,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 13,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 14,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 15,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 16,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 17,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 18,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 19,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 20,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 21,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 22,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 23,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 24,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 25,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 26,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 27,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 28,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 29,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 30,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 31,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 32,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 33,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 34,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 35,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 36,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 37,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 38,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 39,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 40,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 41,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 42,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 43,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 44,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 45,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 46,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 47,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 48,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 49,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 50,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 51,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 52,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 53,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 54,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 55,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 56,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 57,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 58,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 59,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 60,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 61,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 62,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    },
+    {
+      "id": 63,
+      "creation_control.scope_mode": "conversation_model",
+      "creation_control.expire_after_idle_seconds": 3600
+    }
+  ],
+  "review": [
+    {
+      "id": 9,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.6,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 10,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.6,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 11,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.6,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 12,
+      "protocol": "gemini",
+      "kind": "usage_multiplier",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "保留Gemini隐式缓存读与promptTokenCount总量语义、显式cachedContent，不引入创建桶。使用共享放大门槛和软上限；现有自定义TokenScale保留。"
+    },
+    {
+      "id": 13,
+      "protocol": "gemini",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.15,
+      "reason": "保留Gemini隐式缓存读与promptTokenCount总量语义、显式cachedContent，不引入创建桶。逐块查找/确定性目标命中率生效；partial hit读不放大；其余放大量落入uncached input。"
+    },
+    {
+      "id": 14,
+      "protocol": "gemini",
+      "kind": "tool_aware",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.35,
+      "reason": "保留Gemini隐式缓存读与promptTokenCount总量语义、显式cachedContent，不引入创建桶。使用共享放大门槛和软上限；现有自定义TokenScale保留。"
+    },
+    {
+      "id": 15,
+      "protocol": "gemini",
+      "kind": "stable_segment_cache",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.6,
+      "reason": "保留Gemini隐式缓存读与promptTokenCount总量语义、显式cachedContent，不引入创建桶。使用共享放大门槛和软上限；现有自定义TokenScale保留。"
+    },
+    {
+      "id": 16,
+      "protocol": "gemini",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.4,
+      "reason": "保留Gemini隐式缓存读与promptTokenCount总量语义、显式cachedContent，不引入创建桶。使用共享放大门槛和软上限；现有自定义TokenScale保留。"
+    },
+    {
+      "id": 17,
+      "protocol": "gemini",
+      "kind": "bounded_high_cache",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.8,
+      "reason": "保留Gemini隐式缓存读与promptTokenCount总量语义、显式cachedContent，不引入创建桶。逐块查找/确定性目标命中率生效；partial hit读不放大；其余放大量落入uncached input。"
+    },
+    {
+      "id": 18,
+      "protocol": "gemini",
+      "kind": "usage_multiplier",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "保留Gemini隐式缓存读与promptTokenCount总量语义、显式cachedContent，不引入创建桶。使用共享放大门槛和软上限；现有自定义TokenScale保留。"
+    },
+    {
+      "id": 19,
+      "protocol": "anthropic",
+      "kind": "disabled",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 20,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 21,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.6,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 22,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 23,
+      "protocol": "anthropic",
+      "kind": "stable_segment_cache",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.2,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 24,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1.6,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 25,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 26,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 27,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 28,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 29,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 30,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 31,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 32,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 33,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 34,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 35,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 36,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 37,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 38,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 39,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 40,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 41,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 42,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 43,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.5,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 44,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 45,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 46,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 47,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 48,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 49,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 50,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 51,
+      "protocol": "anthropic",
+      "kind": "stable_segment_cache",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 52,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 53,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 54,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 55,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 56,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 57,
+      "protocol": "anthropic",
+      "kind": "prefix_tool_plus",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 1,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 58,
+      "protocol": "anthropic",
+      "kind": "stable_segment_cache",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 59,
+      "protocol": "anthropic",
+      "kind": "stable_segment_cache",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.8,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 60,
+      "protocol": "anthropic",
+      "kind": "stable_segment_cache",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 3,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 61,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 62,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    },
+    {
+      "id": 63,
+      "protocol": "anthropic",
+      "kind": "prefix",
+      "fields_changed": {
+        "creation_control.scope_mode": "conversation_model",
+        "creation_control.expire_after_idle_seconds": 3600
+      },
+      "token_scale": 2.05,
+      "reason": "使用round19已确认的源策略适配；此次不为实现差异另调倍数或门槛。"
+    }
+  ]
+}

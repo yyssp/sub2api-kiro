@@ -883,5 +883,25 @@
     ],
     "source_semantics": "independent source eligibility and split; no ordinary reported projection or simulation amplification; account compensation retained",
     "deployed": false
+  },
+  "resume_20261201": {
+    "captured_body_replay": "sk-k1-capture-replay-20261201.json",
+    "group_isolation": "sk-k1-group-isolation-evidence-20261201.json",
+    "missing_body_records": "sk-k1-reconstructed-replay-limitations-20261201.json",
+    "configuration": "sk-k1-strategy-config-review-20261201.json",
+    "raw_usage_replay": 1303,
+    "reconstructed_conversation_replay": 392,
+    "captured_body_external_replay": 210,
+    "applied_captured_body_records": 89,
+    "runtime_changes": [
+      "k1 request estimator",
+      "source high-cache flatten and fingerprints",
+      "per-block lookup and stored token values",
+      "request input plus amplified cached target",
+      "response-time creation preview and atomic completion",
+      "controller scope and idle expiry",
+      "configured final caps without implicit model/request cap",
+      "Gemini partial-hit adaptation"
+    ]
   }
 }

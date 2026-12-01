@@ -309,7 +309,11 @@ func TestGroupCacheStrategyHTTPUsagePolicyShapesUpstreamCacheBuckets(t *testing.
 	require.Greater(t, result.Usage.OutputTokens, 0)
 	require.LessOrEqual(t, result.Usage.OutputTokens, 5)
 	require.Equal(t, result.Usage.CacheReadInputTokens, int(gjson.Get(rec.Body.String(), "usage.prompt_tokens_details.cached_tokens").Int()))
-	require.Equal(t, result.Usage.CacheCreationInputTokens, int(gjson.Get(rec.Body.String(), "usage.cache_creation_tokens").Int()))
+	creation := gjson.Get(rec.Body.String(), "usage.prompt_tokens_details.cache_creation_tokens")
+	if result.Usage.CacheCreationInputTokens > 0 {
+		require.True(t, creation.Exists())
+	}
+	require.Equal(t, result.Usage.CacheCreationInputTokens, int(creation.Int()))
 	require.Equal(t,
 		result.Usage.InputTokens+result.Usage.CacheReadInputTokens+result.Usage.CacheCreationInputTokens,
 		int(gjson.Get(rec.Body.String(), "usage.prompt_tokens").Int()),

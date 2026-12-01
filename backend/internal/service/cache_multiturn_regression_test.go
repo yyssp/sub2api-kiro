@@ -161,14 +161,24 @@ func TestCreationControlAccumulatesPendingAndJittersEventCap(t *testing.T) {
 	require.Greater(t, len(seen), 10, "event cap jitter must produce multiple stable values")
 }
 
-// prefix 默认值必须能每轮都放行一点 cache_creation。
+// prefix 默认值下，三个频率闸门归零，每轮都放行 cache_creation，直到窗口额度用完；
+// 额度用完后按 kiro.rs 的非稳定窗口规则衰减。
 //
-// 三个频率闸门（min_creation_delta_tokens / min_successful_requests_between /
-// min_creation_interval_seconds）原本抄的是 kiro.rs 的线上配置，那边一次创建写整段
-// 前缀（几万 token、间隔很久）；我们 incremental_create_enabled 默认开着，每轮只写
-// 增量（实测几百~几千 token、间隔不到 1 秒），于是每个闸门都能单独把每轮上报的
-// creation 压成 0。2026-09-16 真实上游 20 轮实测：12000/2/6 这组值下 creation 只有
-// 2/20 轮非零；三个闸门归零后是 20/20。上限保留 —— 那只是防离谱值的护栏。
+// 三个闸门（min_creation_delta_tokens / min_successful_requests_between /
+// min_creation_interval_seconds）原本抄的是 kiro.rs 的线上配置，在增量写入下每一个都能
+// 单独把每轮 creation 压成 0（2026-09-16 真实上游 20 轮实测 2/20 轮非零），所以默认归零。
+//
+// 窗口额度的语义按 kiro.rs 5b5bfaf4 源码：
+//   - 外部池 current_high_cache 投影用 preview_success_with_context、记账用
+//     apply_success_with_context，两者都是 stable_window=false
+//     （src/external_pool.rs project_usage_value、src/external_pool/usage_projection.rs record_success）。
+//   - 非稳定窗口：remaining = jittered_creation_limit(max_per_window - used)，即对剩余额度
+//     再扣 1/33~12%（src/anthropic/prompt_cache_creation_control.rs allowed_creation_tokens）；
+//     窗口只记放行量 allowed（apply_success_with_mode 的 window_events.push_back）。
+//   - 放大在频次控制之前（to_usage → preview），写入按放大后的量计入窗口。
+//
+// 本用例 20 轮零间隔、每轮放大后写入 1~10 万，第 15 轮前后耗尽 600k/300s，之后放行量
+// 在剩余额度的 88%~97% 之间几何衰减（源码注释里的「179、6、1」就是这个形态）。
 func TestPrefixDefaultReleasesCreationEveryTurn(t *testing.T) {
 	resetCacheTracker()
 	strategyID := int64(900307)
@@ -189,9 +199,11 @@ func TestPrefixDefaultReleasesCreationEveryTurn(t *testing.T) {
 	group := &Group{ID: 9319, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9320, Platform: PlatformAnthropic}
 	svc := &GatewayService{}
+	window := cfg.CreationControl.MaxCreationTokensPerWindow
+	eventCap := cfg.CreationControl.MaxCreationTokensPerEvent
 
 	const turns = 20
-	creationTurns, bothTurns := 0, 0
+	used, fullTurns, decayTurns, bothTurns := 0, 0, 0, 0
 	creationValues := map[int]struct{}{}
 	lastRead := 0
 	for turn := 1; turn <= turns; turn++ {
@@ -205,8 +217,22 @@ func TestPrefixDefaultReleasesCreationEveryTurn(t *testing.T) {
 			plan.commit()
 			continue
 		}
+		d := plan.creationControlDecision
+		require.Equal(t, d.allowed, r.CacheCreationInputTokens)
+		remaining := window - used
+		if d.attempted > 0 && used+min(d.attempted, eventCap) <= window-window*12/100 {
+			// 额度充足：jittered(remaining) 不会低于本轮写入，整笔放行（单次上限之下）。
+			require.Equal(t, min(d.attempted, eventCap), d.allowed, "第 %d 轮额度充足却没有整笔放行", turn)
+			fullTurns++
+		} else if d.attempted > 0 && remaining > 1 && d.allowed < d.attempted {
+			// 额度耗尽：放行量 = jittered_creation_limit(remaining)，落在剩余额度的 88%~97%。
+			require.LessOrEqual(t, d.allowed, remaining-max(remaining/33, 1), "第 %d 轮", turn)
+			require.GreaterOrEqual(t, d.allowed, remaining-max(remaining*12/100, max(remaining/33, 1)), "第 %d 轮", turn)
+			decayTurns++
+		}
+		used += d.allowed
+		require.LessOrEqual(t, used, window, "窗口累计放行量不得超过额度")
 		if r.CacheCreationInputTokens > 0 {
-			creationTurns++
 			creationValues[r.CacheCreationInputTokens] = struct{}{}
 		}
 		if r.CacheCreationInputTokens > 0 && r.CacheReadInputTokens > 0 {
@@ -218,12 +244,9 @@ func TestPrefixDefaultReleasesCreationEveryTurn(t *testing.T) {
 		plan.commit()
 	}
 
-	// 第 1 轮前缀还没到可缓存下限（没有估算结果），第 2 轮才刚写入第一段前缀、
-	// 没有可读的已缓存内容，所以 creation 的分母是 turns-1、both 的是 turns-2。
-	require.GreaterOrEqual(t, creationTurns, turns-1,
-		"默认值下每轮都该放行增量 creation，实际只有 %d/%d 轮", creationTurns, turns)
-	require.GreaterOrEqual(t, bothTurns, turns-2,
-		"read 与 create 同时为正的轮次只有 %d/%d", bothTurns, turns)
+	require.GreaterOrEqual(t, fullTurns, 10, "窗口额度内每轮都该整笔放行，实际只有 %d 轮", fullTurns)
+	require.Positive(t, decayTurns, "零间隔 20 轮必须触到 600k/300s 窗口，按源码规则衰减")
+	require.GreaterOrEqual(t, bothTurns, 10, "read 与 create 同时为正的轮次只有 %d", bothTurns)
 	require.Greater(t, len(creationValues), 10,
 		"creation 只有 %d 个取值，每轮同一个数字一眼假", len(creationValues))
 }
@@ -319,10 +342,8 @@ func TestCachePlanNeverFailsRequestOnMalformedBody(t *testing.T) {
 	}
 }
 
-// 缓存把整个前缀吃光时，上报的 input_tokens 会掉到 0，出现 input=0 + cache_read>0
-// 这种真实 API 不存在的组合。未缓存 input 下限必须把它顶回来，而且顶回来的值要在
-// [min, max] 区间内抖动 —— 每轮都是同一个数字同样一眼假。
-func TestCappedTurnsKeepNonZeroJitteredInput(t *testing.T) {
+// kiro.rs high-cache keeps request input above the amplified cache target.
+func TestCappedTurnsKeepRawInputAboveCachedTarget(t *testing.T) {
 	resetCacheTracker()
 	strategyID := int64(900304)
 	cfg := DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
@@ -352,10 +373,10 @@ func TestCappedTurnsKeepNonZeroJitteredInput(t *testing.T) {
 		require.NotNil(t, plan)
 		if r := plan.result(); r != nil && (r.CacheReadInputTokens > 0 || r.CacheCreationInputTokens > 0) {
 			cachedTurns++
-			require.GreaterOrEqual(t, r.InputTokens, cfg.UncachedInputMinTokens,
-				"第 %d 轮出现 input=%d，缓存不能把 input 吃到下限以下", turn, r.InputTokens)
-			require.LessOrEqual(t, r.InputTokens, cfg.UncachedInputMaxTokens,
-				"第 %d 轮 input=%d 超出抖动区间上限", turn, r.InputTokens)
+			// k1 to_target_ratio_usage keeps raw request input above its cached target;
+			// the uncached floor is only a minimum, never a ceiling on raw input.
+			require.Equal(t, 60000*turn, r.InputTokens)
+			require.Greater(t, r.InputTokens+r.CacheReadInputTokens+r.CacheCreationInputTokens, cfg.ReportedInputMaxTokens)
 			inputs[r.InputTokens]++
 		}
 		plan.commit()
@@ -1061,6 +1082,7 @@ func TestReportedUsageKeepsCreationWhenInputCapOverridesFloor(t *testing.T) {
 
 	creations := make([]int, 0, 8)
 	reads := make([]int, 0, 8)
+	plannedCreations := make([]int, 0, 8)
 	for turn := 1; turn <= 8; turn++ {
 		body := smallGrowthBody("input-floor-session", turn)
 		rec := httptest.NewRecorder()
@@ -1069,6 +1091,7 @@ func TestReportedUsageKeepsCreationWhenInputCapOverridesFloor(t *testing.T) {
 		plan := prepareCachePlanForContext(context.Background(), ctx, account, group, body,
 			"claude-sonnet-4-5-20250929", "anthropic_messages", 0)
 		require.NotNil(t, plan)
+		plannedCreations = append(plannedCreations, plan.result().CacheCreationInputTokens)
 		// 上游不下发 cache 字段（Kiro FREE 档的真实形态），走强制整形这条路。
 		usage := &ClaudeUsage{InputTokens: 9000 + 600*turn, OutputTokens: 300}
 		mergeAndCommitCachePlan(ctx, usage, true)
@@ -1081,7 +1104,9 @@ func TestReportedUsageKeepsCreationWhenInputCapOverridesFloor(t *testing.T) {
 
 	checked := 0
 	for i := range creations {
-		if reads[i] <= 0 {
+		// k1's fingerprint jitter can make a growing request's target smaller
+		// than the previous cached value; such a turn has no new creation.
+		if reads[i] <= 0 || plannedCreations[i] <= 0 {
 			continue
 		}
 		checked++

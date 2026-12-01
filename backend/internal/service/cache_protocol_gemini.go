@@ -16,7 +16,7 @@ func (geminiCacheProtocol) matches(wire string) bool {
 func (geminiCacheProtocol) normalize(c *CacheStrategyConfig) {
 	c.ForcedTTLTier = ""
 	c.ReportedTTLMode = ""
-	c.CreationControl = CacheCreationControl{}
+	c.CreationControl = CacheCreationControl{ScopeMode: c.CreationControl.ScopeMode, ExpireAfterIdleSeconds: c.CreationControl.ExpireAfterIdleSeconds}
 	c.CreationRatio = 0
 	c.Usage.CacheCreation = CacheUsageFieldPolicy{Mode: CacheUsageFieldPreserve, NormalMaxMultiplier: 1.1}
 	c.Usage.FinalCacheCreationMaxTokens = 0
@@ -100,18 +100,26 @@ func projectGeminiCacheUsage(p *cacheEmulationPlan, raw ClaudeUsage) (result Cla
 	preserve := explicit || policy.PreserveUpstreamCacheUsage && raw.CacheReadInputTokens > 0
 	hasRead := raw.CacheReadInputTokens > 0 || p.usage != nil && p.usage.CacheReadInputTokens > 0
 	if !preserve {
-		if cfg.TokenScale > 1 && total >= cfg.ScaleMinInputTokens {
-			total = cacheRounded(float64(total) * cfg.TokenScale)
-		}
+		// Same amplification as the Anthropic high-cache path
+		// (CacheAmplification::apply): scale_min gate, max_simulated soft cap
+		// and cap_jitter. reported_input_min/max are sk's own reporting band
+		// and stay outside the amplification.
+		profileSeed, _ := cacheProfileSourceSeed(p.profile)
+		total = cacheAmplifiedTotal(cfg, total, profileSeed)
 		total = max(total, cfg.ReportedInputMinTokens)
-		total = min(total, cachePositiveCap(cfg.ReportedInputMaxTokens), cachePositiveCap(cfg.MaxSimulatedInputTokens))
+		total = min(total, cachePositiveCap(cfg.ReportedInputMaxTokens))
 		read := 0
 		if p.usage != nil && p.profile.totalInputTokens > 0 {
 			ratio := cfg.ReadRatio
 			if cfg.RatioMode == CacheRatioModeUniform {
 				ratio = cfg.UsageRatio
 			}
-			read = cacheRounded(float64(total) * float64(p.usage.CacheReadInputTokens) / float64(p.profile.totalInputTokens) * ratio)
+			if usesHighCacheTarget(cfg) && p.usage.CacheReadInputTokens > 0 && p.usage.CacheCreationInputTokens > 0 {
+				// Gemini has no creation bucket, so amplification on a partial hit stays uncached.
+				read = cacheRounded(float64(p.usage.CacheReadInputTokens) * ratio)
+			} else {
+				read = cacheRounded(float64(total) * float64(p.usage.CacheReadInputTokens) / float64(p.profile.totalInputTokens) * ratio)
+			}
 		}
 		if hasRead && cfg.HitShaping.Enabled {
 			h := cfg.HitShaping
@@ -122,7 +130,7 @@ func projectGeminiCacheUsage(p *cacheEmulationPlan, raw ClaudeUsage) (result Cla
 			}
 			read = target
 		}
-		if cfg.Kind != CacheStrategyKindStableSegment {
+		if cfg.Kind != CacheStrategyKindStableSegment && !usesHighCacheTarget(cfg) {
 			read = scaleCacheTokens(read, cfg.CoverageRatio)
 		}
 		if cfg.MaxCoverageTokens > 0 {

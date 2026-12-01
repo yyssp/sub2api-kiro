@@ -81,7 +81,8 @@ func TestCacheUsageMultiplierGeminiExplicitAndLimits(t *testing.T) {
 	u := projectGeminiCacheUsage(p, ClaudeUsage{InputTokens: 2000, CacheReadInputTokens: 4000, OutputTokens: 200})
 	require.Equal(t, 1000, u.InputTokens)
 	require.Equal(t, 8000, u.CacheReadInputTokens)
-	require.Equal(t, 250, u.OutputTokens)
+	// maxOutputTokens=250 不截断上报 output（kiro.rs 不按请求上限截断），200×2=400。
+	require.Equal(t, 400, u.OutputTokens)
 	require.Zero(t, u.CacheCreationInputTokens)
 	p.profile.policy.Limits.MaxInputTokens = 500
 	v := projectGeminiCacheUsage(p, ClaudeUsage{InputTokens: 2000, CacheReadInputTokens: 4000, OutputTokens: 200})

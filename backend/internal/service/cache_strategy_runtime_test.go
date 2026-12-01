@@ -3,8 +3,13 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"math"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -29,7 +34,7 @@ func cacheRequestBody(label string, oneHour bool) []byte {
 		ttl = `,"ttl":"1h"`
 	}
 	return []byte(fmt.Sprintf(
-		`{"model":"claude-sonnet-4-6","metadata":{"session_id":"cache-session-%s"},"messages":[{"role":"user","content":[{"type":"text","text":%q,"cache_control":{"type":"ephemeral"%s}}]}]}`,
+		`{"model":"claude-sonnet-4-6","metadata":{"session_id":"cache-session-%s","user_id":"session_12345678-1234-1234-1234-123456789abc"},"messages":[{"role":"user","content":[{"type":"text","text":%q,"cache_control":{"type":"ephemeral"%s}}]}]}`,
 		label,
 		strings.Repeat("cacheable prompt chunk "+label+" ", 512),
 		ttl,
@@ -38,22 +43,33 @@ func cacheRequestBody(label string, oneHour bool) []byte {
 
 type cacheStrategyRemoteStub struct {
 	mu      sync.Mutex
-	alive   map[uint64]map[[32]byte]time.Duration
+	alive   map[uint64]map[[32]byte]KiroCacheRemoteValue
 	lookups int
 	stores  int
 }
 
-func (s *cacheStrategyRemoteStub) LookupAlive(_ context.Context, key uint64, fingerprints [][32]byte) (map[[32]byte]time.Duration, error) {
+func (s *cacheStrategyRemoteStub) LookupAlive(_ context.Context, key uint64, fingerprints [][32]byte) (map[[32]byte]KiroCacheRemoteValue, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lookups++
-	result := make(map[[32]byte]time.Duration)
+	result := make(map[[32]byte]KiroCacheRemoteValue)
 	for _, fingerprint := range fingerprints {
-		if ttl := s.alive[key][fingerprint]; ttl > 0 {
-			result[fingerprint] = ttl
+		if entry := s.alive[key][fingerprint]; entry.RemainingTTL > 0 {
+			result[fingerprint] = entry
 		}
 	}
 	return result, nil
+}
+
+func (s *cacheStrategyRemoteStub) RefreshEntry(_ context.Context, key uint64, fingerprint [32]byte, ttl time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.alive[key][fingerprint]
+	if ok {
+		entry.RemainingTTL = ttl
+		s.alive[key][fingerprint] = entry
+	}
+	return nil
 }
 
 func (s *cacheStrategyRemoteStub) StoreEntries(_ context.Context, key uint64, entries []KiroCacheRemoteEntry) error {
@@ -61,13 +77,13 @@ func (s *cacheStrategyRemoteStub) StoreEntries(_ context.Context, key uint64, en
 	defer s.mu.Unlock()
 	s.stores++
 	if s.alive == nil {
-		s.alive = make(map[uint64]map[[32]byte]time.Duration)
+		s.alive = make(map[uint64]map[[32]byte]KiroCacheRemoteValue)
 	}
 	if s.alive[key] == nil {
-		s.alive[key] = make(map[[32]byte]time.Duration)
+		s.alive[key] = make(map[[32]byte]KiroCacheRemoteValue)
 	}
 	for _, entry := range entries {
-		s.alive[key][entry.Fingerprint] = entry.TTL
+		s.alive[key][entry.Fingerprint] = KiroCacheRemoteValue{Tokens: entry.Tokens, TTL: entry.TTL, RemainingTTL: entry.TTL}
 	}
 	return nil
 }
@@ -243,21 +259,59 @@ func TestCacheStrategyBindingAppliesToAnthropicMessagesProfile(t *testing.T) {
 			cfg := smallPayloadCacheConfig(CacheStrategyKindPrefix)
 			cfg.CoverageRatio = 0.5
 			cfg.UsageRatio = 1
+			// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
+			cfg.MinCacheableTokens = 1
 			return cfg
 		}(),
 	})
 	group := &Group{ID: 9001, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9002, Platform: PlatformAnthropic}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"bound-session"},"messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("bound strategy ", 512) + `","cache_control":{"type":"ephemeral"}}]}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"bound-session","user_id":"session_12345678-1234-1234-1234-123456789abc"},"messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("bound strategy ", 512) + `","cache_control":{"type":"ephemeral"}}]}]}`)
 
 	first := (&GatewayService{}).buildCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, first)
-	require.Equal(t, 1000, first.CacheCreationInputTokens)
-	require.Equal(t, 1000, first.InputTokens)
+	// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
+	require.InDelta(t, 1000, first.CacheCreationInputTokens, 60)
+	// k1 to_target_ratio_usage keeps raw request input in addition to the cached target.
+	require.Equal(t, 2000, first.InputTokens)
 
 	second := (&GatewayService{}).buildCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, second)
-	require.Equal(t, 1000, second.CacheReadInputTokens)
+	require.Equal(t, first.CacheCreationInputTokens, second.CacheReadInputTokens)
+	require.Zero(t, second.CacheCreationInputTokens)
+}
+
+// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
+func TestPrefixCoverageRatioAppliesOnceAcrossWriteAndRead(t *testing.T) {
+	resetCacheTracker()
+	strategyID := int64(900002)
+	GlobalCacheStrategyRegistry().Put(&CacheStrategy{
+		ID:       strategyID,
+		Name:     "prefix-coverage-ratio-once",
+		Enabled:  true,
+		Revision: 1,
+		Config: func() CacheStrategyConfig {
+			cfg := smallPayloadCacheConfig(CacheStrategyKindPrefix)
+			cfg.CoverageRatio = 0.5
+			cfg.UsageRatio = 1
+			cfg.MinCacheableTokens = 100
+			return cfg
+		}(),
+	})
+	defer GlobalCacheStrategyRegistry().Delete(strategyID)
+	group := &Group{ID: 9003, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
+	account := &Account{ID: 9004, Platform: PlatformAnthropic}
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"ratio-once-session","user_id":"session_12345678-1234-1234-1234-123456789abc"},"messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("ratio once ", 1024) + `","cache_control":{"type":"ephemeral"}}]}]}`)
+
+	first := (&GatewayService{}).buildCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 4000)
+	require.NotNil(t, first)
+	require.Positive(t, first.CacheCreationInputTokens)
+	firstCreated := first.CacheCreationInputTokens
+
+	// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
+	second := (&GatewayService{}).buildCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 4000)
+	require.NotNil(t, second)
+	require.Equal(t, firstCreated, second.CacheReadInputTokens)
 	require.Zero(t, second.CacheCreationInputTokens)
 }
 
@@ -487,8 +541,20 @@ func TestCacheTrackerFallsBackToOlderBreakpointWhenCreationIsCapped(t *testing.T
 	require.NotNil(t, first)
 	require.NotNil(t, first.result())
 	require.Zero(t, first.result().CacheReadInputTokens)
-	require.Equal(t, 1000, first.result().CacheCreationInputTokens)
+	// Source target ratio is jittered before scaling each stored point.
+	require.Positive(t, first.result().CacheCreationInputTokens)
+	require.LessOrEqual(t, first.result().CacheCreationInputTokens, cfg.MaxNewCreationTokensPerRequest)
 	first.commit()
+	globalCacheTracker.mu.Lock()
+	firstFingerprint := first.profile.blocks[0].prefixFingerprint
+	written := globalCacheTracker.entries[first.cacheKey][firstFingerprint].tokens
+	for fingerprint := range globalCacheTracker.entries[first.cacheKey] {
+		if fingerprint != firstFingerprint {
+			delete(globalCacheTracker.entries[first.cacheKey], fingerprint)
+		}
+	}
+	globalCacheTracker.mu.Unlock()
+	require.Positive(t, written)
 
 	secondProfile, ok := buildCacheProfileFromBlocksWithMin(
 		"claude-sonnet-4-6",
@@ -503,7 +569,7 @@ func TestCacheTrackerFallsBackToOlderBreakpointWhenCreationIsCapped(t *testing.T
 	second := svc.prepareCacheEmulationPlanFromProfile(context.Background(), account, group, secondProfile, secondProfile.totalInputTokens)
 	require.NotNil(t, second)
 	require.NotNil(t, second.result())
-	require.Equal(t, 1000, second.result().CacheReadInputTokens)
+	require.Equal(t, written, second.result().CacheReadInputTokens)
 	require.Zero(t, second.result().CacheCreationInputTokens)
 }
 
@@ -629,7 +695,7 @@ func TestBoundCacheStrategySeparatesModelAndSessionScopes(t *testing.T) {
 	group := &Group{ID: 9008, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9009, Platform: PlatformAnthropic}
 	svc := &GatewayService{}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"session-a"},"system":"stable","messages":[{"role":"user","content":"long stable prompt"}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"session-a","user_id":"session_12345678-1234-1234-1234-123456789abc"},"system":"stable","messages":[{"role":"user","content":"long stable prompt"}]}`)
 
 	first := svc.buildCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, first)
@@ -640,7 +706,7 @@ func TestBoundCacheStrategySeparatesModelAndSessionScopes(t *testing.T) {
 	require.NotNil(t, sameSession)
 	require.Greater(t, sameSession.CacheReadInputTokens, 0)
 
-	otherSessionBody := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"session-b"},"system":"stable","messages":[{"role":"user","content":"long stable prompt"}]}`)
+	otherSessionBody := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"session-b","user_id":"session_22345678-1234-1234-1234-123456789abc"},"system":"stable","messages":[{"role":"user","content":"long stable prompt"}]}`)
 	otherSession := svc.buildCacheEmulationUsage(context.Background(), account, group, otherSessionBody, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, otherSession)
 	require.Zero(t, otherSession.CacheReadInputTokens)
@@ -648,8 +714,9 @@ func TestBoundCacheStrategySeparatesModelAndSessionScopes(t *testing.T) {
 
 	otherModel := svc.buildCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-5", 2000)
 	require.NotNil(t, otherModel)
-	require.Zero(t, otherModel.CacheReadInputTokens)
-	require.Greater(t, otherModel.CacheCreationInputTokens, 0)
+	// k1 PromptCacheScope shares prefix state across models; only creation control is model-scoped.
+	require.Positive(t, otherModel.CacheReadInputTokens)
+	require.Zero(t, otherModel.CacheCreationInputTokens)
 }
 
 func TestBoundCacheStrategyGroupSessionSharesCacheAcrossAccounts(t *testing.T) {
@@ -809,7 +876,7 @@ func TestExplicitClientBreakpointCanIncludeCurrentUser(t *testing.T) {
 	group := &Group{ID: 9023, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9024, Platform: PlatformAnthropic}
 	svc := &GatewayService{}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"explicit-current-user"},"system":"stable system","messages":[{"role":"user","content":[{"type":"text","text":"explicitly cache this request","cache_control":{"type":"ephemeral"}}]}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"explicit-current-user","user_id":"session_32345678-1234-1234-1234-123456789abc"},"system":"stable system","messages":[{"role":"user","content":[{"type":"text","text":"explicitly cache this request","cache_control":{"type":"ephemeral"}}]}]}`)
 
 	first := svc.prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 1200)
 	require.NotNil(t, first)
@@ -906,8 +973,11 @@ func TestReportedInputMinimumRemainsUncachedWhenFeasible(t *testing.T) {
 	require.NotNil(t, plan)
 	require.NotNil(t, plan.result())
 	t.Logf("reported minimum plan: input=%d read=%d creation=%d", plan.result().InputTokens, plan.result().CacheReadInputTokens, plan.result().CacheCreationInputTokens)
-	require.GreaterOrEqual(t, plan.result().InputTokens, cfg.ReportedInputMinTokens)
-	require.LessOrEqual(t, plan.result().InputTokens+plan.result().CacheReadInputTokens+plan.result().CacheCreationInputTokens, cfg.ReportedInputMaxTokens)
+	// k1 to_target_ratio_usage keeps the request input on top of cached buckets;
+	// reported_input_max is not the amplification basis or a candidate-total cap.
+	require.Equal(t, 400, plan.result().InputTokens)
+	require.Equal(t, plan.profile.reportedInputTokens, plan.result().InputTokens+plan.result().CacheReadInputTokens+plan.result().CacheCreationInputTokens)
+	require.LessOrEqual(t, plan.result().CacheReadInputTokens+plan.result().CacheCreationInputTokens, cfg.MaxSimulatedInputTokens)
 }
 
 func TestReportedInputCapAppliesWhenNoCacheBucketIsReportable(t *testing.T) {
@@ -951,11 +1021,7 @@ func TestNormalizeCacheStrategyConfigAcceptsToolAwareKind(t *testing.T) {
 
 func cacheStrategyPtrInt64(v int64) *int64 { return &v }
 
-// minimumCacheableTokens 决定「一个前缀至少要多少 token 才值得记进缓存」，直接
-// 影响模拟出的 cache_creation / cache_read 分布，进而影响账单。这里把每个 Kiro 实际
-// 暴露的模型的阈值钉死：GPT-5.6 三兄弟必须是 1024（对齐 OpenAI 官方最小缓存粒度），
-// opus 系必须是 4096。特例断言写字面量、默认档断言写常量名，这样任何一侧被单独改动
-// 都会让测试失败，而不是静默漂移。
+// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
 func TestKiroMinimumCacheableTokens(t *testing.T) {
 	t.Parallel()
 
@@ -1020,4 +1086,285 @@ func TestKiroMinimumCacheableTokens(t *testing.T) {
 		require.Truef(t, ok, "model %q 未在本测试中归类，请为其显式指定最小可缓存 token 数", model.ID)
 		require.Equal(t, want, minimumCacheableTokens(model.ID), model.ID)
 	}
+}
+
+// fingerprintWithFirst8Bytes 构造一个 32 字节指纹，前 8 字节为给定的大端 u64，
+// 便于直接控制 deterministicRatioUnit 的输出而不依赖真实哈希。
+func fingerprintWithFirst8Bytes(v uint64) [32]byte {
+	var fp [32]byte
+	binary.BigEndian.PutUint64(fp[:8], v)
+	return fp
+}
+
+// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
+func TestCacheEffectiveReadRatioMatchesKiroRsSpreadAndDeterminism(t *testing.T) {
+	t.Run("boundary and determinism with lookup points", func(t *testing.T) {
+		profile := &cacheProfile{
+			policy:                        DefaultCacheStrategyConfig(CacheStrategyKindPrefix),
+			scaleBreakpointsToInputTokens: true,
+			blocks: []cacheBlock{
+				{cumulativeTokens: 500, prefixFingerprint: fingerprintWithFirst8Bytes(0)},
+				// 最高位全 1：unit -> 接近 1.0，应把结果推到区间上沿。
+				{cumulativeTokens: 1000, prefixFingerprint: fingerprintWithFirst8Bytes(math.MaxUint64)},
+			},
+		}
+		target := 0.5
+		unit := deterministicRatioUnit(profile)
+		require.InDelta(t, 1.0, unit, 1e-9, "last block's all-ones fingerprint must map unit to 1.0")
+
+		ratio := effectiveCacheReadRatio(profile, target)
+		require.InDelta(t, target+cacheTargetReadRatioSpread, ratio, 1e-9)
+		require.Greater(t, math.Abs(ratio-target), 1e-6, "ratio must not be pinned to the exact configured target")
+
+		// 确定性：同一 profile 反复调用必须得到位级相同的结果。
+		for i := 0; i < 5; i++ {
+			require.Equal(t, ratio, effectiveCacheReadRatio(profile, target))
+		}
+	})
+
+	t.Run("low end of the range via zero fingerprint", func(t *testing.T) {
+		profile := &cacheProfile{
+			policy:                        DefaultCacheStrategyConfig(CacheStrategyKindBounded),
+			scaleBreakpointsToInputTokens: true,
+			blocks: []cacheBlock{
+				{cumulativeTokens: 500, prefixFingerprint: fingerprintWithFirst8Bytes(0)},
+			},
+		}
+		target := 0.5
+		require.InDelta(t, 0.0, deterministicRatioUnit(profile), 1e-9)
+		ratio := effectiveCacheReadRatio(profile, target)
+		require.InDelta(t, target-cacheTargetReadRatioSpread, ratio, 1e-9)
+	})
+
+	t.Run("no lookup points falls back to the 0.5 midpoint", func(t *testing.T) {
+		profile := &cacheProfile{policy: DefaultCacheStrategyConfig(CacheStrategyKindPrefix)}
+		require.InDelta(t, 0.5, deterministicRatioUnit(profile), 1e-9)
+		target := 0.6
+		ratio := effectiveCacheReadRatio(profile, target)
+		require.InDelta(t, target, ratio, 1e-9, "unit=0.5 must land exactly on the midpoint of the spread")
+	})
+
+	t.Run("clamping at the configuration edges", func(t *testing.T) {
+		profile := &cacheProfile{policy: DefaultCacheStrategyConfig(CacheStrategyKindPrefix)}
+		require.Zero(t, effectiveCacheReadRatio(profile, 0), "target<=0 must short-circuit to 0, matching target_cache_tokens")
+		require.Zero(t, effectiveCacheReadRatio(profile, -1))
+		ratio := effectiveCacheReadRatio(profile, 1.0)
+		require.LessOrEqual(t, ratio, 0.99, "target must clamp to 0.99 before widening, so high never exceeds 0.99")
+	})
+}
+
+// TestCacheTokensForBreakpointJitterOnlyAffectsPrefixAndBounded 确认抖动只接入
+// usesPerBlockLookupPoints()==true 的 Prefix/Bounded 路径：ToolAware/ToolPlus/
+// StableSegment 在 cacheTokensForBreakpoint 里仍然直接吃配置里的 CoverageRatio，
+// 不经过 effectiveCacheReadRatio 的展宽——本任务范围明确排除了这三种策略。
+func TestCacheTokensForBreakpointJitterOnlyAffectsPrefixAndBounded(t *testing.T) {
+	for _, kind := range []string{CacheStrategyKindToolAware, CacheStrategyKindToolPlus} {
+		cfg := DefaultCacheStrategyConfig(kind)
+		cfg.CoverageRatio = 0.5
+		profile := &cacheProfile{
+			policy:                        cfg,
+			policyEnabled:                 true,
+			scaleBreakpointsToInputTokens: true,
+			runtimeInputTokens:            1000,
+			breakpoints:                   []cacheBreakpoint{{blockIndex: 0}},
+			blocks: []cacheBlock{
+				{cumulativeTokens: 1000, prefixFingerprint: fingerprintWithFirst8Bytes(math.MaxUint64)},
+			},
+		}
+		require.False(t, profile.usesPerBlockLookupPoints(), kind)
+		got := profile.cacheTokensForBreakpoint(1000)
+		want := scaleCacheTokens(1000, 0.5)
+		require.Equal(t, want, got, "%s must use the raw configured ratio, not the prefix/bounded jitter", kind)
+	}
+}
+
+func TestPrefixTargetDoesNotRequireBreakpointToClearMinimum(t *testing.T) {
+	resetCacheTracker()
+	id := int64(900012)
+	cfg := smallPayloadCacheConfig(CacheStrategyKindPrefix)
+	cfg.MinCacheableTokens = 1000
+	cfg.CoverageRatio = 0.8
+	cfg.BreakpointMode = CacheBreakpointClientOnly
+	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: id, Enabled: true, Revision: 1, Config: cfg})
+	t.Cleanup(func() { GlobalCacheStrategyRegistry().Delete(id); resetCacheTracker() })
+	group := &Group{ID: 90013, Platform: PlatformAnthropic, CacheStrategyID: &id}
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"early-breakpoint"},"system":[{"type":"text","text":"short prefix","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"` + strings.Repeat("long request ", 500) + `"}]}`)
+	p := (&GatewayService{}).prepareCacheEmulationUsage(context.Background(), &Account{ID: 90014, Platform: PlatformAnthropic}, group, body, "claude-sonnet-4-6", 4000)
+	require.NotNil(t, p)
+	require.NotNil(t, p.result())
+	require.Greater(t, p.result().CacheCreationInputTokens, cfg.MinCacheableTokens)
+	require.InDelta(t, 3200, p.result().CacheCreationInputTokens, 120)
+}
+
+func TestPrefixTargetFloorAndOneUncachedToken(t *testing.T) {
+	for _, kind := range []string{CacheStrategyKindPrefix, CacheStrategyKindBounded} {
+		t.Run(kind, func(t *testing.T) {
+			cfg := DefaultCacheStrategyConfig(kind)
+			cfg.CoverageRatio = .5
+			p := &cacheProfile{policy: cfg, policyEnabled: true, minCacheable: 600, runtimeInputTokens: 1000,
+				blocks:      []cacheBlock{{cumulativeTokens: 1000, prefixFingerprint: fingerprintWithFirst8Bytes(0)}},
+				breakpoints: []cacheBreakpoint{{blockIndex: 0, ttl: time.Minute}}}
+			tracker := &cacheTracker{entries: map[uint64]map[[32]byte]cacheEntry{}}
+			u := tracker.compute(context.Background(), nil, 1, p)
+			require.Zero(t, u.CacheCreationInputTokens)
+			tracker.update(1, p, nil)
+			require.Empty(t, tracker.entries[1])
+			p.minCacheable, p.runtimeInputTokens, p.policy.CoverageRatio = 0, 1, .99
+			require.Zero(t, p.cacheTargetTokens())
+			p.runtimeInputTokens = 2
+			require.Equal(t, 1, p.cacheTargetTokens())
+		})
+	}
+}
+
+func TestPrefixRemoteRetainsStoredTokenValuesAndScansOlderPoints(t *testing.T) {
+	syncKiroCacheDispatchForTest(t)
+	cfg := DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
+	cfg.CoverageRatio = .8
+	cfg.EntryTTLSeconds = 300
+	p := &cacheProfile{policy: cfg, policyEnabled: true, minCacheable: 1, runtimeInputTokens: 10000}
+	for i := 0; i < cachePrefixLookbackLimit+3; i++ {
+		p.blocks = append(p.blocks, cacheBlock{cumulativeTokens: (i + 1) * 1000, prefixFingerprint: fingerprintWithFirst8Bytes(uint64(i + 1))})
+	}
+	p.breakpoints = []cacheBreakpoint{{blockIndex: len(p.blocks) - 1, ttl: 5 * time.Minute}}
+	first := p.blocks[0].prefixFingerprint
+	remote := &cacheStrategyRemoteStub{alive: map[uint64]map[[32]byte]KiroCacheRemoteValue{
+		1: {first: {Tokens: 321, TTL: 5 * time.Minute, RemainingTTL: time.Second}},
+	}}
+	node := &cacheTracker{entries: map[uint64]map[[32]byte]cacheEntry{}}
+	u := node.compute(context.Background(), remote, 1, p)
+	require.Equal(t, 321, u.CacheReadInputTokens)
+	require.Equal(t, 321, node.entries[1][first].tokens)
+	require.Greater(t, time.Until(node.entries[1][first].expiresAt), 4*time.Minute)
+	require.Equal(t, 5*time.Minute, remote.alive[1][first].RemainingTTL)
+	isolated := node.compute(context.Background(), remote, 2, p)
+	require.Zero(t, isolated.CacheReadInputTokens)
+}
+
+func TestPrefixLookupWritesEveryPointAndOverwritesScaledValues(t *testing.T) {
+	cfg := DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
+	cfg.CoverageRatio = .5
+	p := &cacheProfile{policy: cfg, policyEnabled: true, minCacheable: 1, runtimeInputTokens: 1000,
+		blocks:      []cacheBlock{{cumulativeTokens: 200, prefixFingerprint: fingerprintWithFirst8Bytes(1)}, {cumulativeTokens: 1000, prefixFingerprint: fingerprintWithFirst8Bytes(2)}},
+		breakpoints: []cacheBreakpoint{{blockIndex: 0, ttl: time.Minute}}}
+	tracker := &cacheTracker{entries: map[uint64]map[[32]byte]cacheEntry{}}
+	tracker.update(1, p, nil)
+	target := p.cacheTargetTokens()
+	require.Len(t, tracker.entries[1], 2)
+	require.Equal(t, target, tracker.entries[1][p.blocks[1].prefixFingerprint].tokens)
+	require.Equal(t, int(math.Round(.2*float64(target))), tracker.entries[1][p.blocks[0].prefixFingerprint].tokens)
+	p.runtimeInputTokens = 500
+	tracker.update(1, p, nil)
+	require.Equal(t, p.cacheTargetTokens(), tracker.entries[1][p.blocks[1].prefixFingerprint].tokens)
+	require.Less(t, tracker.entries[1][p.blocks[1].prefixFingerprint].tokens, target)
+}
+
+func TestK1HighCacheProfileMatchesCanonicalWrapperAccounting(t *testing.T) {
+	body := []byte(`{"model":"claude-sonnet-4-6","tool_choice":{"type":"auto"},"system":[{"text":" x-anthropic-billing-header: hidden"},{"text":"policy","cache_control":{"type":"ephemeral","ttl":"2h"}}],"tools":[{"name":"fetch","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_volatile","content":"<ok>"}]}]}`)
+	p, ok := buildK1HighCacheProfile(body, "claude-sonnet-4-6", 1)
+	require.True(t, ok)
+	require.Len(t, p.pendingBlocks, 4)
+	canonical := []string{
+		`{"kind":"request_prelude","tool_choice":{"type":"auto"}}`,
+		`{"description":"","input_schema":{"type":"object"},"kind":"tool","max_uses":null,"name":"fetch","type":null}`,
+		`{"block":{"text":"policy","type":"text"},"kind":"system"}`,
+		`{"block":{"content":"<ok>","tool_use_id":null,"type":"tool_result"},"kind":"message","role":"user"}`,
+	}
+	total := 0
+	for i, want := range canonical {
+		encoded, err := k1CacheCanonicalJSON(p.pendingBlocks[i].value)
+		require.NoError(t, err)
+		require.Equal(t, want, string(encoded))
+		// These short ASCII wrappers stay in count_tokens' first tier.
+		wantTokens := int(float64(len(want)) / 4 * 1.5)
+		require.Equal(t, wantTokens, p.pendingBlocks[i].tokens)
+		total += wantTokens
+	}
+	require.Equal(t, total, p.totalInputTokens)
+	require.Equal(t, 1, p.runtimeInputTokens)
+	require.Equal(t, cacheOneHourTTL, p.breakpoints[len(p.breakpoints)-1].ttl)
+	large, ok := buildK1HighCacheProfile(body, "claude-sonnet-4-6", 9999)
+	require.True(t, ok)
+	require.Equal(t, 9999, large.totalInputTokens)
+}
+
+func TestK1HighCacheProfileMatchesSourceRustGolden(t *testing.T) {
+	data, err := os.ReadFile("testdata/k1-high-cache-profile-golden.json")
+	require.NoError(t, err)
+	var cases []struct {
+		Body   json.RawMessage `json:"body"`
+		Blocks []struct {
+			Canonical   string `json:"canonical"`
+			Tokens      int    `json:"tokens"`
+			Cumulative  int    `json:"cumulative"`
+			TTL         *int   `json:"ttl"`
+			MessageEnd  bool   `json:"message_end"`
+			Fingerprint string `json:"fingerprint"`
+		} `json:"blocks"`
+	}
+	require.NoError(t, json.Unmarshal(data, &cases))
+	require.GreaterOrEqual(t, len(cases), 4)
+	for i, tc := range cases {
+		p, ok := buildK1HighCacheProfile(tc.Body, "claude-sonnet-4-6", 1)
+		require.True(t, ok, "case %d", i)
+		require.Len(t, p.pendingBlocks, len(tc.Blocks), "case %d", i)
+		for j, expected := range tc.Blocks {
+			block := p.pendingBlocks[j]
+			canonical, err := k1CacheCanonicalJSON(block.value)
+			require.NoError(t, err)
+			require.Equal(t, expected.Canonical, string(canonical), "case %d block %d", i, j)
+			require.Equal(t, expected.Tokens, block.tokens, "case %d block %d", i, j)
+			require.Equal(t, expected.Cumulative, p.blocks[j].cumulativeTokens, "case %d block %d", i, j)
+			require.Equal(t, expected.MessageEnd, block.isMessageEnd)
+			require.Equal(t, expected.Fingerprint, hex.EncodeToString(p.blocks[j].prefixFingerprint[:]), "case %d block %d", i, j)
+			if expected.TTL != nil {
+				require.Equal(t, time.Duration(*expected.TTL)*time.Second, *block.breakpointTTL)
+			}
+		}
+	}
+}
+
+func TestK1HighCacheFirstTurnFallbackReadRequiresSourceSession(t *testing.T) {
+	for _, tc := range []struct {
+		userID    string
+		assistant bool
+		suppress  bool
+	}{
+		{"", false, true},
+		{"session_not-a-uuid", false, true},
+		{"session_12345678-1234-1234-1234-123456789abc", false, false},
+		{`{"session_id":"12345678-1234-1234-1234-123456789abc"}`, false, false},
+		{"", true, false},
+	} {
+		payload := map[string]any{"metadata": map[string]any{"user_id": tc.userID}, "messages": []any{map[string]any{"role": "user", "content": "first"}}}
+		if tc.assistant {
+			messages, ok := payload["messages"].([]any)
+			require.True(t, ok)
+			payload["messages"] = append(messages, map[string]any{"role": "assistant", "content": "reply"}, map[string]any{"role": "user", "content": "second"})
+		}
+		body, err := json.Marshal(payload)
+		require.NoError(t, err)
+		p, ok := buildK1HighCacheProfile(body, "claude-sonnet-4-6", 5000)
+		require.True(t, ok)
+		require.Equal(t, tc.suppress, p.suppressFirstTurnFallbackRead)
+		p.policy = DefaultCacheStrategyConfig(CacheStrategyKindPrefix)
+		p.policyEnabled, p.minCacheable = true, 1
+		tracker := &cacheTracker{entries: map[uint64]map[[32]byte]cacheEntry{}}
+		tracker.update(1, p, nil)
+		u := tracker.compute(context.Background(), nil, 1, p)
+		if tc.suppress {
+			require.Zero(t, u.CacheReadInputTokens)
+			require.Positive(t, u.CacheCreationInputTokens)
+		} else {
+			require.Positive(t, u.CacheReadInputTokens)
+			require.Zero(t, u.CacheCreationInputTokens)
+		}
+	}
+}
+
+func syncKiroCacheDispatchForTest(t *testing.T) {
+	t.Helper()
+	prev := kiroCacheEmulationAsyncDispatch
+	kiroCacheEmulationAsyncDispatch = func(fn func()) { fn() }
+	t.Cleanup(func() { kiroCacheEmulationAsyncDispatch = prev })
 }

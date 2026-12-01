@@ -453,6 +453,12 @@ export default {
       cacheToolResultsHint:
         "Tool results enter the stable prefix; dynamic IDs, timestamps, and similar fields can cause repeated creation.",
       creationControlEnabled: "Enable creation throttling",
+      creationControlScopeMode: "Creation control scope",
+      creationControlConversationModel: "Conversation + model (shared across credentials)",
+      creationControlCredentialConversationModel: "Credential + conversation + model",
+      creationControlScopeModeHint: "Sharing boundary for creation intervals, request spacing and window budgets, independent of prefix cache scope.",
+      creationControlExpireAfterIdleSeconds: "Creation control idle expiry (seconds)",
+      creationControlExpireAfterIdleSecondsHint: "After this idle time since a successful request, reset creation spacing, pending tokens, window budget and cost deficit. 0 disables idle expiry; maximum 30 days.",
       creationControlEnabledHint:
         "Controls creation frequency, per-event release, and window budget; it does not limit existing cache reads.",
       minCreationDeltaTokens: "Minimum creation delta tokens",

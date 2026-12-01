@@ -1,0 +1,146 @@
+[
+  {
+    "body": {
+      "messages": [
+        {
+          "content": "hello",
+          "role": "user"
+        }
+      ],
+      "model": "claude-sonnet-4-6"
+    },
+    "scope_canonical": "{\"first_user_message\":{\"content\":\"hello\",\"role\":\"user\"},\"system\":null,\"tools\":null}",
+    "scope_id": "c16480d3-8e1f-5ac2-854f-afd21060fa51"
+  },
+  {
+    "body": {
+      "messages": [
+        {
+          "content": [
+            {
+              "content": "<ok>",
+              "tool_use_id": "toolu_volatile",
+              "type": "tool_result"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "claude-sonnet-4-6",
+      "system": [
+        {
+          "text": " x-anthropic-billing-header: hidden"
+        },
+        {
+          "cache_control": {
+            "ttl": "2h",
+            "type": "ephemeral"
+          },
+          "text": "policy"
+        }
+      ],
+      "tool_choice": {
+        "type": "auto"
+      },
+      "tools": [
+        {
+          "input_schema": {
+            "type": "object"
+          },
+          "name": "fetch"
+        }
+      ]
+    },
+    "scope_canonical": "{\"first_user_message\":{\"content\":[{\"content\":\"<ok>\",\"tool_use_id\":null,\"type\":\"tool_result\"}],\"role\":\"user\"},\"system\":[{\"text\":\" x-anthropic-billing-header: hidden\"},{\"text\":\"policy\"}],\"tools\":[{\"description\":\"\",\"input_schema\":{\"type\":\"object\"},\"name\":\"fetch\"}]}",
+    "scope_id": "9263e695-4288-5b0e-b755-833f963f9a90"
+  },
+  {
+    "body": {
+      "messages": [
+        {
+          "content": [
+            {
+              "id": "msg_123",
+              "thinking": "think",
+              "type": "thinking"
+            },
+            {
+              "id": "toolu_123",
+              "input": {
+                "array": [
+                  null,
+                  true,
+                  42
+                ],
+                "input_index": 4,
+                "requestId": "req_123"
+              },
+              "type": "tool_use"
+            }
+          ],
+          "role": "assistant"
+        },
+        {
+          "content": [
+            {
+              "cache_control": {
+                "ttl": "5m",
+                "type": "ephemeral"
+              },
+              "text": "tail",
+              "type": "text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "claude-opus-4-6",
+      "system": "中文系统 <&",
+      "tools": [
+        {
+          "cache_control": {
+            "ttl": 301,
+            "type": "ephemeral"
+          },
+          "description": "description",
+          "input_schema": {
+            "properties": {
+              "n": {
+                "minimum": 1.5
+              }
+            }
+          },
+          "max_uses": 3,
+          "name": "tool",
+          "type": "custom"
+        }
+      ]
+    },
+    "scope_canonical": "{\"first_user_message\":{\"content\":[{\"text\":\"tail\",\"type\":\"text\"}],\"role\":\"user\"},\"system\":[{\"text\":\"中文系统 <&\"}],\"tools\":[{\"description\":\"description\",\"input_schema\":{\"properties\":{\"n\":{\"minimum\":1.5}}},\"max_uses\":3,\"name\":\"tool\",\"type\":\"custom\"}]}",
+    "scope_id": "05dff33f-b48d-5caa-b4ea-5ddfeb791833"
+  },
+  {
+    "body": {
+      "messages": [
+        {
+          "content": null,
+          "role": "assistant"
+        },
+        {
+          "content": {
+            "cache_control": {
+              "ttl": "bad",
+              "type": "ephemeral"
+            },
+            "text": "text outside array",
+            "type": "text"
+          },
+          "role": "user"
+        }
+      ],
+      "model": "claude-sonnet-4-6"
+    },
+    "scope_canonical": "{\"first_user_message\":{\"content\":{\"text\":\"text outside array\",\"type\":\"text\"},\"role\":\"user\"},\"system\":null,\"tools\":null}",
+    "scope_id": "c50b37ca-00e2-5329-b7b8-20ba3142387c"
+  }
+]

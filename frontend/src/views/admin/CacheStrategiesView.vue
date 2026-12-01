@@ -1560,6 +1560,24 @@
           </p>
 
           <div v-if="editing.config.creation_control.enabled" class="space-y-5">
+            <div class="grid gap-4 md:grid-cols-2">
+              <div>
+                <label class="input-label">{{ t("admin.cacheStrategies.form.creationControlScopeMode") }}</label>
+                <Select
+                  v-model="editing.config.creation_control.scope_mode"
+                  :options="[
+                    { value: 'conversation_model', label: t('admin.cacheStrategies.form.creationControlConversationModel') },
+                    { value: 'credential_conversation_model', label: t('admin.cacheStrategies.form.creationControlCredentialConversationModel') },
+                  ]"
+                />
+                <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">{{ t("admin.cacheStrategies.form.creationControlScopeModeHint") }}</p>
+              </div>
+              <div>
+                <label class="input-label">{{ t("admin.cacheStrategies.form.creationControlExpireAfterIdleSeconds") }}</label>
+                <input v-model.number="editing.config.creation_control.expire_after_idle_seconds" type="number" class="input" min="0" max="2592000" />
+                <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">{{ t("admin.cacheStrategies.form.creationControlExpireAfterIdleSecondsHint") }}</p>
+              </div>
+            </div>
             <CacheConfigModule :title="t('admin.cacheStrategies.modules.creation')" :hint="t('admin.cacheStrategies.modules.creationHint')"><div class="grid gap-4 md:grid-cols-2"><div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.minCreationDeltaTokens") }}

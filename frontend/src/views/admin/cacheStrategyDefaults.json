@@ -195,6 +195,8 @@
     "cap_jitter_max_tokens": 24000,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": true,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -448,6 +450,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": false,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -701,6 +705,8 @@
     "cap_jitter_max_tokens": 24000,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": true,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -954,6 +960,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -1207,6 +1215,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -1460,6 +1470,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -1713,6 +1725,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -1966,6 +1980,8 @@
     "cap_jitter_max_tokens": 24000,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -2219,6 +2235,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": false,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -2472,6 +2490,8 @@
     "cap_jitter_max_tokens": 24000,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -2725,6 +2745,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -2978,6 +3000,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -3231,6 +3255,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,
@@ -3484,6 +3510,8 @@
     "cap_jitter_max_tokens": 0,
     "preserve_upstream_cache_usage": true,
     "creation_control": {
+      "scope_mode": "conversation_model",
+      "expire_after_idle_seconds": 3600,
       "enabled": false,
       "min_creation_delta_tokens": 0,
       "min_successful_requests_between": 0,

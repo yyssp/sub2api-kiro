@@ -216,7 +216,8 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 	}
 
 	if parsed.Stream {
-		inputTokens := estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), body)
+		// Cache planning follows k1; billing keeps the metering estimate.
+		inputTokens := estimateKiroInputTokensK1(body)
 		cachePlan := prepareCachePlanForContext(
 			ctx, c, account, parsed.Group, body, mappedModel,
 			"anthropic_messages", inputTokens,
@@ -332,7 +333,8 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 	}
 
 	inputTokens := estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), body)
-	prepareCachePlanForContext(ctx, c, account, parsed.Group, body, mappedModel, "anthropic_messages", inputTokens, s)
+	// Cache planning follows k1; billing keeps the metering estimate.
+	prepareCachePlanForContext(ctx, c, account, parsed.Group, body, mappedModel, "anthropic_messages", estimateKiroInputTokensK1(body), s)
 	resp, requestCtx, err := s.executeKiroUpstreamWithParsed(ctx, account, parsed, body, mappedModel, originalModel, token, c.Request.Header)
 	if err != nil {
 		if failoverErr := kiroFailoverFromOpenErr(c, account, err); failoverErr != nil {
@@ -465,7 +467,8 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 	if isOnlyWebSearchToolInBody(anthropicBody) {
 		plan := cachePlanOverride
 		if plan == nil {
-			plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, inputTokens)
+			// Cache planning follows k1; billing keeps the metering estimate.
+			plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
 		}
 		pr, pw := io.Pipe()
 		headers := make(http.Header)
@@ -499,7 +502,8 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 	}
 	plan := cachePlanOverride
 	if plan == nil {
-		plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, inputTokens)
+		// Cache planning follows k1; billing keeps the metering estimate.
+		plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
 	}
 	if plan != nil {
 		requestCtx.CacheEmulationUsage = plan.result().toKiroUsage()

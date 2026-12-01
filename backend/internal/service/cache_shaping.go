@@ -7,6 +7,7 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 	if p == nil || dst == nil || normalizeCacheProtocol(p.policyConfig().Protocol) != PlatformAnthropic {
 		return
 	}
+	p.refreshHighCacheCreationPreview()
 	p.repairClaudeUsage(dst)
 	defer func(raw ClaudeUsage) { enforceNonzeroClaudeUsage(dst, raw) }(*dst)
 	if p.guardOnly || p.skipProjection() || !p.usagePolicy.Enabled {
@@ -86,6 +87,7 @@ func (p *cacheEmulationPlan) projectOpenAI(dst *OpenAIUsage) {
 	if p == nil || dst == nil || normalizeCacheProtocol(p.policyConfig().Protocol) != PlatformAnthropic {
 		return
 	}
+	p.refreshHighCacheCreationPreview()
 	p.repairOpenAIUsage(dst)
 	defer func(raw OpenAIUsage) {
 		u := ClaudeUsage{InputTokens: max(dst.InputTokens-dst.CacheReadInputTokens-dst.CacheCreationInputTokens, 0), OutputTokens: dst.OutputTokens, CacheReadInputTokens: dst.CacheReadInputTokens, CacheCreationInputTokens: dst.CacheCreationInputTokens}
@@ -255,7 +257,7 @@ func (p *cacheEmulationPlan) shapeHit(u *ClaudeUsage, raw ClaudeUsage) {
 	}
 	floor := cacheTokenCost(raw, p.pricing) * h.MinCostRatio
 	if bounded && allowed && h.CostFloorTopUpInput {
-		floor += globalCacheTracker.controlState(p.cacheKey).costDeficit
+		floor += globalCacheTracker.controlState(p.controlKey()).costDeficit
 	}
 	if !bounded && !h.ReadAwareCostFloor && reusable && cacheTokenCost(*u, p.pricing) < floor && cacheTokenCost(split(0), p.pricing) >= floor {
 		lo, hi := 0.0, target

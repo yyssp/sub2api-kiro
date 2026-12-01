@@ -173,7 +173,8 @@ func TestCacheInteractionGeminiMultiframeNative(t *testing.T) {
 	require.Equal(t, int64(4000), gjson.GetBytes(wire, "usageMetadata.promptTokenCount").Int())
 }
 
-func TestCacheInteractionFailedReadDoesNotRefreshTTL(t *testing.T) {
+// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
+func TestCacheInteractionReadRefreshesTTLEvenWithoutCommit(t *testing.T) {
 	group, account := geminiCacheTestGroup(t, CacheStrategyKindPrefix)
 	body := geminiCacheTestBody("")
 	p := cachePlanForProtocol(context.Background(), account, group, body, "gemini-2.5-pro", "gemini_generate_content", 0)
@@ -188,15 +189,18 @@ func TestCacheInteractionFailedReadDoesNotRefreshTTL(t *testing.T) {
 	globalCacheTracker.mu.Unlock()
 	next := cachePlanForProtocol(context.Background(), account, group, body, "gemini-2.5-pro", "gemini_generate_content", 0)
 	require.Positive(t, next.usage.CacheReadInputTokens)
+	// kiro.rs prompt_cache.rs: target_cache_tokens, compute/update_with_bounds.
+	points := p.profile.lookupPoints()
+	require.NotEmpty(t, points)
+	matchedPoint := points[len(points)-1]
+	matchedFP := p.profile.blocks[matchedPoint.blockIndex].prefixFingerprint
 	globalCacheTracker.mu.Lock()
 	for fp, entry := range globalCacheTracker.entries[p.cacheKey] {
+		if fp == matchedFP {
+			require.True(t, entry.expiresAt.After(before[fp]))
+			continue
+		}
 		require.Equal(t, before[fp], entry.expiresAt)
-	}
-	globalCacheTracker.mu.Unlock()
-	next.commit()
-	globalCacheTracker.mu.Lock()
-	for fp, entry := range globalCacheTracker.entries[p.cacheKey] {
-		require.True(t, entry.expiresAt.After(before[fp]))
 	}
 	globalCacheTracker.mu.Unlock()
 }
@@ -298,6 +302,7 @@ func TestCacheInteractionConcurrentColdPlansStayIsolated(t *testing.T) {
 func TestCacheInteractionExplicitCacheCannotOverflowLimits(t *testing.T) {
 	p := advancedCachePlan(CacheStrategyKindPrefix)
 	p.profile.policy.Protocol = PlatformGemini
+	p.profile.policy.Limits.MaxInputTokens = 1048576
 	p.profile.model = "gemini-2.5-pro"
 	p.profile.rawBody = []byte(`{"cachedContent":"cachedContents/native"}`)
 	u := ClaudeUsage{InputTokens: 1 << 62, CacheReadInputTokens: 1 << 62, CacheCreationInputTokens: 1 << 62, OutputTokens: 1 << 62}

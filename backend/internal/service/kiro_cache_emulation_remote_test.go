@@ -18,26 +18,37 @@ import (
 // fakeKiroCacheRemote 是远端存储的进程内假件：计数调用、可注入故障。
 type fakeKiroCacheRemote struct {
 	mu      sync.Mutex
-	alive   map[[32]byte]time.Duration
+	alive   map[[32]byte]KiroCacheRemoteValue
 	lookups int
 	stores  int
 	fail    bool
 }
 
-func (f *fakeKiroCacheRemote) LookupAlive(_ context.Context, _ uint64, fingerprints [][32]byte) (map[[32]byte]time.Duration, error) {
+func (f *fakeKiroCacheRemote) LookupAlive(_ context.Context, _ uint64, fingerprints [][32]byte) (map[[32]byte]KiroCacheRemoteValue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lookups++
 	if f.fail {
 		return nil, errors.New("remote unavailable")
 	}
-	out := make(map[[32]byte]time.Duration, len(fingerprints))
+	out := make(map[[32]byte]KiroCacheRemoteValue, len(fingerprints))
 	for _, fp := range fingerprints {
 		if ttl, ok := f.alive[fp]; ok {
 			out[fp] = ttl
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeKiroCacheRemote) RefreshEntry(_ context.Context, key uint64, fingerprint [32]byte, ttl time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry, ok := f.alive[fingerprint]
+	if ok {
+		entry.RemainingTTL = ttl
+		f.alive[fingerprint] = entry
+	}
+	return nil
 }
 
 func (f *fakeKiroCacheRemote) StoreEntries(_ context.Context, _ uint64, entries []KiroCacheRemoteEntry) error {
@@ -48,10 +59,10 @@ func (f *fakeKiroCacheRemote) StoreEntries(_ context.Context, _ uint64, entries 
 		return errors.New("remote unavailable")
 	}
 	if f.alive == nil {
-		f.alive = make(map[[32]byte]time.Duration, len(entries))
+		f.alive = make(map[[32]byte]KiroCacheRemoteValue, len(entries))
 	}
 	for _, e := range entries {
-		f.alive[e.Fingerprint] = e.TTL
+		f.alive[e.Fingerprint] = KiroCacheRemoteValue{Tokens: e.Tokens, TTL: e.TTL, RemainingTTL: e.TTL}
 	}
 	return nil
 }
@@ -69,13 +80,6 @@ func (f *fakeKiroCacheRemote) setFail(v bool) {
 }
 
 // syncKiroCacheDispatchForTest 把远端写入改为同步执行，测试结束后恢复。
-func syncKiroCacheDispatchForTest(t *testing.T) {
-	t.Helper()
-	prev := kiroCacheEmulationAsyncDispatch
-	kiroCacheEmulationAsyncDispatch = func(fn func()) { fn() }
-	t.Cleanup(func() { kiroCacheEmulationAsyncDispatch = prev })
-}
-
 func remoteTestTurnPayload(t *testing.T, msgs ...[2]string) []byte {
 	t.Helper()
 	ms := make([]any, 0, len(msgs))

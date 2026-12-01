@@ -51,23 +51,28 @@ func (p *cacheEmulationPlan) enforceUsageLimits(u *ClaudeUsage, raw ClaudeUsage)
 			return
 		}
 	}
-	limits := lookupCacheModelLimits(p.profile.model)
-	// Simulation caps constrain the candidate before field projection and
-	// compensation. Only model and explicit final limits constrain this stage.
-	inputCap := minPositiveCacheLimit(limits.Input, limits.Context, cfg.Limits.MaxInputTokens)
+	// k1 constrains projected usage through configured final limits. Model
+	// context limits describe request content, not amplified billing counters.
+	inputCap := minPositiveCacheLimit(cfg.Limits.MaxInputTokens)
 	if !p.compensationActive() {
-		inputCap = min(inputCap, minPositiveCacheLimit(cfg.ReportedInputMaxTokens, cfg.MaxSimulatedInputTokens))
-	}
-	if cfg.Kind == CacheStrategyKindUsageMultiplier {
-		inputCap = minPositiveCacheLimit(limits.Input, limits.Context, cfg.Limits.MaxInputTokens)
-	}
-	outputCap := minPositiveCacheLimit(limits.Output, cfg.Limits.MaxOutputTokens)
-	body := p.profile.rawBody
-	for _, key := range []string{"max_tokens", "max_output_tokens", "max_completion_tokens", "generationConfig.maxOutputTokens"} {
-		if value := gjson.GetBytes(body, key).Int(); value > 0 {
-			outputCap = min(outputCap, int(value))
+		// max_simulated_input_tokens is only the soft cap of the amplification
+		// basis (CacheAmplification::apply). High-cache kinds report the real
+		// input on top of the amplified cached target, as to_target_ratio_usage
+		// does, so it must not cap their reported total.
+		if usesHighCacheTarget(cfg) {
+			inputCap = min(inputCap, minPositiveCacheLimit(cfg.ReportedInputMaxTokens))
+		} else {
+			inputCap = min(inputCap, minPositiveCacheLimit(cfg.ReportedInputMaxTokens, cfg.MaxSimulatedInputTokens))
 		}
 	}
+	if cfg.Kind == CacheStrategyKindUsageMultiplier {
+		inputCap = minPositiveCacheLimit(cfg.Limits.MaxInputTokens)
+	}
+	// The request's max_tokens does not cap reported output: kiro.rs reads it
+	// only for the usage record (external_pool.rs requested_max_tokens), and its
+	// output uplift reports e.g. raw 8192 as 25069 under max_tokens=8192.
+	outputCap := minPositiveCacheLimit(cfg.Limits.MaxOutputTokens)
+	body := p.profile.rawBody
 	policy := p.usagePolicy
 	if cfg.Kind == CacheStrategyKindUsageMultiplier {
 		policy = CacheUsagePolicy{FinalOutputGuardEnabled: boolPtr(false)}
@@ -83,9 +88,6 @@ func (p *cacheEmulationPlan) enforceUsageLimits(u *ClaudeUsage, raw ClaudeUsage)
 	u.OutputTokens = min(max(u.OutputTokens, 0), outputCap)
 	if policy.OutputGuardOn() {
 		u.OutputTokens = min(u.OutputTokens, minPositiveCacheLimit(policy.FinalOutputMaxTokens))
-	}
-	if limits.Context > 0 {
-		inputCap = min(inputCap, max(limits.Context-u.OutputTokens, 0))
 	}
 	u.InputTokens = max(u.InputTokens, 0)
 	u.CacheReadInputTokens = min(max(u.CacheReadInputTokens, 0), cacheAbsoluteMaxInputTokens)
@@ -142,7 +144,7 @@ func (p *cacheEmulationPlan) enforceUsageLimits(u *ClaudeUsage, raw ClaudeUsage)
 	if policy.Input.Mode == CacheUsageFieldSampleTarget && policy.Input.TargetTokens > 0 {
 		u.InputTokens = min(u.InputTokens, safeScaledTokenLimit(policy.Input.TargetTokens, policy.Input.NormalMaxMultiplier))
 	}
-	// Shrink the three buckets together so a hot request remains a cache hit at the model boundary.
+	// Keep bucket proportions when an explicit strategy limit is exceeded.
 	u.InputTokens = min(u.InputTokens, cacheAbsoluteMaxInputTokens)
 	total := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 	if total > inputCap {

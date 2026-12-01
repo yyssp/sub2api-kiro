@@ -58,10 +58,10 @@ func TestKiroCacheEmulationStoreRoundTripAndTTL(t *testing.T) {
 	if len(alive) != 2 {
 		t.Fatalf("alive = %d entries, want 2", len(alive))
 	}
-	if got := alive[kiroCacheEmulationFP(1)]; got != 5*time.Minute {
+	if got := alive[kiroCacheEmulationFP(1)].TTL; got != 5*time.Minute {
 		t.Fatalf("fp1 ttl = %v, want 5m", got)
 	}
-	if got := alive[kiroCacheEmulationFP(2)]; got != time.Hour {
+	if got := alive[kiroCacheEmulationFP(2)].TTL; got != time.Hour {
 		t.Fatalf("fp2 ttl = %v, want 1h", got)
 	}
 
@@ -125,5 +125,43 @@ func TestKiroCacheEmulationStoreServerDownFailsGracefully(t *testing.T) {
 	}
 	if err := s.StoreEntries(context.Background(), 1, []service.KiroCacheRemoteEntry{{Fingerprint: kiroCacheEmulationFP(1), Tokens: 1, TTL: time.Minute}}); err == nil {
 		t.Fatal("StoreEntries on closed server should error")
+	}
+}
+
+func TestKiroCacheEmulationStoreRetainsTokensRemainingTTLAndScope(t *testing.T) {
+	s, mr := newKiroCacheEmulationTestStore(t)
+	ctx := context.Background()
+	fp := kiroCacheEmulationFP(33)
+	if err := s.StoreEntries(ctx, 1, []service.KiroCacheRemoteEntry{{Fingerprint: fp, Tokens: 4321, TTL: 5 * time.Minute}}); err != nil {
+		t.Fatal(err)
+	}
+	mr.FastForward(4 * time.Minute)
+	alive, err := s.LookupAlive(ctx, 1, [][32]byte{fp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := alive[fp]
+	if got.Tokens != 4321 || got.TTL != 5*time.Minute || got.RemainingTTL != time.Minute {
+		t.Fatalf("stored value = %+v", got)
+	}
+	isolated, err := s.LookupAlive(ctx, 2, [][32]byte{fp})
+	if err != nil || len(isolated) != 0 {
+		t.Fatalf("isolated = %v, %v", isolated, err)
+	}
+	if err := s.RefreshEntry(ctx, 1, fp, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	mr.FastForward(4 * time.Minute)
+	alive, err = s.LookupAlive(ctx, 1, [][32]byte{fp})
+	if err != nil || alive[fp].Tokens != 4321 {
+		t.Fatalf("refreshed = %v, %v", alive, err)
+	}
+	mr.FastForward(2 * time.Minute)
+	if err := s.RefreshEntry(ctx, 1, fp, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	alive, err = s.LookupAlive(ctx, 1, [][32]byte{fp})
+	if err != nil || len(alive) != 0 {
+		t.Fatalf("expired entry revived = %v, %v", alive, err)
 	}
 }

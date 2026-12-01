@@ -49,45 +49,43 @@ func kiroCacheEmulationEntryKey(accountKey uint64, fp [32]byte) string {
 	return kiroCacheEmulationKeyPrefix + strconv.FormatUint(accountKey, 10) + ":" + hex.EncodeToString(fp[:])
 }
 
-// LookupAlive 批量返回仍存活（key 存在且未过期）的指纹及其 TTL。
-// 过期或缺失的指纹不出现在结果里。
-func (s *KiroCacheEmulationStore) LookupAlive(ctx context.Context, accountKey uint64, fingerprints [][32]byte) (map[[32]byte]time.Duration, error) {
+// Reading values and remaining TTLs in one Redis transaction avoids reviving expired entries locally.
+func (s *KiroCacheEmulationStore) LookupAlive(ctx context.Context, accountKey uint64, fingerprints [][32]byte) (map[[32]byte]service.KiroCacheRemoteValue, error) {
 	if s == nil || s.rdb == nil {
 		return nil, ErrKiroCacheEmulationStoreUnavailable
 	}
 	if len(fingerprints) == 0 {
-		return map[[32]byte]time.Duration{}, nil
+		return map[[32]byte]service.KiroCacheRemoteValue{}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, kiroCacheEmulationOpTimeout)
 	defer cancel()
-
-	keys := make([]string, len(fingerprints))
+	pipe := s.rdb.TxPipeline()
+	values := make([]*redis.StringCmd, len(fingerprints))
+	ttls := make([]*redis.DurationCmd, len(fingerprints))
 	for i, fp := range fingerprints {
-		keys[i] = kiroCacheEmulationEntryKey(accountKey, fp)
+		key := kiroCacheEmulationEntryKey(accountKey, fp)
+		values[i] = pipe.Get(ctx, key)
+		ttls[i] = pipe.PTTL(ctx, key)
 	}
-	values, err := s.rdb.MGet(ctx, keys...).Result()
-	if err != nil {
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
 		s.throttledWarn("kiro cache emulation redis lookup failed", err)
 		return nil, err
 	}
-	alive := make(map[[32]byte]time.Duration, len(values))
-	for i, raw := range values {
-		if raw == nil {
+	alive := make(map[[32]byte]service.KiroCacheRemoteValue, len(fingerprints))
+	for i, cmd := range values {
+		value, err := cmd.Result()
+		if err != nil {
 			continue
 		}
-		str, ok := raw.(string)
-		if !ok {
+		remaining, err := ttls[i].Result()
+		if err != nil || remaining <= 0 {
 			continue
 		}
-		var v kiroCacheEmulationEntryValue
-		if json.Unmarshal([]byte(str), &v) != nil {
+		var entry kiroCacheEmulationEntryValue
+		if json.Unmarshal([]byte(value), &entry) != nil || entry.TTLSec <= 0 || entry.Tokens < 0 {
 			continue
 		}
-		ttl := time.Duration(v.TTLSec) * time.Second
-		if ttl <= 0 {
-			continue
-		}
-		alive[fingerprints[i]] = ttl
+		alive[fingerprints[i]] = service.KiroCacheRemoteValue{Tokens: entry.Tokens, TTL: time.Duration(entry.TTLSec) * time.Second, RemainingTTL: remaining}
 	}
 	return alive, nil
 }
@@ -120,6 +118,19 @@ func (s *KiroCacheEmulationStore) StoreEntries(ctx context.Context, accountKey u
 		s.throttledWarn("kiro cache emulation redis store failed", err)
 	}
 	return err
+}
+
+// RefreshEntry renews only an existing entry, preserving concurrent writers' token values.
+func (s *KiroCacheEmulationStore) RefreshEntry(ctx context.Context, accountKey uint64, fingerprint [32]byte, ttl time.Duration) error {
+	if s == nil || s.rdb == nil {
+		return ErrKiroCacheEmulationStoreUnavailable
+	}
+	if ttl <= 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, kiroCacheEmulationOpTimeout)
+	defer cancel()
+	return s.rdb.PExpire(ctx, kiroCacheEmulationEntryKey(accountKey, fingerprint), ttl).Err()
 }
 
 func (s *KiroCacheEmulationStore) throttledWarn(msg string, err error) {

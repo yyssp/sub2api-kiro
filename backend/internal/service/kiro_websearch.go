@@ -220,6 +220,7 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 		currentBody = anthropicBody
 	}
 
+	// Cache planning follows k1; billing keeps the metering estimate.
 	inputTokens := estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), anthropicBody)
 	currentToolUseID := "srvtoolu_" + kiropkg.GenerateToolUseID()
 	searches := make([]kiropkg.SearchIndicator, 0, 2)
@@ -260,7 +261,7 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 		parseResult, parseErr := func() (*kiropkg.ParseResult, error) {
 			defer func() { _ = resp.Body.Close() }()
 			if !cacheUsageResolved {
-				cacheUsage = s.buildCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, inputTokens)
+				cacheUsage = s.buildCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
 				cacheUsageResolved = true
 			}
 			return kiropkg.ParseNonStreamingEventStreamWithContext(resp.Body, requestModel, kiropkg.KiroRequestContext{

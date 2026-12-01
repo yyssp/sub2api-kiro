@@ -11,6 +11,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -217,7 +218,7 @@ func runKiroRsTemplateSession(t *testing.T, baseID int64, name string, cfg servi
 
 		payload := map[string]any{
 			"model":    "claude-sonnet-4-6",
-			"metadata": map[string]any{"session_id": sessionID},
+			"metadata": map[string]any{"session_id": sessionID, "user_id": "session_" + uuid.NewSHA1(uuid.NameSpaceURL, []byte(sessionID)).String()},
 			"system": []map[string]any{{
 				"type":          "text",
 				"text":          systemText,
@@ -309,7 +310,7 @@ func TestKiroRsToolTemplateRealDispatch(t *testing.T) {
 		}
 	}
 
-	// Compare scaling before the prefix strategy reaches its independent input cap.
+	// max_simulated_input_tokens caps only the amplification basis; raw input remains additive (kiro.rs cache.rs:2150).
 	prefixCfg, err := service.NormalizeCacheStrategyConfig(service.DefaultCacheStrategyConfig(service.CacheStrategyKindPrefix))
 	require.NoError(t, err)
 	prefixRecords := runKiroRsTemplateSession(t, 99801, "prefix baseline for contrast", prefixCfg, turns)
@@ -330,7 +331,18 @@ func TestKiroRsToolTemplateRealDispatch(t *testing.T) {
 		compared++
 	}
 	require.Positive(t, compared, "must exercise scaling before the input cap")
-	require.LessOrEqual(t, prefixTotal, prefixCfg.MaxSimulatedInputTokens, "long sessions must obey the configured input cap")
+	require.Greater(t, prefixTotal, prefixCfg.MaxSimulatedInputTokens, "the amplification basis must not truncate raw input plus cached buckets")
+	for _, record := range prefixRecords {
+		require.LessOrEqual(t, record.Read, prefixCfg.Usage.FinalCacheReadMaxTokens, "turn %d final cache-read cap", record.Turn)
+		require.LessOrEqual(t, record.Creation, prefixCfg.Usage.FinalCacheCreationMaxTokens, "turn %d final cache-creation cap", record.Turn)
+		require.LessOrEqual(t, record.Output, prefixCfg.Usage.FinalOutputMaxTokens, "turn %d final output cap", record.Turn)
+	}
+	explicitLimit := prefixCfg
+	explicitLimit.Limits.MaxInputTokens = 10000
+	limited := runKiroRsTemplateSession(t, 99802, "prefix explicit input limit", explicitLimit, 2)
+	for _, record := range limited {
+		require.LessOrEqual(t, record.Input+record.Read+record.Creation, explicitLimit.Limits.MaxInputTokens, "turn %d explicit input limit", record.Turn)
+	}
 
 	// —— 输出 60 条缓存记录，供人工核对 ——
 	t.Logf("=== kiro-rs-tool 对齐模版：%d 轮真实调度产出的缓存记录 ===", turns)

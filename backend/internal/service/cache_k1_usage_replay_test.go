@@ -106,7 +106,7 @@ func TestK1RecordedConversationReplay(t *testing.T) {
 			}
 		}
 		body, err := json.Marshal(map[string]any{"model": r.Model, "stream": r.Stream, "max_tokens": maxOutput,
-			"metadata": map[string]any{"session_id": session},
+			"metadata": map[string]any{"session_id": session, "user_id": "session_" + session},
 			"system":   []map[string]any{{"type": "text", "text": strings.Repeat(" source", min(max(r.Billing.RequestInput, 1), 400000)), "cache_control": cacheControl}},
 			"messages": []map[string]any{{"role": "user", "content": "Replay recorded usage"}}})
 		require.NoError(t, err)

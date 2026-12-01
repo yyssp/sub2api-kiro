@@ -6,27 +6,34 @@ import (
 )
 
 // KiroCacheRemoteEntry 是缓存模拟 tracker 写入远端存储的单个前缀条目。
-// Tokens 仅供调试与本地回填对齐——计量输出从不读取存储的 token 值。
+// Tokens 保留写入时的缓存目标值，跨节点命中必须沿用该值。
 type KiroCacheRemoteEntry struct {
 	Fingerprint [32]byte
 	Tokens      int
 	TTL         time.Duration
 }
 
-// KiroCacheEmulationRemoteStore 是 Kiro 缓存模拟 tracker 的跨节点共享存储。
-//
-// 语义约定（实现见 internal/pkg/kirocachemeter）：
-//   - 存活期的唯一真值是存储侧 TTL（Redis key 的 EX），值内不携带应用层
-//     过期时间戳，避免多实例时钟不一致与"EXPIRE 续期与存储时间戳脱节"问题；
-//   - 写入为幂等覆盖，重复写同一前缀即滑动续期；
-//   - LookupAlive 只返回仍存活的指纹；缺失与过期不可区分，调用方语义上
-//     等同未命中；
-//   - 任一方法出错时调用方按本地内存结果继续（fail-open）。
+// KiroCacheRemoteValue separates an entry's renewable lifetime from its remaining Redis lifetime.
+type KiroCacheRemoteValue struct {
+	Tokens       int
+	TTL          time.Duration
+	RemainingTTL time.Duration
+}
+
+// KiroCacheEmulationRemoteStore shares prefix state across instances; errors fail open.
+// Redis TTL governs liveness and writes overwrite the stored token value.
 type KiroCacheEmulationRemoteStore interface {
-	// LookupAlive 批量查询指纹存活状态，返回仍存活的指纹与其 TTL。
-	LookupAlive(ctx context.Context, accountKey uint64, fingerprints [][32]byte) (map[[32]byte]time.Duration, error)
-	// StoreEntries 批量幂等写入指纹条目，TTL 即存活期。
+	LookupAlive(ctx context.Context, accountKey uint64, fingerprints [][32]byte) (map[[32]byte]KiroCacheRemoteValue, error)
 	StoreEntries(ctx context.Context, accountKey uint64, entries []KiroCacheRemoteEntry) error
+	RefreshEntry(ctx context.Context, accountKey uint64, fingerprint [32]byte, ttl time.Duration) error
+}
+
+func refreshKiroCacheRemote(remote KiroCacheEmulationRemoteStore, key uint64, entry KiroCacheRemoteEntry) {
+	kiroCacheEmulationAsyncDispatch(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), kiroCacheEmulationRemoteWriteTimeout)
+		defer cancel()
+		_ = remote.RefreshEntry(ctx, key, entry.Fingerprint, entry.TTL)
+	})
 }
 
 // kiroCacheEmulationAsyncDispatch 把远端写入派发到后台执行，默认 go 关键字。

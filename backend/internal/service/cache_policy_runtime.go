@@ -5,8 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"hash/fnv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // effectiveCacheStrategyForGroup resolves the group binding without making the
@@ -64,6 +67,14 @@ func cacheStrategySnapshotForAPIKey(apiKey *APIKey) (*int64, *string) {
 }
 
 func cacheStrategyCacheKey(account *Account, group *Group, protocol, model string, body []byte, scopeClient bool, apiKeyID int64) uint64 {
+	return cacheStrategyScopedKey(account, group, protocol, model, body, scopeClient, apiKeyID, false)
+}
+
+func cacheCreationControlKey(account *Account, group *Group, protocol, model string, body []byte, scopeClient bool, apiKeyID int64) uint64 {
+	return cacheStrategyScopedKey(account, group, protocol, model, body, scopeClient, apiKeyID, true)
+}
+
+func cacheStrategyScopedKey(account *Account, group *Group, protocol, model string, body []byte, scopeClient bool, apiKeyID int64, control bool) uint64 {
 	if group == nil || group.CacheStrategyID == nil || *group.CacheStrategyID <= 0 {
 		return 0
 	}
@@ -71,8 +82,15 @@ func cacheStrategyCacheKey(account *Account, group *Group, protocol, model strin
 	if strategy == nil || !strategy.Enabled || strategy.Config.Kind == CacheStrategyKindDisabled {
 		return 0
 	}
+	highCache := normalizeCacheProtocol(strategy.Config.Protocol) == PlatformAnthropic && (strategy.Config.Kind == CacheStrategyKindPrefix || strategy.Config.Kind == CacheStrategyKindBounded)
 	h := fnv.New64a()
 	_, _ = h.Write([]byte("cache-v2\x00"))
+	if control && highCache {
+		_, _ = h.Write([]byte("creation-control\x00"))
+		if strategy.Config.CreationControl.ScopeMode == "credential_conversation_model" && account != nil {
+			_, _ = h.Write([]byte(stringID(int64(cacheCredentialKey(account)))))
+		}
+	}
 	clientScoped := scopeClient && account != nil && account.Platform == PlatformKiro && apiKeyID > 0
 	if clientScoped {
 		_, _ = h.Write([]byte("client-key:"))
@@ -89,10 +107,15 @@ func cacheStrategyCacheKey(account *Account, group *Group, protocol, model strin
 	_, _ = h.Write([]byte(stringID(strategy.ID)))
 	_, _ = h.Write([]byte("\x00revision:"))
 	_, _ = h.Write([]byte(stringID(strategy.Revision)))
-	_, _ = h.Write([]byte("\x00model:"))
-	_, _ = h.Write([]byte(strings.TrimSpace(model)))
+	if !highCache || control {
+		_, _ = h.Write([]byte("\x00model:"))
+		_, _ = h.Write([]byte(strings.TrimSpace(model)))
+	}
 	sessionKey := cacheSessionKey(body, strategy.Config.AllowDerivedSession)
-	if scopeClient && account != nil && account.Platform == PlatformKiro {
+	if highCache {
+		sessionKey = k1HighCacheSessionKey(body)
+	}
+	if !highCache && scopeClient && account != nil && account.Platform == PlatformKiro {
 		if apiKeyID > 0 {
 			sessionKey = kiroCacheSessionID(body)
 			if sessionKey == "" {
@@ -312,4 +335,95 @@ func (s *CacheStrategyService) Warmup(ctx context.Context) error {
 	}
 	_, err := s.List(ctx, "")
 	return err
+}
+
+// Generic k1 cache identity uses metadata.user_id, then its normalized first-user seed.
+func k1HighCacheSessionKey(body []byte) string {
+	var payload map[string]any
+	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	decoder.UseNumber()
+	if decoder.Decode(&payload) != nil || payload == nil {
+		return ""
+	}
+	metadata, _ := payload["metadata"].(map[string]any)
+	userID, _ := metadata["user_id"].(string)
+	var user map[string]any
+	if json.Unmarshal([]byte(userID), &user) == nil {
+		if session, ok := user["session_id"].(string); ok && k1ConversationUUID(session) {
+			return session
+		}
+	}
+	if i := strings.Index(userID, "session_"); i >= 0 && len(userID[i+8:]) >= 36 {
+		if session := userID[i+8 : i+44]; k1ConversationUUID(session) {
+			return session
+		}
+	}
+	var system any
+	if payload["system"] != nil {
+		blocks := []any{}
+		for _, raw := range normalizeKiroSystemBlocks(payload["system"]) {
+			if block, ok := raw.(map[string]any); ok {
+				text, _ := block["text"].(string)
+				blocks = append(blocks, map[string]any{"text": text})
+			}
+		}
+		system = blocks
+	}
+	var tools any
+	if items, ok := payload["tools"].([]any); ok {
+		normalizedTools := []any{}
+		for _, raw := range items {
+			if tool, ok := raw.(map[string]any); ok {
+				name, _ := tool["name"].(string)
+				description, _ := tool["description"].(string)
+				schema, ok := tool["input_schema"].(map[string]any)
+				if !ok {
+					schema = map[string]any{}
+				}
+				value := map[string]any{"name": name, "description": description, "input_schema": schema}
+				for _, key := range []string{"type", "max_uses", "allowed_domains", "blocked_domains"} {
+					if tool[key] != nil {
+						value[key] = tool[key]
+					}
+				}
+				normalizedTools = append(normalizedTools, value)
+			}
+		}
+		tools = normalizedTools
+	}
+	seed := map[string]any{"system": system, "tools": tools}
+	messages, _ := payload["messages"].([]any)
+	normalized := make([]any, 0, len(messages))
+	found := false
+	for _, raw := range messages {
+		if message, ok := raw.(map[string]any); ok {
+			role, _ := message["role"].(string)
+			value := map[string]any{"role": role, "content": message["content"]}
+			normalized = append(normalized, value)
+			if !found && role == "user" {
+				seed["first_user_message"] = value
+				found = true
+			}
+		}
+	}
+	if !found {
+		seed["messages"] = normalized
+	}
+	canonical, err := k1CacheCanonicalJSON(seed)
+	if err != nil {
+		return ""
+	}
+	digest := sha256.Sum256(append([]byte("kiro.rs:anthropic:conversation-id:v1:"), canonical...))
+	id := digest[:16]
+	id[6] = (id[6] & 0x0f) | 0x50
+	id[8] = (id[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
+func k1ConversationUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	_, err := uuid.Parse(value)
+	return err == nil
 }

@@ -210,3 +210,121 @@ func TestCacheProtocolGeminiStableReadCapIsFinal(t *testing.T) {
 	require.LessOrEqual(t, u.CacheReadInputTokens, 50)
 	require.Zero(t, u.CacheCreationInputTokens)
 }
+
+// amplifyingGeminiGroup mirrors the real default: TokenScale=2 with no
+// ScaleMinInputTokens floor, which is what prefix (current_high_cache) and
+// bounded_high_cache ship with in DefaultCacheStrategyConfig. The shared
+// geminiCacheTestGroup helper forces TokenScale=1 for determinism in the
+// other tests, so amplification-specific tests re-raise it here.
+func amplifyingGeminiGroup(t *testing.T, kind string) (*Group, *Account) {
+	t.Helper()
+	group, account := geminiCacheTestGroup(t, kind)
+	strategy := GlobalCacheStrategyRegistry().Get(*group.CacheStrategyID)
+	strategy.Config.TokenScale = 2
+	strategy.Config.ScaleMinInputTokens = 0
+	GlobalCacheStrategyRegistry().Put(strategy)
+	return group, account
+}
+
+// TestCacheProtocolGeminiAmplificationKeepsPartialHitUnamplified pins the
+// adaptation of kiro.rs's to_target_ratio_usage (cache.rs:2106) to Gemini's
+// read-only cache model: on a partial hit (the tracker matched an older
+// breakpoint but the turn also added new, uncached content) the reported
+// cache_read must track the tracker's real matched tokens — not the
+// amplified total — because Gemini has no cache-write bucket to park the
+// amplification delta in. The delta has to land in uncached input_tokens
+// instead.
+func TestCacheProtocolGeminiAmplificationKeepsPartialHitUnamplified(t *testing.T) {
+	for _, kind := range []string{CacheStrategyKindPrefix, CacheStrategyKindBounded} {
+		t.Run(kind, func(t *testing.T) {
+			group, account := amplifyingGeminiGroup(t, kind)
+			first := cachePlanForProtocol(context.Background(), account, group, geminiCacheTestBody(""), "gemini-2.5-pro", "gemini_generate_content", 0)
+			first.commit()
+			second := cachePlanForProtocol(context.Background(), account, group, geminiCacheTestBody(strings.Repeat("next turn adds substantial new content ", 200)), "gemini-2.5-pro", "gemini_generate_content", 0)
+			require.NotNil(t, second.usage)
+			require.Positive(t, second.usage.CacheReadInputTokens, "tracker should have matched the first turn's prefix")
+			require.Positive(t, second.usage.CacheCreationInputTokens, "the new turn content should still be a cache miss (partial hit)")
+			realRead := second.usage.CacheReadInputTokens
+			realTotal := second.profile.totalInputTokens
+			raw := ClaudeUsage{InputTokens: realTotal, OutputTokens: 20}
+			out := projectGeminiCacheUsage(second, raw)
+			// Amplification still inflates the reported total (promptTokenCount
+			// equivalent), matching the amplifies-cached-buckets rule.
+			require.Greater(t, out.InputTokens+out.CacheReadInputTokens, realTotal)
+			// But the reported cache_read must not exceed what the tracker
+			// actually matched (CoverageRatio only ever shrinks it further).
+			require.LessOrEqual(t, out.CacheReadInputTokens, realRead,
+				"partial-hit cache_read must not be amplified past the real matched tokens")
+			require.Zero(t, out.CacheCreationInputTokens, "Gemini never reports a cache-write bucket")
+		})
+	}
+}
+
+// TestCacheProtocolGeminiAmplificationFullHitStillScales checks the other
+// half of to_target_ratio_usage: a full hit (no new tokens this turn) still
+// gets the amplified target as its cache_read, same as kiro.rs's
+// (true, false) => (target_cached, 0) branch.
+func TestCacheProtocolGeminiAmplificationFullHitStillScales(t *testing.T) {
+	group, account := amplifyingGeminiGroup(t, CacheStrategyKindPrefix)
+	first := cachePlanForProtocol(context.Background(), account, group, geminiCacheTestBody(""), "gemini-2.5-pro", "gemini_generate_content", 0)
+	first.commit()
+	// Replay the exact same body so the tracker reports a full hit: matched
+	// tokens equal the whole cacheable prefix, no new creation tokens.
+	second := cachePlanForProtocol(context.Background(), account, group, geminiCacheTestBody(""), "gemini-2.5-pro", "gemini_generate_content", 0)
+	require.NotNil(t, second.usage)
+	require.Positive(t, second.usage.CacheReadInputTokens)
+	require.Zero(t, second.usage.CacheCreationInputTokens, "identical replay should be a full hit with nothing new to write")
+	realRead := second.usage.CacheReadInputTokens
+	raw := ClaudeUsage{InputTokens: second.profile.totalInputTokens, OutputTokens: 20}
+	out := projectGeminiCacheUsage(second, raw)
+	require.Greater(t, out.CacheReadInputTokens, realRead, "a full hit should still scale with the amplified total")
+}
+
+// TestCacheProtocolGeminiAmplificationSkipsExplicitCachedContent checks that
+// an explicit cachedContent request (client-managed Gemini context cache)
+// never has its reported numbers touched by token_scale amplification; the
+// rule is Anthropic/implicit-cache only, and explicit resources must keep
+// upstream's own accounting verbatim.
+func TestCacheProtocolGeminiAmplificationSkipsExplicitCachedContent(t *testing.T) {
+	group, account := amplifyingGeminiGroup(t, CacheStrategyKindPrefix)
+	body := []byte(`{"cachedContent":"cachedContents/native","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
+	p := cachePlanForProtocol(context.Background(), account, group, body, "gemini-2.5-pro", "gemini_generate_content", 0)
+	require.NotNil(t, p)
+	raw := ClaudeUsage{InputTokens: 10, CacheReadInputTokens: 500, OutputTokens: 20}
+	out := projectGeminiCacheUsage(p, raw)
+	require.Equal(t, raw.InputTokens, out.InputTokens)
+	require.Equal(t, raw.CacheReadInputTokens, out.CacheReadInputTokens)
+}
+
+// TestCacheProtocolGeminiAmplificationColdStartByKind documents the existing,
+// deliberate split between prefix and bounded_high_cache on a cold request
+// (no cache hit yet): bounded_high_cache ships with ColdRequestGuard=true by
+// default, which withholds amplification until there is something to point
+// at as cached; prefix has no such guard and amplifies from the first turn.
+// This is orthogonal to the to_target_ratio_usage adaptation above (that
+// rule only shapes the split between read and uncached once a plan has
+// usage data) and is pinned here so a future change to either default does
+// not silently flip this behavior.
+func TestCacheProtocolGeminiAmplificationColdStartByKind(t *testing.T) {
+	cases := []struct {
+		kind      string
+		amplified bool
+	}{
+		{CacheStrategyKindPrefix, true},
+		{CacheStrategyKindBounded, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			group, account := amplifyingGeminiGroup(t, tc.kind)
+			p := cachePlanForProtocol(context.Background(), account, group, geminiCacheTestBody(""), "gemini-2.5-pro", "gemini_generate_content", 0)
+			realTotal := p.profile.totalInputTokens
+			raw := ClaudeUsage{InputTokens: realTotal, OutputTokens: 20}
+			out := projectGeminiCacheUsage(p, raw)
+			if tc.amplified {
+				require.Greater(t, out.InputTokens, realTotal)
+			} else {
+				require.Equal(t, realTotal, out.InputTokens)
+			}
+		})
+	}
+}

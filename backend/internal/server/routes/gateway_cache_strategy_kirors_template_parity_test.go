@@ -71,6 +71,8 @@ const kiroRsToolFrontendJSON = `{
     "final_output_jitter_max_tokens": 45312
   },
   "creation_control": {
+    "scope_mode": "conversation_model",
+    "expire_after_idle_seconds": 3600,
     "enabled": false,
     "min_creation_delta_tokens": 0,
     "min_successful_requests_between": 0,
@@ -101,7 +103,12 @@ func TestKiroRsToolFrontendTemplateMatchesBackend(t *testing.T) {
 	normalizedJSON, err := service.NormalizeCacheStrategyConfig(fromJSON)
 	require.NoError(t, err)
 
-	normalizedGo, err := service.NormalizeCacheStrategyConfig(kiroRsToolTemplateConfig())
+	fromGo := kiroRsToolTemplateConfig()
+	// The template disables creation control; its untouched metadata still
+	// comes from the same defaults the frontend serializes.
+	fromGo.CreationControl.ScopeMode = service.CacheCreationScopeConversationModel
+	fromGo.CreationControl.ExpireAfterIdleSeconds = service.DefaultCacheStrategyConfig(service.CacheStrategyKindToolAware).CreationControl.ExpireAfterIdleSeconds
+	normalizedGo, err := service.NormalizeCacheStrategyConfig(fromGo)
 	require.NoError(t, err)
 
 	a, _ := json.MarshalIndent(normalizedJSON, "", " ")

@@ -228,7 +228,8 @@ func (s *GatewayService) writeEmulatedWebSearch(
 		model = defaultWebSearchModel
 	}
 	inputTokens := estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), req.Body)
-	cacheUsage := s.buildCacheEmulationUsage(ctx, account, req.Group, req.Body, model, inputTokens)
+	// Cache planning follows k1; billing keeps the metering estimate.
+	cacheUsage := s.buildCacheEmulationUsage(ctx, account, req.Group, req.Body, model, estimateKiroInputTokensK1(req.Body))
 	return runEmulatedWebSearch(ctx, c, account, req.Query, model, req.Stream, inputTokens, cacheUsage)
 }
 

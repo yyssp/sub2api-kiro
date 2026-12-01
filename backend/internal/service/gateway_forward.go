@@ -179,7 +179,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			passthroughBody,
 			passthroughModel,
 			"anthropic_messages",
-			estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), passthroughBody),
+			estimateKiroInputTokensK1(passthroughBody),
 			s,
 		)
 		return s.forwardAnthropicAPIKeyPassthroughWithInput(ctx, c, account, anthropicPassthroughForwardInput{
@@ -443,7 +443,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	// OpenAI compatibility adapters.
 	var cachePlan *cacheEmulationPlan
 	if parsed != nil {
-		cachePlan = prepareCachePlanForContext(ctx, c, account, parsed.Group, body, reqModel, "anthropic_messages", estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), body), s)
+		cachePlan = prepareCachePlanForContext(ctx, c, account, parsed.Group, body, reqModel, "anthropic_messages", estimateKiroInputTokensK1(body), s)
 	}
 
 	// 重试循环
