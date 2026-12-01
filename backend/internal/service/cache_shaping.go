@@ -477,7 +477,7 @@ func (p *cacheEmulationPlan) preparePlus() {
 	u.CacheCreation5mInputTokens, u.CacheCreation1hInputTokens = plusCreationBreakdown(u.CacheCreation5mInputTokens, u.CacheCreation1hInputTokens, u.CacheCreationInputTokens)
 	if !disable {
 		before := u.CacheCreationInputTokens
-		p.creationControlDecision = applyCacheCreationControl(p.cacheKey, p.policyConfig().CreationControl, u)
+		p.creationControlDecision = applyCacheCreationControl(p.cacheKey, p.policyConfig().CreationControl, u, true)
 		suppressed := max(before-u.CacheCreationInputTokens, 0)
 		switch p.policyConfig().ToolPlus.SuppressedCreationTarget {
 		case "cache_read":

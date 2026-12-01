@@ -70,6 +70,9 @@ func TestK1RecordedConversationReplay(t *testing.T) {
 				}
 				if !state.windowStart.IsZero() {
 					state.windowStart = state.windowStart.Add(-delta)
+					for i := range state.windowEvents {
+						state.windowEvents[i].at = state.windowEvents[i].at.Add(-delta)
+					}
 				}
 				if !state.lastUsedAt.IsZero() {
 					state.lastUsedAt = state.lastUsedAt.Add(-delta)

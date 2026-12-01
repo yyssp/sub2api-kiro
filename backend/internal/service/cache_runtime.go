@@ -80,11 +80,18 @@ type cacheControlState struct {
 	lastCreationAt          time.Time
 	windowStart             time.Time
 	windowTokens            int
+	windowSeconds           int
+	windowEvents            []cacheCreationWindowEvent
 	// pendingCreationTokens mirrors kiro.rs's pending_creation_tokens:
 	// creation suppressed by request spacing, the minimum delta, an event cap,
 	// or the window budget is carried forward instead of being discarded.
 	pendingCreationTokens int
 	costDeficit           float64
+}
+
+type cacheCreationWindowEvent struct {
+	at     time.Time
+	tokens int
 }
 
 type cacheCreationControlDecision struct {
@@ -2615,6 +2622,7 @@ func (t *cacheTracker) controlState(cacheKey uint64, retention ...time.Duration)
 		t.controls = make(map[uint64]cacheControlState)
 	}
 	state := t.controls[cacheKey]
+	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
 	state.lastUsedAt = time.Now()
 	if len(retention) > 0 {
 		state.retention = retention[0]
@@ -2637,6 +2645,8 @@ func (t *cacheTracker) recordSuccess(cacheKey uint64, attemptedCreationTokens, a
 		t.controls = make(map[uint64]cacheControlState)
 	}
 	state := t.controls[cacheKey]
+	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
+	pruneCreationWindow(&state, now)
 	state.lastUsedAt = now
 	state.successfulRequests++
 	attemptedCreationTokens = max(attemptedCreationTokens, 0)
@@ -2658,11 +2668,13 @@ func (t *cacheTracker) recordSuccess(cacheKey uint64, attemptedCreationTokens, a
 	if state.windowStart.IsZero() {
 		state.windowStart = now
 	}
-	state.windowTokens = saturatingAddInt(state.windowTokens, allowedCreationTokens)
+	if state.windowSeconds > 0 && allowedCreationTokens > 0 {
+		appendCreationWindow(&state, now, allowedCreationTokens)
+	}
 	t.controls[cacheKey] = state
 }
 
-func applyCacheCreationControl(cacheKey uint64, control CacheCreationControl, usage *cacheEmulationUsage) cacheCreationControlDecision {
+func applyCacheCreationControl(cacheKey uint64, control CacheCreationControl, usage *cacheEmulationUsage, stableWindow ...bool) cacheCreationControlDecision {
 	decision := cacheCreationControlDecision{
 		enabled: control.Enabled,
 	}
@@ -2674,8 +2686,9 @@ func applyCacheCreationControl(cacheKey uint64, control CacheCreationControl, us
 	if !control.Enabled || decision.attempted <= 0 {
 		return decision
 	}
-	state := globalCacheTracker.controlState(cacheKey, maxDuration(time.Hour, time.Duration(max(control.CreationBudgetWindowSeconds, control.MinCreationIntervalSeconds))*time.Second))
 	now := time.Now()
+	state := globalCacheTracker.creationWindowState(cacheKey, control, now)
+	stable := len(stableWindow) > 0 && stableWindow[0]
 	if control.MinSuccessfulRequestsBetween > 0 &&
 		!state.lastCreationAt.IsZero() &&
 		state.successfulSinceCreation < control.MinSuccessfulRequestsBetween {
@@ -2701,35 +2714,79 @@ func applyCacheCreationControl(cacheKey uint64, control CacheCreationControl, us
 		decision.allowed = 0
 		return decision
 	}
-	if control.MaxCreationTokensPerEvent > 0 && usage.CacheCreationInputTokens > control.MaxCreationTokensPerEvent {
+	if control.MaxCreationTokensPerEvent > 0 {
 		cap := jitteredCreationLimit(
 			control.MaxCreationTokensPerEvent,
 			creationControlSeed(cacheKey, state, control, decision.attempted, 0x9b6d9f4321a40f17),
 		)
 		setCreationControlUsage(usage, min(usage.CacheCreationInputTokens, cap))
 	}
-	if control.CreationBudgetWindowSeconds > 0 {
-		window := time.Duration(control.CreationBudgetWindowSeconds) * time.Second
-		if state.windowStart.IsZero() || now.Sub(state.windowStart) >= window {
-			state.windowStart = now
-			state.windowTokens = 0
-			globalCacheTracker.setControlState(cacheKey, state)
+	if control.CreationBudgetWindowSeconds > 0 && control.MaxCreationTokensPerWindow > 0 {
+		remaining := max(control.MaxCreationTokensPerWindow-state.windowTokens, 0)
+		seed := creationControlSeed(cacheKey, state, control, decision.attempted, 0xc2a45d138e9f62b7)
+		if stable {
+			remaining = min(remaining, max(jitteredCreationLimit(control.MaxCreationTokensPerWindow, seed)-state.windowTokens, 0))
+		} else {
+			remaining = jitteredCreationLimit(remaining, seed)
 		}
+		setCreationControlUsage(usage, min(usage.CacheCreationInputTokens, remaining))
 	}
-	if control.MaxCreationTokensPerWindow > 0 {
-		remaining := control.MaxCreationTokensPerWindow - state.windowTokens
-		if remaining <= 0 {
-			setCreationControlUsage(usage, 0)
-		} else if usage.CacheCreationInputTokens > remaining {
-			cap := jitteredCreationLimit(
-				remaining,
-				creationControlSeed(cacheKey, state, control, decision.attempted, 0xc2a45d138e9f62b7),
-			)
-			setCreationControlUsage(usage, min(usage.CacheCreationInputTokens, cap))
-		}
+	if stable && usage.CacheCreationInputTokens < decision.attempted && usage.CacheCreationInputTokens < 1024 {
+		setCreationControlUsage(usage, 0)
 	}
 	decision.allowed = max(usage.CacheCreationInputTokens, 0)
 	return decision
+}
+
+func (t *cacheTracker) creationWindowState(cacheKey uint64, control CacheCreationControl, now time.Time) cacheControlState {
+	if t == nil || cacheKey == 0 {
+		return cacheControlState{}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.controls == nil {
+		t.controls = make(map[uint64]cacheControlState)
+	}
+	state := t.controls[cacheKey]
+	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
+	state.lastUsedAt = now
+	state.retention = maxDuration(time.Hour, time.Duration(max(control.CreationBudgetWindowSeconds, control.MinCreationIntervalSeconds))*time.Second)
+	state.windowSeconds = control.CreationBudgetWindowSeconds
+	pruneCreationWindow(&state, now)
+	t.controls[cacheKey] = state
+	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
+	return state
+}
+
+func pruneCreationWindow(state *cacheControlState, now time.Time) {
+	if state.windowSeconds <= 0 {
+		state.windowEvents = nil
+		state.windowTokens = 0
+		return
+	}
+	expired := 0
+	for expired < len(state.windowEvents) && now.Sub(state.windowEvents[expired].at) >= time.Duration(state.windowSeconds)*time.Second {
+		expired++
+	}
+	if expired > 0 {
+		state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents[expired:]...)
+	}
+	state.windowTokens = 0
+	for _, event := range state.windowEvents {
+		state.windowTokens = saturatingAddInt(state.windowTokens, event.tokens)
+	}
+}
+
+func appendCreationWindow(state *cacheControlState, now time.Time, tokens int) {
+	const maxWindowEvents = 128
+	state.windowEvents = append(state.windowEvents, cacheCreationWindowEvent{at: now, tokens: tokens})
+	if len(state.windowEvents) > maxWindowEvents {
+		// Merging into the later timestamp bounds storage without releasing budget early.
+		state.windowEvents[1].tokens = saturatingAddInt(state.windowEvents[0].tokens, state.windowEvents[1].tokens)
+		copy(state.windowEvents, state.windowEvents[1:])
+		state.windowEvents = state.windowEvents[:maxWindowEvents]
+	}
+	state.windowTokens = saturatingAddInt(state.windowTokens, tokens)
 }
 
 func setCreationControlUsage(usage *cacheEmulationUsage, allowed int) {
