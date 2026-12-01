@@ -3,6 +3,7 @@
 package service
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -86,4 +87,26 @@ func TestCreationWindowConcurrentPreviewsPreserveRecordedBudget(t *testing.T) {
 	state := globalCacheTracker.creationWindowState(42, control, time.Now())
 	require.Equal(t, 800, state.windowTokens)
 	require.LessOrEqual(t, len(state.windowEvents), 128)
+}
+
+func BenchmarkCreationWindowPreviewAndRecord(b *testing.B) {
+	for _, events := range []int{128} {
+		b.Run(fmt.Sprint(events), func(b *testing.B) {
+			resetCacheTracker()
+			defer resetCacheTracker()
+			control := CacheCreationControl{Enabled: true, CreationBudgetWindowSeconds: 300, MaxCreationTokensPerWindow: 1000000}
+			now := time.Now()
+			state := cacheControlState{windowSeconds: 300, lastUsedAt: now}
+			for i := 0; i < events; i++ {
+				appendCreationWindow(&state, now.Add(-time.Duration(events-i)*time.Second), 1)
+			}
+			globalCacheTracker.setControlState(7, state)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				globalCacheTracker.creationWindowState(7, control, time.Now())
+				globalCacheTracker.recordSuccess(7, 1, 1)
+			}
+		})
+	}
 }
