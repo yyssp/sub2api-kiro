@@ -20,6 +20,29 @@ def adapt_account_semantics(runtime, route):
         cache_type = patch.get('cacheType') or cache_type
     if cache_type and cache_type != 'bounded_high_cache':
         cfg['hit_shaping']['enabled'] = False
+    if cfg.get('kind') == 'stable_segment_cache':
+        # Source stable-segment accounts have no ordinary reported policy.
+        # Keep the independent segment split and its input range unchanged.
+        for field in ['cache_system', 'cache_tools', 'cache_history', 'cache_tool_results']:
+            cfg[field] = True
+        cfg.update(ratio_mode='uniform', coverage_ratio=1, usage_ratio=1, read_ratio=1,
+                   creation_ratio=1, token_scale=1, cold_request_guard=False,
+                   incremental_create_enabled=True)
+        cfg['creation_control']['enabled'] = False
+        for field in ['max_coverage_tokens', 'max_new_creation_tokens_per_request',
+                      'max_simulated_input_tokens', 'scale_min_input_tokens',
+                      'cap_jitter_min_tokens', 'cap_jitter_max_tokens',
+                      'reported_input_min_tokens', 'reported_input_max_tokens',
+                      'uncached_input_min_tokens', 'uncached_input_max_tokens']:
+            cfg[field] = 0
+        for field in ['input', 'output', 'cache_read', 'cache_creation']:
+            cfg['usage'][field].update(mode='preserve', max_tokens=0, target_tokens=0,
+                                       move_delta_to_cache_read=False)
+        cfg['usage'].update(output_uplift_enabled=False, output_uplift_percent=0,
+                            output_uplift_min_tokens=0, final_output_guard_enabled=False)
+        for field, value in cfg['usage'].items():
+            if field.startswith('final_') and type(value) is int:
+                cfg['usage'][field] = 0
     if cache_type != 'no_cache':
         return
     # Reuse the ordinary uncached request projection; the multiplier strategy

@@ -110,3 +110,15 @@ func BenchmarkCreationWindowPreviewAndRecord(b *testing.B) {
 		})
 	}
 }
+
+func (t *cacheTracker) setControlState(cacheKey uint64, state cacheControlState) {
+	if t == nil || cacheKey == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.controls == nil {
+		t.controls = make(map[uint64]cacheControlState)
+	}
+	t.controls[cacheKey] = state
+}
