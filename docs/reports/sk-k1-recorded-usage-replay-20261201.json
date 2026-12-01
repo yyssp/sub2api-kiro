@@ -860,5 +860,28 @@
     "event_memory_bound": 128,
     "overflow_semantics": "merge earliest into later timestamp; conservative delayed release, no early release",
     "deployed": false
+  },
+  "round19_stable_adaptation": {
+    "commit": "9d9759781",
+    "main_commit": "37a1bd723",
+    "initial_http_run": {
+      "requests": 57,
+      "failures": 1,
+      "reason": "generic cache_system false filtered stable auto system before split"
+    },
+    "final_http_run": {
+      "strategies": 20,
+      "requests": 80,
+      "errors": 0,
+      "cleanup_errors": 0
+    },
+    "configured_stable_routes": [
+      51,
+      58,
+      59,
+      60
+    ],
+    "source_semantics": "independent source eligibility and split; no ordinary reported projection or simulation amplification; account compensation retained",
+    "deployed": false
   }
 }
