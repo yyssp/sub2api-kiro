@@ -114,12 +114,16 @@ func TestKiroGroupCacheStrategySharesPrefixesAcrossInstances(t *testing.T) {
 	first := (&GatewayService{kiroCacheEmulationRemote: remote}).prepareCacheEmulationUsage(ctx, account, group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, first)
 	require.Positive(t, first.result().CacheCreationInputTokens)
+	firstUsage := ClaudeUsage{InputTokens: 2000, OutputTokens: 18}
+	first.projectClaude(&firstUsage)
 	first.commit()
 
 	resetCacheTracker()
 	second := (&GatewayService{kiroCacheEmulationRemote: remote}).prepareCacheEmulationUsage(ctx, account, group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, second)
 	require.Positive(t, second.result().CacheReadInputTokens)
+	secondUsage := ClaudeUsage{InputTokens: 2000, OutputTokens: 18}
+	second.projectClaude(&secondUsage)
 	second.commit()
 
 	otherGroup := &Group{ID: 9004, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
@@ -695,7 +699,7 @@ func TestBoundCacheStrategySeparatesModelAndSessionScopes(t *testing.T) {
 	group := &Group{ID: 9008, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9009, Platform: PlatformAnthropic}
 	svc := &GatewayService{}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"session-a","user_id":"session_12345678-1234-1234-1234-123456789abc"},"system":"stable","messages":[{"role":"user","content":"long stable prompt"}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"session-a","user_id":"session_12345678-1234-1234-1234-123456789abc"},"system":"` + strings.Repeat("stable system instructions ", 240) + `","messages":[{"role":"user","content":"long stable prompt"}]}`)
 
 	first := svc.buildCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, first)
@@ -706,7 +710,8 @@ func TestBoundCacheStrategySeparatesModelAndSessionScopes(t *testing.T) {
 	require.NotNil(t, sameSession)
 	require.Greater(t, sameSession.CacheReadInputTokens, 0)
 
-	otherSessionBody := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"session-b","user_id":"session_22345678-1234-1234-1234-123456789abc"},"system":"stable","messages":[{"role":"user","content":"long stable prompt"}]}`)
+	otherSessionBody := bytes.ReplaceAll(body, []byte("session-a"), []byte("session-b"))
+	otherSessionBody = bytes.ReplaceAll(otherSessionBody, []byte("session_12345678"), []byte("session_22345678"))
 	otherSession := svc.buildCacheEmulationUsage(context.Background(), account, group, otherSessionBody, "claude-sonnet-4-6", 2000)
 	require.NotNil(t, otherSession)
 	require.Zero(t, otherSession.CacheReadInputTokens)
@@ -773,7 +778,7 @@ func TestCreationCapAlsoLimitsCommittedBreakpoints(t *testing.T) {
 	group := &Group{ID: 9010, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9011, Platform: PlatformAnthropic}
 	svc := &GatewayService{}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"creation-cap-session"},"system":"stable system","messages":[{"role":"user","content":[{"type":"text","text":"first historical turn","cache_control":{"type":"ephemeral"}}]},{"role":"user","content":[{"type":"text","text":"second historical turn","cache_control":{"type":"ephemeral"}}]}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"creation-cap-session"},"system":"stable system","messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("first historical turn ", 240) + `","cache_control":{"type":"ephemeral"}}]},{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("second historical turn ", 240) + `","cache_control":{"type":"ephemeral"}}]}]}`)
 
 	first := svc.prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 4000)
 	require.NotNil(t, first)
@@ -806,7 +811,7 @@ func TestCreationCapBelowCompleteBreakpointKeepsReportedDeltaOutOfState(t *testi
 
 	group := &Group{ID: 9015, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9016, Platform: PlatformAnthropic}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"creation-cap-below-breakpoint"},"system":[{"type":"text","text":"Stable tool instructions","cache_control":{"type":"ephemeral"}}],"tools":[{"name":"lookup","description":"Stable lookup tool","input_schema":{"type":"object","properties":{"q":{"type":"string"}}}}],"messages":[{"role":"user","content":[{"type":"text","text":"Use lookup tool","cache_control":{"type":"ephemeral"}}]},{"role":"assistant","content":[{"type":"tool_use","id":"tool-1","name":"lookup","input":{"q":"stable"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","content":"stable tool result"}]}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"creation-cap-below-breakpoint"},"system":[{"type":"text","text":"` + strings.Repeat("Stable tool instructions ", 240) + `","cache_control":{"type":"ephemeral"}}],"tools":[{"name":"lookup","description":"Stable lookup tool","input_schema":{"type":"object","properties":{"q":{"type":"string"}}}}],"messages":[{"role":"user","content":[{"type":"text","text":"Use lookup tool","cache_control":{"type":"ephemeral"}}]},{"role":"assistant","content":[{"type":"tool_use","id":"tool-1","name":"lookup","input":{"q":"stable"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","content":"stable tool result"}]}]}`)
 
 	plan := (&GatewayService{}).prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 310)
 	require.NotNil(t, plan)
@@ -833,7 +838,8 @@ func TestCreationCapBelowCompleteBreakpointKeepsReportedDeltaOutOfState(t *testi
 func TestAutoBreakpointsExcludeCurrentUserWithoutExplicitClientBreakpoint(t *testing.T) {
 	resetCacheTracker()
 	strategyID := int64(900010)
-	cfg := smallPayloadCacheConfig(CacheStrategyKindPrefix)
+	// Generic breakpoint policy: k1 high-cache prefix intentionally looks up every block.
+	cfg := smallPayloadCacheConfig(CacheStrategyKindToolAware)
 	cfg.MinCacheableTokens = 1
 	cfg.BreakpointMode = CacheBreakpointAuto
 	cfg.CacheCurrentUserStablePrefix = false
@@ -845,26 +851,37 @@ func TestAutoBreakpointsExcludeCurrentUserWithoutExplicitClientBreakpoint(t *tes
 	group := &Group{ID: 9021, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9022, Platform: PlatformAnthropic}
 	svc := &GatewayService{}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"auto-current-user"},"system":"stable system","messages":[{"role":"user","content":"stable history"},{"role":"assistant","content":"stable answer"},{"role":"user","content":"current dynamic request"}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"auto-current-user"},"system":"` + strings.Repeat("stable system instructions ", 240) + `","messages":[{"role":"user","content":"stable history"},{"role":"assistant","content":"stable answer"},{"role":"user","content":"current dynamic request"}]}`)
 
 	first := svc.prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 2400)
 	require.NotNil(t, first)
 	require.NotNil(t, first.result())
 	require.Greater(t, first.result().CacheCreationInputTokens, 0)
+	for _, breakpoint := range first.profile.breakpoints {
+		block := first.profile.pendingBlocks[breakpoint.blockIndex]
+		if block.messageIndex != nil {
+			require.Less(t, *block.messageIndex, 2, "automatic breakpoints stop before the current user")
+		}
+	}
 	first.commit()
 
 	second := svc.prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 2400)
 	require.NotNil(t, second)
 	require.NotNil(t, second.result())
 	require.Greater(t, second.result().CacheReadInputTokens, 0)
-	require.Less(t, second.result().CacheReadInputTokens, 2400,
-		"the current user turn must not be part of the automatically cached prefix")
+	changedCurrentUser := bytes.Replace(body, []byte("current dynamic request"), []byte("a different dynamic request"), 1)
+	changed := svc.prepareCacheEmulationUsage(context.Background(), account, group, changedCurrentUser, "claude-sonnet-4-6", 2400)
+	require.NotNil(t, changed)
+	require.NotNil(t, changed.result())
+	require.Equal(t, second.result().CacheReadInputTokens, changed.result().CacheReadInputTokens,
+		"changing the current user turn must preserve the automatically cached stable prefix")
 }
 
 func TestExplicitClientBreakpointCanIncludeCurrentUser(t *testing.T) {
 	resetCacheTracker()
 	strategyID := int64(900011)
-	cfg := smallPayloadCacheConfig(CacheStrategyKindPrefix)
+	// Generic breakpoint policy: k1 high-cache prefix intentionally looks up every block.
+	cfg := smallPayloadCacheConfig(CacheStrategyKindToolAware)
 	cfg.MinCacheableTokens = 1
 	cfg.BreakpointMode = CacheBreakpointHybrid
 	cfg.CacheCurrentUserStablePrefix = false
@@ -876,12 +893,17 @@ func TestExplicitClientBreakpointCanIncludeCurrentUser(t *testing.T) {
 	group := &Group{ID: 9023, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9024, Platform: PlatformAnthropic}
 	svc := &GatewayService{}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"explicit-current-user","user_id":"session_32345678-1234-1234-1234-123456789abc"},"system":"stable system","messages":[{"role":"user","content":[{"type":"text","text":"explicitly cache this request","cache_control":{"type":"ephemeral"}}]}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"explicit-current-user","user_id":"session_32345678-1234-1234-1234-123456789abc"},"system":"stable system","messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("explicitly cache this request ", 240) + `","cache_control":{"type":"ephemeral"}}]}]}`)
 
 	first := svc.prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 1200)
 	require.NotNil(t, first)
 	require.NotNil(t, first.result())
 	require.Greater(t, first.result().CacheCreationInputTokens, 0)
+	last := first.profile.lastCacheableBreakpoint()
+	require.NotNil(t, last)
+	current := first.profile.pendingBlocks[last.blockIndex].messageIndex
+	require.NotNil(t, current)
+	require.Equal(t, 0, *current, "the explicit current-user marker must remain cacheable")
 	first.commit()
 
 	second := svc.prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 1200)
@@ -968,7 +990,7 @@ func TestReportedInputMinimumRemainsUncachedWhenFeasible(t *testing.T) {
 
 	group := &Group{ID: 9019, Platform: PlatformAnthropic, CacheStrategyID: &strategyID}
 	account := &Account{ID: 9020, Platform: PlatformAnthropic}
-	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"reported-input-minimum"},"system":[{"type":"text","text":"stable system","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("stable prompt ", 120) + `","cache_control":{"type":"ephemeral"}}]}]}`)
+	body := []byte(`{"model":"claude-sonnet-4-6","metadata":{"session_id":"reported-input-minimum"},"system":[{"type":"text","text":"stable system","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("stable prompt ", 500) + `","cache_control":{"type":"ephemeral"}}]}]}`)
 	plan := (&GatewayService{}).prepareCacheEmulationUsage(context.Background(), account, group, body, "claude-sonnet-4-6", 400)
 	require.NotNil(t, plan)
 	require.NotNil(t, plan.result())

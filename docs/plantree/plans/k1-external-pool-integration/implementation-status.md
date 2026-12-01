@@ -1,14 +1,14 @@
 # 执行状态
 
-- Current Phase：历史数据离线修复、回放与本地验证完成；等待仅sk部署及真实观察授权。
-- Authority：[历史回放循环目标](replay-loop-goal.md)，kiro.rs main `5b5bfaf4`为唯一源码基准。
-- Work Mode：status-update；fix代码3a1f2f5d4已本地cherry-pick至2ue 6e041c53a，不push。
-- Last Landed：153/153估算、500数字对照、14块profile/4scope黄金、4950放大黄金、55实际策略矩阵、前端检查通过；210条外部正文（89投影）回放完成。
-- Next Target：一次性申请仅sk部署6e041c53a及适配配置，随后≥300真实流量观察；重点补mine-haa/minea样本。
-- Active TODO：部署/真实观察授权；获授权后仅sk部署及配置校验；≥300真实观察。
-- Blocked By：离线工作无阻塞；部署与真实业务调用尚未授权。392条缺正文的重构会话只作诊断。
-- Last Verified：89条输出与源逐条一致；cc/Plus/waijiea2满足原费用/创建容差，waijie-local/waijiea超差由跨组前缀证据与同隔离源回放归因（同隔离费用差+3.28/−0.62个百分点，创建+1.06/−1.44%）。
-- Candidate：fix3a1f2f5d4/2ue6e041c53a未部署，线上仍d863。未更改k1/b或系统配置，未调用真实业务上游。
-- Evidence：[最终报告](../../../reports/sk-k1-recorded-usage-replay-20261201.md)、[原执行快照](history/implementation-status-before-replay-resume-20261201.md)。原正文/凭据只保留私有临时材料。
-
-- Final Verified：66包完整单测通过（service286.886s）；routes16.469s；race7.258s；build/vet通过；lint全部0issues；前端27项及并行字段31项/typecheck通过。证据路径已在最终报告。
+- Current Phase：R32全活跃路由扩样、源码修复、离线回放及回归完成；尚未部署。
+- Authority：[历史回放循环目标](replay-loop-goal.md)；固定kiro.rs main `5b5bfaf4`，当前runtime930同输入反事实。
+- Work Mode：status-update；候选位于fix worktree，最终只本地commit/cherry-pick到2ue，不push、不部署。
+- Last Landed：R29代码fix `3a1f2f5d4` / 2ue `6e041c53a`。R32完整取数9834distinct、相对旧2841新增6993；8946完整成功正文、14成功路由全覆盖；24小时usage379871。
+- Next Target：本轮本地提交与主分支同步；后续部署和真实流量观察属于下一阶段。
+- Active TODO：提交、cherry-pick并核对两分支backend一致。
+- Blocked By：本地离线工作无阻塞。2条成功源正文null、14条fable缺价单列；小样本不宣称稳定统计分布。
+- Last Verified：Go8946 PASS417.21s；源原namespace1127.81s、全路由隔离2275.25s、路由及链路隔离2135.80s；四组ID一致、负桶/最终TTL错误0。8825可比估算全等，4671no_cache六桶全等，local输出零状态改变0。
+- Regression：66包unit全套PASS（service313.632s/routes42.129s）；最终external Plus修复后service全套PASS311.277s；native/cache race13.374s、external split race3.358s；3组时钟回归2.881s；build/vet通过，新增代码lint0issues。资源竞争引起的10分钟单测/15分钟lint超时已重跑通过。
+- Result：路由及链路隔离后14local费用差−0.86至+2.59pp，external−1.42至+3.69pp；三组状态对照并列，10pp/15%仅诊断线。旧endpoint仅local隔离的泛称已纠正。
+- Candidate：local/external状态TTL均适配300秒，其他字段不变；未调用真实上游，未改k1/b/17配置或系统。
+- Evidence：[最终扩样报告](../../../reports/sk-k1-active-routes-replay-20261201.md)、[逐路由机器结果](../../../reports/sk-k1-active-routes-results-20261201.json)、[R29报告](../../../reports/sk-k1-recorded-usage-replay-20261201.md)。正文/原配置只留本地0600私有文件。

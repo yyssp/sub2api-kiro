@@ -1,0 +1,30 @@
+{
+  "records": 8946,
+  "id_set_equals_source": true,
+  "kinds": {
+    "external_pool": 210,
+    "local_credential": 8736
+  },
+  "issue_count": 0,
+  "issues": [],
+  "request_estimates": {
+    "compared": 8825,
+    "different": 0
+  },
+  "native_no_cache": {
+    "count": 4671,
+    "six_buckets_equal": 4671
+  },
+  "local_output_zero_state_changes": {
+    "raw_positive_reported_zero": 0,
+    "raw_zero_reported_positive": 0
+  },
+  "go_replay_seconds": 417.21,
+  "external_plus_rounding_regression": {
+    "id": "req_01gwX8aPQZvM3pUNRjVzwuyU",
+    "source_input": 5961,
+    "go_input": 5961
+  },
+  "clock_deterministic_tests": 3,
+  "native_state_boundary_test_groups": 5
+}

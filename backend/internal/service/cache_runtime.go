@@ -134,6 +134,17 @@ type cacheEmulationPlan struct {
 	creationControlKey      uint64
 	highCacheComputed       *cacheEmulationUsage
 	highCacheComputedTotal  int
+	nativeLocalHighCache    bool
+	nativeLocalSplitCache   bool
+	nativeLocalCacheSource  bool
+	nativeLocalRawInput     int
+	nativeControlledWrite   int
+	nativeFinalWrite        int
+	highCacheTrackerUsage   *cacheEmulationUsage
+	nativeSplitTrackerUsage *cacheEmulationUsage
+	nativeSplitRatio        *float64
+	nativeSplitControlled   *cacheEmulationUsage
+	nativeSplitFinalWrite   int
 	committed               atomic.Bool
 }
 
@@ -186,6 +197,9 @@ func (p *cacheEmulationPlan) commit() {
 	if p == nil || p.profile == nil || p.cacheKey == 0 || p.skipProjection() || p.emptyResponse {
 		return
 	}
+	if p.usesNativeLocalCache() && !p.nativeLocalCacheSource {
+		return
+	}
 	if !p.committed.CompareAndSwap(false, true) {
 		return
 	}
@@ -199,7 +213,9 @@ func (p *cacheEmulationPlan) commit() {
 		globalCacheTracker.controls[p.controlKey()] = state
 		globalCacheTracker.mu.Unlock()
 	}
-	if p.highCacheComputed != nil {
+	if p.nativeLocalSplitCache {
+		p.commitNativeLocalSplitCreation()
+	} else if p.highCacheComputed != nil {
 		p.commitHighCacheCreation()
 	} else if p.creationControlDecision.enabled {
 		globalCacheTracker.recordSuccess(p.controlKey(), p.creationControlDecision.attempted,
@@ -554,6 +570,11 @@ func prepareCachePlanForContext(ctx context.Context, c *gin.Context, account *Ac
 	}
 	if plan != nil && account != nil {
 		plan.preparedAccountID = account.ID
+		if account.Platform == PlatformKiro && protocol == "anthropic_messages" {
+			cfg := plan.policyConfig()
+			plan.nativeLocalHighCache = usesHighCacheTarget(cfg)
+			plan.nativeLocalSplitCache = cfg.Kind == CacheStrategyKindToolPlus || cfg.Kind == CacheStrategyKindStableSegment
+		}
 	}
 	if plan != nil && plan.profile != nil {
 		if plan.profile.model == "" {
@@ -879,8 +900,27 @@ func (s *GatewayService) prepareCacheEmulationUsage(ctx context.Context, account
 	policy, enabled := effectiveCacheStrategyConfig(group)
 	var profile *cacheProfile
 	var ok bool
+	if enabled {
+		// handlers::cache_route_for_local_request and external usage_projection
+		// both keep the official model minimum when strict checking is disabled.
+		eligibility, valid := buildK1HighCacheProfile(body, model, inputTokens)
+		strict := policy.Usage.StrictCacheEligibilityNonStream
+		if requestBodyWantsStream(body) {
+			strict = policy.Usage.StrictCacheEligibilityStream
+		}
+		if !valid || !requestQualifiesForPromptCacheMode(eligibility, strict) {
+			return &cacheEmulationPlan{profile: &cacheProfile{model: model, policy: policy, rawBody: body}, usagePolicy: policy.Usage, projectionIneligible: true, nonStream: !requestBodyWantsStream(body)}
+		}
+		if policy.Kind == CacheStrategyKindPrefix || policy.Kind == CacheStrategyKindBounded {
+			profile, ok = eligibility, true
+		}
+	}
 	if enabled && (policy.Kind == CacheStrategyKindPrefix || policy.Kind == CacheStrategyKindBounded) {
-		profile, ok = buildK1HighCacheProfile(body, model, inputTokens)
+		if profile == nil {
+			profile, ok = buildK1HighCacheProfile(body, model, inputTokens)
+		}
+	} else if enabled && (policy.Kind == CacheStrategyKindToolPlus || account.Platform == PlatformKiro && policy.Kind == CacheStrategyKindStableSegment) {
+		profile, ok = buildNativeSplitProfile(body, model, inputTokens, policy)
 	} else {
 		profile, ok = buildCacheProfileWithMin(ctx, s.kiroMeteringAlgorithm(ctx), body, model, inputTokens, minCacheable)
 	}
@@ -947,12 +987,13 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 		return nil
 	}
 	profile.policy = policy
+	profile.nativeLocalSplit = account.Platform == PlatformKiro && profile.protocolFamily == "anthropic_messages" && (policy.Kind == CacheStrategyKindToolPlus || policy.Kind == CacheStrategyKindStableSegment)
 	stream := requestBodyWantsStream(profile.rawBody)
 	strict := policy.Usage.StrictCacheEligibilityNonStream
 	if stream {
 		strict = policy.Usage.StrictCacheEligibilityStream
 	}
-	if strict && !requestQualifiesForPromptCache(profile) {
+	if strict && profile.protocolFamily != "anthropic_messages" && !requestQualifiesForPromptCache(profile) {
 		return &cacheEmulationPlan{profile: profile, usagePolicy: policy.Usage, projectionIneligible: true, nonStream: !stream}
 	}
 	profile.policyEnabled = true
@@ -979,6 +1020,14 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 	if result == nil {
 		return nil
 	}
+	var nativeSplitTrackerUsage *cacheEmulationUsage
+	var nativeSplitRatio *float64
+	if profile.nativeLocalSplit {
+		candidate := *result
+		nativeSplitTrackerUsage = &candidate
+		ratio := profile.nativeSplitCoveredRatio()
+		nativeSplitRatio = &ratio
+	}
 	rawReadTokens := result.CacheReadInputTokens
 	rawCreationTokens := result.CacheCreationInputTokens
 	// Hard per-request limits govern the actual state transition: they decide how
@@ -1000,6 +1049,30 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 	// another suppressed creation, and cache_read stays 0 for the whole
 	// conversation. Both the minimum interval and the per-event cap trigger this.
 	committedCreationTokens := limitCacheProfileWriteSet(profile, rawReadTokens, rawCreationTokens)
+	if profile.nativeLocalSplit {
+		nativeSplitTrackerUsage.CacheCreationInputTokens = rawCreationTokens
+		nativeSplitTrackerUsage.CacheCreation5mInputTokens, nativeSplitTrackerUsage.CacheCreation1hInputTokens = sourceCapCacheCreationBreakdown(nativeSplitTrackerUsage.CacheCreation5mInputTokens, nativeSplitTrackerUsage.CacheCreation1hInputTokens, rawCreationTokens)
+		plan := &cacheEmulationPlan{usage: result, cacheKey: cacheKey, profile: profile, remote: remote, usagePolicy: policy.Usage,
+			nonStream: !requestBodyWantsStream(profile.rawBody), creationControlKey: creationControlKey,
+			nativeLocalSplitCache: true, nativeSplitTrackerUsage: nativeSplitTrackerUsage, nativeSplitRatio: nativeSplitRatio}
+		if s.billingService != nil {
+			resolver := NewModelPricingResolver(s.channelService, s.billingService)
+			if resolved := resolver.Resolve(ctx, PricingInput{Model: profile.model, GroupID: &group.ID, Group: group}); resolved != nil {
+				plan.pricing = resolver.GetIntervalPricing(resolved, profile.runtimeInputTokens)
+			}
+		}
+		return plan
+	}
+	if profile.nativeSourceProfile && !profile.nativeLocalSplit {
+		candidate := *result
+		candidate.CacheCreationInputTokens = rawCreationTokens
+		candidate.CacheCreation5mInputTokens, candidate.CacheCreation1hInputTokens = sourceCapCacheCreationBreakdown(candidate.CacheCreation5mInputTokens, candidate.CacheCreation1hInputTokens, rawCreationTokens)
+		ratio := profile.nativeSplitCoveredRatio()
+		converted := sourceSplitCacheUsage(candidate, profile.runtimeInputTokens, &ratio, profile.runtimeInputTokens)
+		result = &converted
+		rawReadTokens, rawCreationTokens = converted.CacheReadInputTokens, converted.CacheCreationInputTokens
+		committedCreationTokens = rawCreationTokens
+	}
 	controlUsage := &cacheEmulationUsage{
 		CacheReadInputTokens:       rawReadTokens,
 		CacheCreationInputTokens:   committedCreationTokens,
@@ -1015,6 +1088,7 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 	// describes real prefix state.
 	highCacheTotal := 0
 	var highCacheComputed *cacheEmulationUsage
+	var highCacheTrackerUsage *cacheEmulationUsage
 	if usesHighCacheTarget(policy) {
 		// The hit shape (partial / full / cold) comes from the tracker candidate,
 		// as compute_with_bounds feeds it to to_target_ratio_usage. sk's own
@@ -1029,6 +1103,8 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 			CacheCreation5mInputTokens: result.CacheCreation5mInputTokens,
 			CacheCreation1hInputTokens: result.CacheCreation1hInputTokens,
 		}
+		trackerUsage := *candidate
+		highCacheTrackerUsage = &trackerUsage
 		applyHighCacheTarget(candidate, profile.runtimeInputTokens, basis, cacheEffectiveTargetRatio(policy.CoverageRatio, profile))
 		highCacheTotal = max(profile.runtimeInputTokens, 0) + candidate.CacheReadInputTokens + candidate.CacheCreationInputTokens
 		write := candidate.CacheCreationInputTokens
@@ -1131,6 +1207,8 @@ func (s *GatewayService) prepareCacheEmulationPlanFromProfile(ctx context.Contex
 		creationControlDecision: creationControlDecision,
 		creationControlKey:      creationControlKey,
 		highCacheComputed:       highCacheComputed, highCacheComputedTotal: highCacheTotal,
+		nativeLocalHighCache:  account.Platform == PlatformKiro && profile.protocolFamily == "anthropic_messages" && normalizeCacheProtocol(policy.Protocol) == PlatformAnthropic && usesHighCacheTarget(policy),
+		highCacheTrackerUsage: highCacheTrackerUsage,
 	}
 	if s.billingService != nil {
 		resolver := NewModelPricingResolver(s.channelService, s.billingService)
@@ -1388,6 +1466,14 @@ func limitCacheProfileWriteSet(profile *cacheProfile, readTokens, creationTokens
 		return 0
 	}
 	limit := max(readTokens, 0) + max(creationTokens, 0)
+	if profile.nativeSourceProfile {
+		points := profile.lookupPoints()
+		if len(points) == 0 {
+			return 0
+		}
+		profile.committedCacheTokens = min(limit, profile.nativeCoveredTokens(points[len(points)-1].cumulativeTokens))
+		return max(profile.committedCacheTokens-max(readTokens, 0), 0)
+	}
 	if profile.k1HighCacheBlocks && limit >= profile.cacheTargetTokens() {
 		return max(profile.cacheTargetTokens()-max(readTokens, 0), 0)
 	}
@@ -1444,6 +1530,9 @@ func modelFromProfile(profile *cacheProfile) string {
 
 func applyCacheStrategyToProfile(profile *cacheProfile, policy CacheStrategyConfig, model string) {
 	if profile == nil {
+		return
+	}
+	if profile.nativeSourceProfile {
 		return
 	}
 	if !profile.k1HighCacheBlocks {
@@ -1706,7 +1795,7 @@ func rebuildCacheProfile(profile *cacheProfile) {
 		cumulativeTokens += max(block.tokens, 0)
 		var blockJSON []byte
 		var err error
-		if profile.k1HighCacheBlocks {
+		if profile.k1HighCacheBlocks || profile.nativeSourceProfile {
 			blockJSON, err = k1CacheCanonicalJSON(block.value)
 		} else {
 			blockJSON, err = canonicalJSON(block.value)
@@ -1715,7 +1804,7 @@ func rebuildCacheProfile(profile *cacheProfile) {
 			continue
 		}
 		var prefixFingerprint [32]byte
-		if profile.k1HighCacheBlocks {
+		if profile.k1HighCacheBlocks || profile.nativeSourceProfile {
 			_, _ = sourceHasher.Write([]byte(strconv.Itoa(len(blockJSON))))
 			_, _ = sourceHasher.Write([]byte{0})
 			_, _ = sourceHasher.Write(blockJSON)
@@ -1832,6 +1921,8 @@ type cacheProfile struct {
 	policyEnabled                 bool
 	defaultedBreakpoints          bool
 	k1HighCacheBlocks             bool
+	nativeLocalSplit              bool
+	nativeSourceProfile           bool
 	suppressFirstTurnFallbackRead bool
 	preludeCanonical              []byte
 	pendingBlocks                 []pendingCacheBlock
@@ -2573,6 +2664,9 @@ func (t *cacheTracker) compute(ctx context.Context, remote KiroCacheEmulationRem
 	if t == nil || profile == nil || cacheKey == 0 {
 		return out
 	}
+	if profile.nativeSourceProfile && profile.policy.Kind == CacheStrategyKindStableSegment && profile.nativeSplitTotal() < profile.policy.StableSegment.MinTotalInputTokens {
+		return out
+	}
 	lastBreakpoint := profile.lastCacheableBreakpoint()
 	if lastBreakpoint == nil {
 		return out
@@ -2582,6 +2676,9 @@ func (t *cacheTracker) compute(ctx context.Context, remote KiroCacheEmulationRem
 		lastBreakpointTokens = profile.cacheTargetTokens()
 	}
 	if profile.usesPerBlockLookupPoints() && lastBreakpointTokens <= 0 {
+		return out
+	}
+	if profile.nativeSourceProfile && profile.policy.Kind == CacheStrategyKindStableSegment && lastBreakpointTokens < max(profile.policy.StableSegment.MinSegmentTokens, 1) {
 		return out
 	}
 	if profile.suppressFirstTurnFallbackRead {
@@ -2618,8 +2715,14 @@ func (t *cacheTracker) compute(ctx context.Context, remote KiroCacheEmulationRem
 					return true
 				}
 				matchedTokens = profile.cacheTokensForBreakpoint(breakpoint.cumulativeTokens)
-				if profile.policy.Kind == CacheStrategyKindStableSegment {
+				if profile.policy.Kind == CacheStrategyKindStableSegment || profile.nativeSourceProfile {
 					matchedTokens = min(matchedTokens, entry.tokens)
+				}
+				if profile.nativeSourceProfile {
+					entry.lastUsedAt = now
+					entry.expiresAt = now.Add(cacheStateTTL(profile.policy, entry.ttl))
+					accountEntries[candidate.prefixFingerprint] = entry
+					refreshed = &KiroCacheRemoteEntry{Fingerprint: candidate.prefixFingerprint, Tokens: entry.tokens, TTL: cacheStateTTL(profile.policy, entry.ttl)}
 				}
 				return true
 			}
@@ -2674,6 +2777,11 @@ func (t *cacheTracker) lookupRemoteAndBackfill(ctx context.Context, remote KiroC
 		ttl := minDuration(stored.TTL, point.ttl)
 		remaining := minDuration(stored.RemainingTTL, ttl)
 		tokens := profile.blocks[point.blockIndex].cumulativeTokens
+		if profile.nativeSourceProfile {
+			tokens = min(tokens, max(stored.Tokens, 0))
+			ttl = cacheStateTTL(profile.policy, stored.TTL)
+			remaining = ttl
+		}
 		if perBlock {
 			tokens = stored.Tokens
 			ttl = cacheStateTTL(profile.policy, stored.TTL)
@@ -2693,6 +2801,10 @@ func (t *cacheTracker) lookupRemoteAndBackfill(ctx context.Context, remote KiroC
 		if perBlock {
 			refreshKiroCacheRemote(remote, cacheKey, KiroCacheRemoteEntry{Fingerprint: fingerprints[i], Tokens: tokens, TTL: ttl})
 			return min(max(tokens, 0), profile.cacheTargetTokens())
+		}
+		if profile.nativeSourceProfile {
+			refreshKiroCacheRemote(remote, cacheKey, KiroCacheRemoteEntry{Fingerprint: fingerprints[i], Tokens: tokens, TTL: ttl})
+			return min(profile.cacheTokensForBreakpoint(point.cumulativeTokens), tokens)
 		}
 		return profile.cacheTokensForBreakpoint(point.cumulativeTokens)
 	}
@@ -2724,6 +2836,13 @@ func (p *cacheProfile) cacheTargetTokens() int {
 func (p *cacheProfile) cacheTokensForBreakpoint(cumulativeTokens int) int {
 	if p == nil {
 		return 0
+	}
+	if p.nativeSourceProfile {
+		points := p.lookupPoints()
+		if len(points) == 0 {
+			return 0
+		}
+		return min(max(cumulativeTokens, 0), p.nativeCoveredTokens(points[len(points)-1].cumulativeTokens))
 	}
 	if p.usesPerBlockLookupPoints() && p.policyEnabled {
 		points := p.lookupPoints()
@@ -2895,6 +3014,9 @@ func (t *cacheTracker) update(cacheKey uint64, profile *cacheProfile, remote Kir
 	if t == nil || profile == nil || cacheKey == 0 {
 		return
 	}
+	if profile.nativeSourceProfile && profile.policy.Kind == CacheStrategyKindStableSegment && profile.nativeSplitTotal() < profile.policy.StableSegment.MinTotalInputTokens {
+		return
+	}
 	now := time.Now()
 	t.mu.Lock()
 	t.pruneLocked(now)
@@ -2924,12 +3046,12 @@ func (t *cacheTracker) update(cacheKey uint64, profile *cacheProfile, remote Kir
 	}
 	for _, breakpoint := range lookupPoints {
 		block := profile.blocks[breakpoint.blockIndex]
-		if profile.policy.Kind == CacheStrategyKindStableSegment {
+		if profile.policy.Kind == CacheStrategyKindStableSegment || profile.nativeSourceProfile {
 			if profile.committedCacheTokens <= 0 {
 				continue
 			}
 			block.cumulativeTokens = min(profile.cacheTokensForBreakpoint(block.cumulativeTokens), profile.committedCacheTokens)
-			if block.cumulativeTokens < profile.policy.StableSegment.MinSegmentTokens {
+			if profile.policy.Kind == CacheStrategyKindStableSegment && block.cumulativeTokens < profile.policy.StableSegment.MinSegmentTokens {
 				continue
 			}
 		}
@@ -2990,6 +3112,15 @@ func (t *cacheTracker) update(cacheKey uint64, profile *cacheProfile, remote Kir
 	for _, breakpoint := range lookupPoints {
 		block := profile.blocks[breakpoint.blockIndex]
 		tokens := block.cumulativeTokens
+		if profile.policy.Kind == CacheStrategyKindStableSegment || profile.nativeSourceProfile {
+			if profile.committedCacheTokens <= 0 {
+				continue
+			}
+			tokens = min(profile.cacheTokensForBreakpoint(tokens), profile.committedCacheTokens)
+			if profile.policy.Kind == CacheStrategyKindStableSegment && tokens < profile.policy.StableSegment.MinSegmentTokens {
+				continue
+			}
+		}
 		if perBlock {
 			if flatTotalTokens <= 0 || targetTokens <= 0 {
 				continue
@@ -3212,6 +3343,7 @@ func (t *cacheTracker) enforceBoundsLocked(cacheKey uint64, policy CacheStrategy
 		key       uint64
 		fp        [32]byte
 		lastUsed  time.Time
+		expiresAt time.Time
 		estimated int64
 	}
 	all := make([]entryRef, 0)
@@ -3222,11 +3354,22 @@ func (t *cacheTracker) enforceBoundsLocked(cacheKey uint64, policy CacheStrategy
 			if estimated <= 0 {
 				estimated = 64
 			}
-			all = append(all, entryRef{key: key, fp: fp, lastUsed: entry.lastUsedAt, estimated: estimated})
+			all = append(all, entryRef{key: key, fp: fp, lastUsed: entry.lastUsedAt, expiresAt: entry.expiresAt, estimated: estimated})
 			totalBytes += estimated
 		}
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].lastUsed.Before(all[j].lastUsed) })
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].lastUsed.Equal(all[j].lastUsed) {
+			return all[i].lastUsed.Before(all[j].lastUsed)
+		}
+		if !all[i].expiresAt.Equal(all[j].expiresAt) {
+			return all[i].expiresAt.Before(all[j].expiresAt)
+		}
+		if all[i].key != all[j].key {
+			return all[i].key < all[j].key
+		}
+		return bytes.Compare(all[i].fp[:], all[j].fp[:]) < 0
+	})
 	remove := 0
 	for len(all)-remove > policy.MaxEntriesGlobal && policy.MaxEntriesGlobal > 0 {
 		ref := all[remove]
@@ -3256,14 +3399,23 @@ func removeLeastRecentlyUsed(entries map[[32]byte]cacheEntry, count int) {
 		return
 	}
 	type ref struct {
-		fp       [32]byte
-		lastUsed time.Time
+		fp        [32]byte
+		lastUsed  time.Time
+		expiresAt time.Time
 	}
 	refs := make([]ref, 0, len(entries))
 	for fp, entry := range entries {
-		refs = append(refs, ref{fp: fp, lastUsed: entry.lastUsedAt})
+		refs = append(refs, ref{fp: fp, lastUsed: entry.lastUsedAt, expiresAt: entry.expiresAt})
 	}
-	sort.Slice(refs, func(i, j int) bool { return refs[i].lastUsed.Before(refs[j].lastUsed) })
+	sort.Slice(refs, func(i, j int) bool {
+		if !refs[i].lastUsed.Equal(refs[j].lastUsed) {
+			return refs[i].lastUsed.Before(refs[j].lastUsed)
+		}
+		if !refs[i].expiresAt.Equal(refs[j].expiresAt) {
+			return refs[i].expiresAt.Before(refs[j].expiresAt)
+		}
+		return bytes.Compare(refs[i].fp[:], refs[j].fp[:]) < 0
+	})
 	if count > len(refs) {
 		count = len(refs)
 	}
@@ -3450,10 +3602,14 @@ func k1ToolsFromPayload(value any) []anthropictokenizer.K1Tool {
 		}
 		name, _ := tool["name"].(string)
 		description, _ := tool["description"].(string)
+		schema := tool["input_schema"]
+		if schema == nil {
+			schema = map[string]any{}
+		}
 		out = append(out, anthropictokenizer.K1Tool{
 			Name:        name,
 			Description: description,
-			InputSchema: tool["input_schema"],
+			InputSchema: schema,
 		})
 	}
 	return out

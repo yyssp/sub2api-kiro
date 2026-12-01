@@ -111,3 +111,28 @@ Gemini 协议也纳入范围（12-01 用户指定）。kiro.rs 没有 Gemini 实
   - 完整正文210外部记录/89投影；原usage1303及重构392均完成。cc/Plus/waijiea2在原源容差，waijie-local/waijiea超差由7条跨组相同prefix证据与同隔离源回放归因；同隔离差+3.28/−0.62个百分点、创建+1.06/−1.44%。缺正文392逐条单独标诊断，不冒充精确复现。
   - 66包全量单测通过，service286.886s；routes16.469s；race7.258s；build/vet/lint0issues；前端模板/i18n27及并行控制字段31/typecheck通过。
   - 本地可完成事项已完成，停止离线循环；下一步仅申请sk部署与新增字段配置，再做≥300真实流量观察。尚未部署、未调用真实上游、未改系统/k1/b/17配置。
+
+- **R30（12-01，用户要求继续扩样）** 用户明确要求更多样本，并获取k1当前全部在跑路由数据回放。离线验收重新打开，暂不进入部署授权。
+  - 只读发现k1数据库>256万usage；5段完整capture，其中12-01新增3段。全路由client_request去重9834条，已关联usage9833条，正在压缩拉取正文，不创建远端临时表/文件、不改变capture配置。
+  - 当前runtime930，服务capture版本0.0.272；本地固定source5b5bfaf4整形核心与当前检出一致。最近6小时活跃成功路由14条，目前均local而非external，不能混用external补偿口径。
+  - 分工：主代理只读取数与Go完整回放；A原生local源码harness；B全活跃路由local/external适配配置。前次89投影作为旧窗口基线，新历史distinct ID单独统计，不以重复回放凑样本。
+
+- **R31（12-01，扩样工具与原生local接线进行中）** 全capture清点9834 distinct ID，usage9833；当前14条成功活跃endpoint均建立local/external独立配置，错误only三路径独立统计。只读取数采用内容寻址去重、0600本地私有文件；未修改远端文件/表/配置。
+  - 原生Rust local入口直接调用prepare/build/canonical/record，固定fastrand4080作可重复反事实；旧2841覆盖2553local与288external（其中78无raw不算成功计量），0解析/桶/TTL问题。当前配置重算属于同输入反事实，不冒充历史版本/随机状态重现。
+  - 发现并修复默认strict=false仍须官方模型最低长度的资格缺项；strict使用源flatten的实际断点前缀，顶层cache_control按非null原始探测。6组专项通过，旧1524个native no_cache请求六桶逐值一致。长尾不能替代短断点，手填大计量不能替代真实正文长度。
+  - local响应基数另开修复：native simulation用max(context/request)，raw sampler仍response raw；external二者固定request。旧local除一条外response均高于request，不能沿用external路径回放。保留真实profile/断点，待响应重算候选并按source决定是否提交。
+  - 取数受SSH吞吐影响，两个新增大capture已拆分并行读取；不完整文件明确partial，最终按distinct IDs合并并校验gzip尾，未完成前不宣称全部路由回放通过。
+
+- **R32（12-02，全路由扩样与原生local修复）** 已只读取得完整24小时379871条usage（247010成功），14成功路由全部覆盖。全部capture去重9834已通过分片续传到齐，正在校验合并；公平262条全路由正文原生回放通过。
+  - native local响应模拟基数与raw sampler分离；prefix/bounded、Plus/stable保存原tracker候选响应重算，频控preview只读、final提交；stream禁止提前填模拟usage及生成器抢先提交。173组Rust split黄金与专项通过，未部署。
+  - 新发现：工具缺省schema需按typed空map计数（14条+1差）；本地assistant历史也是可复用前缀证据；hitShaping的read multiplier/creation ratio按响应raw总输入。根因逐条确认并修复，当前重跑。
+  - 双配置harness重用解码slice造成bool指针污染，先前同时加载local/external的Go聚合全部撤销为诊断，已改独立解码；注册表Put/Get对策略所有引用字段深复制，新增变异隔离回归。
+  - stable/Plus仍发现选块profile使用通用正文计数/hash而非源wrapper canonical，stable有效覆盖约0.65对源≈1，导致放大总量偏少；正按源原生split profile修复，不能用强设ratio或调倍率掩盖。
+
+
+- **R32最终（12-02，离线完成）** 取回全部9834独立请求（相对旧2841新增6993），成功完整正文8946、14活跃成功路由全覆盖，另核24小时379871usage。2条源正文null、14条fable缺价单列，无补造。
+  - Go和Rust原源/路由隔离/路由及链路隔离均完成8946，ID一致、负桶/最终TTL错误0。8825可比请求估算逐值相同，4671no_cache六桶相同，local输出零状态改变0。最终表与局限见[扩样报告](../../../reports/sk-k1-active-routes-replay-20261201.md)。
+  - native响应基数、独立split canonical/profile、source提交资格、命中整形、stable-window及signed预算归还、全序LRU、配置深复制已修复；最终复核再补split续期、stable两门槛、远端已提交写集，local/external实际状态TTL均适配300秒、计费显示独立。
+  - 完整66包unit通过；最后状态修复后service全套再次通过、race13.374s、时钟专项2.881s、build/vet/lint0issues。10分钟service和15分钟lint因资源竞争超时，保留失败日志并提高上限重跑通过。
+  - 原源共享路由及同路径local/external前史已用前序hash和三组完整对照量化；同scope local费用差−0.86至+2.59pp、external−1.42至+3.69pp。小样本不宣称稳定统计效果相同，筛查线不充当约定容差。
+  - 只本地commit/cherry-pick、不push、不部署、不调用真实业务上游、不改k1/b/17或系统。下一阶段真实流量观察不属于此次离线取数任务。

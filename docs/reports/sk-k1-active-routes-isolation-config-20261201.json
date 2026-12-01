@@ -1,0 +1,11 @@
+{
+  "source": "runtime-current.private.json",
+  "output": "runtime-all-route-isolated.private.json",
+  "existing_overrides": 430,
+  "modified_existing_only_field": "routeNamespace=true",
+  "added_no_cache_routes": [],
+  "defined_routes": 426,
+  "active_routes": 14,
+  "local_namespace_env": false,
+  "reason": "Existing override fields are preserved; formerly unmatched routes remain explicitly no_cache. Existing parent matches retain the parent prefix namespace."
+}

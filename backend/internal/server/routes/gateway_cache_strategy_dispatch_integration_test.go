@@ -716,7 +716,7 @@ func TestGatewayCacheStrategyRealDispatch(t *testing.T) {
 	httpUpstream := &routeCacheHTTPUpstream{client: httpClient}
 	router, _ := newRouteCacheTestRouter(t, group, apiKey, accountRepo, groupRepo, gatewayCache, httpUpstream)
 
-	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"dispatch-session-a","user_id":"session_5f8249d7-1b2c-5e01-b942-2dd1d5cc56b4"},"system":[{"type":"text","text":"stable project instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"first stable prompt","cache_control":{"type":"ephemeral"}}]}],"max_tokens":128,"stream":false}`
+	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"dispatch-session-a","user_id":"session_5f8249d7-1b2c-5e01-b942-2dd1d5cc56b4"},"system":[{"type":"text","text":"` + strings.Repeat("stable project instructions ", 256) + `","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"first stable prompt","cache_control":{"type":"ephemeral"}}]}],"max_tokens":128,"stream":false}`
 
 	first := routeCacheRequest(t, router, body)
 	firstUsage, ok := first["usage"].(map[string]any)
@@ -804,7 +804,7 @@ func TestGatewayCacheStrategyRealDispatchRevisionInvalidatesCache(t *testing.T) 
 	httpClient := upstream.Client()
 	router, _ := newRouteCacheTestRouter(t, group, apiKey, accountRepo, groupRepo, gatewayCache, &routeCacheHTTPUpstream{client: httpClient})
 
-	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"revision-session","user_id":"session_9886945f-a652-5c3e-9c2f-151e70e1a2b1"},"system":[{"type":"text","text":"stable revision prompt","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"turn one","cache_control":{"type":"ephemeral"}}]}],"max_tokens":64,"stream":false}`
+	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"revision-session","user_id":"session_9886945f-a652-5c3e-9c2f-151e70e1a2b1"},"system":[{"type":"text","text":"` + strings.Repeat("stable revision prompt ", 256) + `","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"turn one","cache_control":{"type":"ephemeral"}}]}],"max_tokens":64,"stream":false}`
 	first := routeCacheRequest(t, router, body)
 	firstUsage, ok := first["usage"].(map[string]any)
 	require.True(t, ok, "usage must be an object")
@@ -865,7 +865,7 @@ func TestGatewayCacheStrategyRealDispatchStreamingUsage(t *testing.T) {
 	httpClient := upstream.Client()
 	router, _ := newRouteCacheTestRouter(t, group, apiKey, accountRepo, groupRepo, gatewayCache, &routeCacheHTTPUpstream{client: httpClient})
 
-	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"stream-session","user_id":"session_8c392954-a40a-5ef3-bafc-a9a5e68942a1"},"system":[{"type":"text","text":"stable stream instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"stream turn","cache_control":{"type":"ephemeral"}}]}],"max_tokens":64,"stream":true}`
+	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"stream-session","user_id":"session_8c392954-a40a-5ef3-bafc-a9a5e68942a1"},"system":[{"type":"text","text":"` + strings.Repeat("stable stream instructions ", 256) + `","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"stream turn","cache_control":{"type":"ephemeral"}}]}],"max_tokens":64,"stream":true}`
 	first := routeCacheStreamRequest(t, router, body)
 	firstInput, firstRead, firstCreation := streamUsageFromAnthropicBody(first)
 	t.Logf("stream cold usage: input=%d cache_read=%d cache_creation=%d", firstInput, firstRead, firstCreation)
@@ -912,7 +912,7 @@ func TestGatewayCacheStrategyRealDispatchFailureDoesNotCommit(t *testing.T) {
 	httpClient := upstream.Client()
 	router, _ := newRouteCacheTestRouter(t, group, apiKey, accountRepo, groupRepo, gatewayCache, &routeCacheHTTPUpstream{client: httpClient})
 
-	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"failure-session","user_id":"session_52681b18-4d1a-5a00-b0e7-fc292f442b78"},"system":[{"type":"text","text":"stable failure prompt","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"turn one","cache_control":{"type":"ephemeral"}}]}],"max_tokens":64,"stream":false}`
+	body := `{"model":"claude-sonnet-4-6","metadata":{"session_id":"failure-session","user_id":"session_52681b18-4d1a-5a00-b0e7-fc292f442b78"},"system":[{"type":"text","text":"` + strings.Repeat("stable failure prompt ", 256) + `","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"turn one","cache_control":{"type":"ephemeral"}}]}],"max_tokens":64,"stream":false}`
 	state.setFailAll(true)
 	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer route-cache-test-key")

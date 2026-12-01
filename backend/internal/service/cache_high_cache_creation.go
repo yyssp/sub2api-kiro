@@ -10,7 +10,7 @@ func (p *cacheEmulationPlan) refreshHighCacheCreationPreview() {
 	}
 	usage := *p.highCacheComputed
 	cfg := p.policyConfig()
-	p.creationControlDecision = previewHighCacheCreationControl(p.controlKey(), cfg.CreationControl, &usage)
+	p.creationControlDecision = previewHighCacheCreationControlMode(p.controlKey(), cfg.CreationControl, &usage, p.nativeLocalHighCache && cfg.HitShaping.Enabled)
 	if cfg.RatioMode == CacheRatioModeUniform {
 		usage.CacheReadInputTokens = scaleCacheTokens(usage.CacheReadInputTokens, cfg.UsageRatio)
 		usage.CacheCreationInputTokens = scaleCacheTokens(usage.CacheCreationInputTokens, cfg.UsageRatio)
@@ -29,6 +29,10 @@ func (p *cacheEmulationPlan) refreshHighCacheCreationPreview() {
 
 // A failed upstream attempt never allocates controller state; source preview is read-only.
 func previewHighCacheCreationControl(key uint64, control CacheCreationControl, usage *cacheEmulationUsage) cacheCreationControlDecision {
+	return previewHighCacheCreationControlMode(key, control, usage, false)
+}
+
+func previewHighCacheCreationControlMode(key uint64, control CacheCreationControl, usage *cacheEmulationUsage, stable bool) cacheCreationControlDecision {
 	now := time.Now()
 	t := globalCacheTracker
 	t.mu.Lock()
@@ -42,7 +46,7 @@ func previewHighCacheCreationControl(key uint64, control CacheCreationControl, u
 	state.idleExpiryConfigured = true
 	state.idleExpirySeconds = control.ExpireAfterIdleSeconds
 	pruneCreationWindow(&state, now)
-	return applyCacheCreationControlWithState(key, control, usage, state, now, false)
+	return applyCacheCreationControlWithState(key, control, usage, state, now, stable)
 }
 
 func (p *cacheEmulationPlan) commitHighCacheCreation() {
@@ -56,8 +60,28 @@ func (p *cacheEmulationPlan) commitHighCacheCreation() {
 	defer t.mu.Unlock()
 	state := t.creationWindowStateLocked(p.controlKey(), cfg.CreationControl, now)
 	usage := *p.highCacheComputed
-	decision := applyCacheCreationControlWithState(p.controlKey(), cfg.CreationControl, &usage, state, now, false)
+	decision := applyCacheCreationControlWithState(p.controlKey(), cfg.CreationControl, &usage, state, now, p.nativeLocalHighCache && cfg.HitShaping.Enabled)
 	t.recordSuccessLocked(p.controlKey(), decision.attempted, decision.allowed, now)
+	if p.nativeLocalHighCache && cfg.HitShaping.Enabled && decision.allowed > 0 {
+		t.adjustFinalCreationLocked(p.controlKey(), decision.allowed, p.nativeFinalWrite)
+	}
+}
+
+func (t *cacheTracker) adjustFinalCreationLocked(key uint64, controlled, final int) {
+	if controlled <= 0 || final == controlled {
+		return
+	}
+	state, ok := t.controls[key]
+	if !ok || len(state.windowEvents) == 0 {
+		return
+	}
+	state.windowEvents = append([]cacheCreationWindowEvent(nil), state.windowEvents...)
+	delta := max(final, 0) - controlled
+	last := len(state.windowEvents) - 1
+	before := state.windowEvents[last].tokens
+	state.windowEvents[last].tokens = max(before+delta, 0)
+	state.windowTokens = max(state.windowTokens+state.windowEvents[last].tokens-before, 0)
+	t.controls[key] = state
 }
 
 func (t *cacheTracker) recordSuccessLocked(cacheKey uint64, attemptedCreationTokens, allowedCreationTokens int, now time.Time) {

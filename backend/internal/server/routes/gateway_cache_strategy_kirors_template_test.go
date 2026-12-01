@@ -385,7 +385,7 @@ func kiroRsUsageInt(usage map[string]any, key string) int {
 // 用一个建不出缓存档案的请求（无 session_id 且关掉派生会话），验证 usage 仍按策略
 // 投影，而不是把上游原始数字透传出去。这条路径以前直接 return，是策略被大量真实
 // 流量绕过的主因。
-func TestKiroRsToolTemplateForcesShapingWithoutProfile(t *testing.T) {
+func TestKiroRsToolTemplateKeepsIneligibleRequestRaw(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	cfg := kiroRsToolTemplateConfig()
@@ -444,7 +444,7 @@ func TestKiroRsToolTemplateForcesShapingWithoutProfile(t *testing.T) {
 	}
 	router, _ := newRouteCacheTestRouter(t, group, apiKey, accountRepo, groupRepo, gatewayCache, &routeCacheHTTPUpstream{client: upstream.Client()})
 
-	// 无 metadata.session_id、无 cache_control：建不出缓存档案。
+	// handlers::cache_route_for_local_request disables cache shaping below the model minimum.
 	body := `{"model":"claude-sonnet-4-6","messages":[{"role":"user","content":"hi"}],"max_tokens":128,"stream":false}`
 	resp := routeCacheRequest(t, router, body)
 	usage, ok := resp["usage"].(map[string]any)
@@ -455,9 +455,8 @@ func TestKiroRsToolTemplateForcesShapingWithoutProfile(t *testing.T) {
 		kiroRsUsageInt(usage, "input_tokens"), kiroRsUsageInt(usage, "cache_read_input_tokens"),
 		kiroRsUsageInt(usage, "cache_creation_input_tokens"), output)
 
-	// 核心断言：output 被策略封顶，说明整形确实发生了（上游回的是 900）。
-	require.LessOrEqual(t, output, 500,
-		"挂了生效策略就必须整形；output=%d 说明上游原值被透传了", output)
+	// Source eligibility precedes output shaping, so the upstream count is retained.
+	require.Equal(t, 900, output)
 	// 诚实性：确实没有缓存，不能凭空造出 cache_read。
 	require.Zero(t, kiroRsUsageInt(usage, "cache_read_input_tokens"))
 	require.Zero(t, kiroRsUsageInt(usage, "cache_creation_input_tokens"))

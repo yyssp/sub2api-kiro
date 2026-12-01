@@ -22,7 +22,7 @@ func buildK1HighCacheProfile(body []byte, model string, inputTokens int) (*cache
 	if inputTokens <= 0 {
 		inputTokens = int(anthropictokenizer.K1CountAllTokens(k1HighSystem(payload["system"]), k1HighMessages(payload["messages"]), k1HighTools(payload["tools"])))
 	}
-	p := &cacheProfile{model: model, k1HighCacheBlocks: true, runtimeInputTokens: max(inputTokens, 0), scaleBreakpointsToInputTokens: true}
+	p := &cacheProfile{model: model, rawBody: body, k1HighCacheBlocks: true, runtimeInputTokens: max(inputTokens, 0), scaleBreakpointsToInputTokens: true}
 	metadata, _ := payload["metadata"].(map[string]any)
 	userID, _ := metadata["user_id"].(string)
 	hasConversation := false
@@ -71,7 +71,11 @@ func buildK1HighCacheProfile(body []byte, model string, inputTokens int) (*cache
 		}
 		name, _ := tool["name"].(string)
 		description, _ := tool["description"].(string)
-		value := map[string]any{"kind": "tool", "type": tool["type"], "name": name, "description": description, "input_schema": tool["input_schema"], "max_uses": tool["max_uses"]}
+		schema := tool["input_schema"]
+		if schema == nil {
+			schema = map[string]any{}
+		}
+		value := map[string]any{"kind": "tool", "type": tool["type"], "name": name, "description": description, "input_schema": schema, "max_uses": tool["max_uses"]}
 		if cc, ok := tool["cache_control"]; ok {
 			value["cache_control"] = cc
 		}

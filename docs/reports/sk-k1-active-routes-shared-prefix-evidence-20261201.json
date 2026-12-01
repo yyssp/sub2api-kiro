@@ -1,0 +1,188 @@
+{
+  "cc_cross_kind_prefix": [
+    {
+      "target": "req_015Bd15axdyayGGyFfLhJ9m3",
+      "prior": "req_01r5xg1MniMGSGbY1KpJ2ZSe",
+      "same_session": "2f527d5b-ef3c-4439-a831-0ed118e4000d",
+      "same_endpoint": "/dfcache/cc/v1/messages",
+      "prior_kind": "external_pool",
+      "target_kind": "local_credential",
+      "prior_started_at": "2026-11-29T16:31:43.577834Z",
+      "prior_completed_at": "2026-11-29T16:31:46.757748+00:00",
+      "target_started_at": "2026-11-29T16:32:43.412994Z",
+      "prior_block_count": 111,
+      "target_block_count": 118,
+      "common_prefix_blocks": 111,
+      "last_common_fingerprint": "872947917312840434942a6cb6b90649856c67899a731044c1a1c89e5eb0a7d2",
+      "method": "Independent Python port of source canonical JSON and SHA256 chunk framing, no token estimate used."
+    },
+    {
+      "target": "req_015Bd15axdyayGGyFfLhJ9m3",
+      "prior": "req_01joLyKhbpdQi46yXKuFPkJG",
+      "same_session": "2f527d5b-ef3c-4439-a831-0ed118e4000d",
+      "same_endpoint": "/dfcache/cc/v1/messages",
+      "prior_kind": "external_pool",
+      "target_kind": "local_credential",
+      "prior_started_at": "2026-11-29T16:31:47.756447Z",
+      "prior_completed_at": "2026-11-29T16:32:42.365759+00:00",
+      "target_started_at": "2026-11-29T16:32:43.412994Z",
+      "prior_block_count": 114,
+      "target_block_count": 118,
+      "common_prefix_blocks": 114,
+      "last_common_fingerprint": "5eedee7689305df8e3ede318796a67ec283107b2146b43f9315e6ffe1d8de6fd",
+      "method": "Independent Python port of source canonical JSON and SHA256 chunk framing, no token estimate used."
+    }
+  ],
+  "waijiea_cross_route": {
+    "rows": 80,
+    "projected": 23,
+    "raw_cost": 12.06830605,
+    "sk_minus_partial_isolated": 1.3303197000000002,
+    "target": {
+      "id": "req_01tCb8E9Basd491EaNWMdSag",
+      "cost_difference": 1.3863772,
+      "fee_points": 11.487753080309062,
+      "source_amplified": {
+        "five": 0,
+        "hour": 0,
+        "input": 168252,
+        "output": 76,
+        "read": 332196,
+        "write": 0
+      },
+      "sk_stages": {
+        "creation_allowed": 273434,
+        "creation_attempted": 332196,
+        "native_raw_input": 0,
+        "native_split_ratio": null,
+        "native_split_total": 177555,
+        "reported_total": 500448,
+        "response_reported_total": 500448,
+        "response_simulated": {
+          "input": 227014,
+          "read": 0,
+          "write": 273434
+        },
+        "runtime_input": 168252,
+        "simulated": {
+          "input": 227014,
+          "read": 0,
+          "write": 273434
+        }
+      },
+      "prior_cross_route": {
+        "id": "req_01tCb8E9Basd491EaNWMdSag",
+        "route": "/dfcache/waijiea/v1/messages",
+        "started_at": "2026-11-29T16:31:25.101227Z",
+        "completed_at": "2026-11-29T16:31:29.41601+00:00",
+        "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+        "prior_cross_group": [
+          {
+            "id": "req_01Hm43yTkVnpXo9MwkEh3L84",
+            "route": "/dfcache/waijie-local/v1/messages",
+            "started_at": "2026-11-29T16:31:10.602821Z",
+            "completed_at": "2026-11-29T16:31:21.401718+00:00",
+            "scope_fingerprint": "bf47e3ca866d26cd969849558dff8ef10c32f3d99fb0cb92c2d4272e3851f256",
+            "matched_prefix_fingerprint": "f91551ec9a218ab56a396beb6b7ff12b983639a8446270bef1bf436918dcf149",
+            "matched_cumulative_tokens": 176592,
+            "target_flat_total_tokens": 177555
+          }
+        ],
+        "has_matching_cross_group_prefix": true
+      }
+    },
+    "remaining79": {
+      "cost_difference": -0.056057499999999955,
+      "creation_difference": 1472
+    },
+    "withdrawn_interpretation": "k1-full-endpoint counterfactual only overrides native local namespace; external retains resolved.namespace. Its external results are not a fully isolated same-scope comparison. New runtime-all-route-isolated config is running.",
+    "sampling_examples": [
+      {
+        "id": "req_01pC8PpV7evpNXcHWn7SG3HQ",
+        "model": "claude-opus-5-5",
+        "source_input": 5277,
+        "sk_input": 27861,
+        "allowed_input_sample": [
+          0,
+          40000
+        ],
+        "both_creation": 385671,
+        "read_delta": -33876,
+        "cost_gap": 0.0835608,
+        "cost_gap_formula": "(27861-5277)*(0.000004-1.5*0.0000002)",
+        "maximum_gap_from_this_input_sampling": 0.148
+      },
+      {
+        "id": "req_01YRWi4ru9fbuWHee6T44siq",
+        "model": "claude-sonnet-5-5",
+        "source_input": 7272,
+        "sk_input": 37469,
+        "allowed_input_sample": [
+          0,
+          40000
+        ],
+        "both_creation": 86141,
+        "cost_gap": 0.0558644,
+        "cost_gap_formula": "(37469-7272)*(0.000002-1.5*0.0000001), one read rounding token",
+        "maximum_gap_from_this_input_sampling": 0.074
+      }
+    ],
+    "new_counterfactuals": {
+      "route_only": "k1-full-all-route-isolated-seed4080.private.json",
+      "route_plus_kind": "k1-full-route-kind-isolated-seed4080.private.json",
+      "config": "runtime-all-route-isolated.private.json",
+      "route_only_env": "K1_REPLAY_LOCAL_NAMESPACE unset",
+      "route_plus_kind_env": "K1_REPLAY_LOCAL_NAMESPACE=endpoint; external resolved prefixes retained"
+    },
+    "final_corrected_counterfactual": {
+      "source_route_namespace_all_overrides": true,
+      "source_kind_namespace_separated": true,
+      "priced_rows": 80,
+      "projected_rows": 23,
+      "raw_cost": 12.06830605,
+      "go_cost": 28.6454853,
+      "source_route_kind_cost": 28.742583799999995,
+      "fee_gap_points": -0.8045743917805339,
+      "creation_difference_percent": -0.35072569545391286,
+      "target_id": "req_01tCb8E9Basd491EaNWMdSag",
+      "target_fee_difference": -0.09160900000000005,
+      "target_source_amplified": {
+        "five": 332196,
+        "hour": 0,
+        "input": 168252,
+        "output": 76,
+        "read": 0,
+        "write": 332196
+      },
+      "target_source_controlled": {
+        "five": 289855,
+        "hour": 0,
+        "input": 210593,
+        "output": 76,
+        "read": 0,
+        "write": 289855
+      },
+      "target_sk_stages": {
+        "creation_allowed": 273434,
+        "creation_attempted": 332196,
+        "native_raw_input": 0,
+        "native_split_ratio": null,
+        "native_split_total": 177555,
+        "reported_total": 500448,
+        "response_reported_total": 500448,
+        "response_simulated": {
+          "input": 227014,
+          "read": 0,
+          "write": 273434
+        },
+        "runtime_input": 168252,
+        "simulated": {
+          "input": 227014,
+          "read": 0,
+          "write": 273434
+        }
+      },
+      "conclusion": "The earlier 11.02pp external interpretation was invalid because the old endpoint comparison changed only local namespace. Full route isolation makes aNWMdSag cold in both implementations. Remaining creation/event caps and sampled input values lie within configured ranges."
+    }
+  }
+}

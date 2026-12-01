@@ -1129,8 +1129,7 @@ func (r *CacheStrategyRegistry) Put(s *CacheStrategy) {
 		return
 	}
 	copy := *s
-	copy.Config.ModelMinCacheableOverrides = cloneIntMap(s.Config.ModelMinCacheableOverrides)
-	copy.Config.Usage = cloneCacheUsagePolicy(s.Config.Usage)
+	copy.Config = cloneCacheStrategyConfig(s.Config)
 	r.mu.Lock()
 	r.items[s.ID] = &copy
 	r.mu.Unlock()
@@ -1147,8 +1146,7 @@ func (r *CacheStrategyRegistry) Get(id int64) *CacheStrategy {
 		return nil
 	}
 	copy := *s
-	copy.Config.ModelMinCacheableOverrides = cloneIntMap(s.Config.ModelMinCacheableOverrides)
-	copy.Config.Usage = cloneCacheUsagePolicy(s.Config.Usage)
+	copy.Config = cloneCacheStrategyConfig(s.Config)
 	return &copy
 }
 func (r *CacheStrategyRegistry) Delete(id int64) {
@@ -1191,5 +1189,39 @@ func cloneIntMap(in map[string]int) map[string]int {
 }
 
 func cloneCacheUsagePolicy(in CacheUsagePolicy) CacheUsagePolicy {
+	if in.OutputUpliftEnabled != nil {
+		in.OutputUpliftEnabled = boolPtr(*in.OutputUpliftEnabled)
+	}
+	if in.FinalOutputGuardEnabled != nil {
+		in.FinalOutputGuardEnabled = boolPtr(*in.FinalOutputGuardEnabled)
+	}
+	return in
+}
+
+func cloneCacheStrategyConfig(in CacheStrategyConfig) CacheStrategyConfig {
+	in.ModelMinCacheableOverrides = cloneIntMap(in.ModelMinCacheableOverrides)
+	in.Usage = cloneCacheUsagePolicy(in.Usage)
+	if in.Stream != nil {
+		stream := *in.Stream
+		if stream.PreOutputRetryEnabled != nil {
+			stream.PreOutputRetryEnabled = boolPtr(*stream.PreOutputRetryEnabled)
+		}
+		if stream.FirstOutputTimeoutSeconds != nil {
+			timeout := *stream.FirstOutputTimeoutSeconds
+			stream.FirstOutputTimeoutSeconds = &timeout
+		}
+		in.Stream = &stream
+	}
+	if in.Compensation != nil {
+		compensation := *in.Compensation
+		in.Compensation = &compensation
+	}
+	if in.ZeroUsageRepair != nil {
+		repair := *in.ZeroUsageRepair
+		in.ZeroUsageRepair = &repair
+	}
+	if in.TrustUpstreamTTLTier != nil {
+		in.TrustUpstreamTTLTier = boolPtr(*in.TrustUpstreamTTLTier)
+	}
 	return in
 }

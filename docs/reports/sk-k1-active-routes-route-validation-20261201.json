@@ -1,0 +1,95 @@
+{
+  "input_distinct": 8946,
+  "output_distinct": 8946,
+  "baseline_ids_equal": true,
+  "counts": {
+    "external_pool": 210,
+    "local_credential": 8736,
+    "policy:no_cache": 4671,
+    "local_credential:reported": 8736,
+    "external_pool:projected": 89,
+    "external_pool:reported": 89,
+    "policy:current_high_cache": 3972,
+    "local_credential:projected": 4065,
+    "policy:kiro_rs_tool_plus": 63,
+    "policy:stable_segment_cache": 30,
+    "intermediate_unassigned_ttl": 20
+  },
+  "local_namespaces": {
+    "/dfcache/cc/v1/messages": [
+      "/dfcache/cc",
+      null
+    ],
+    "/dfcache/ha/v1/messages": [
+      "/dfcache/ha"
+    ],
+    "/dfcache/mine-haa/v1/messages": [
+      null
+    ],
+    "/dfcache/minea/v1/messages": [
+      "/dfcache/minea"
+    ],
+    "/dfcache/mineb/v1/messages": [
+      null
+    ],
+    "/dfcache/minerst/v1/messages": [
+      "/dfcache/minerst",
+      null
+    ],
+    "/dfcache/onlylocal/v1/messages": [
+      "/dfcache/onlylocal",
+      null
+    ],
+    "/dfcache/tune-r1-wa5-5m/v1/messages": [
+      "/dfcache/tune-r1-wa5-5m",
+      null
+    ],
+    "/dfcache/tune-r1-wa5/v1/messages": [
+      "/dfcache/tune-r1-wa5",
+      null
+    ],
+    "/dfcache/tune-ss7-75/v1/messages": [
+      "/dfcache/tune-ss7-75",
+      null
+    ],
+    "/dfcache/waijie-local/v1/messages": [
+      "/dfcache/waijie-local",
+      null
+    ],
+    "/dfcache/waijiea/v1/messages": [
+      "/dfcache/waijiea",
+      null
+    ],
+    "/dfcache/waijiea2/v1/messages": [
+      "/dfcache/waijiea2",
+      null
+    ],
+    "/ha/v1/messages": [
+      "/ha"
+    ]
+  },
+  "transitions": [
+    {
+      "source": "context_estimate",
+      "replay": "context_estimate",
+      "count": 4136
+    },
+    {
+      "source": "local_prompt_cache",
+      "replay": "local_prompt_cache",
+      "count": 4060
+    },
+    {
+      "source": "request_estimate",
+      "replay": "request_estimate",
+      "count": 539
+    },
+    {
+      "source": "context_estimate",
+      "replay": "local_prompt_cache",
+      "count": 1
+    }
+  ],
+  "issue_count": 0,
+  "issues": []
+}

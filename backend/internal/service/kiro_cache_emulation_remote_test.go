@@ -202,6 +202,8 @@ func TestKiroCacheEmulationPlanWithoutRemoteMakesNoRemoteCalls(t *testing.T) {
 	if plan.remote != nil {
 		t.Fatalf("plan.remote = %v, want nil", plan.remote)
 	}
+	usage := ClaudeUsage{InputTokens: max(plan.profile.runtimeInputTokens, 1), OutputTokens: 18}
+	plan.projectClaude(&usage)
 	plan.commit()
 	if u := plan.result(); u == nil || u.CacheCreationInputTokens <= 0 {
 		t.Fatalf("cold start should report creation, got %+v", u)
@@ -214,6 +216,8 @@ func TestKiroCacheEmulationPlanWithoutRemoteMakesNoRemoteCalls(t *testing.T) {
 	if plan2 == nil || plan2.remote == nil {
 		t.Fatal("plan2 should carry remote store")
 	}
+	usage2 := ClaudeUsage{InputTokens: max(plan2.profile.runtimeInputTokens, 1), OutputTokens: 18}
+	plan2.projectClaude(&usage2)
 	plan2.commit()
 	if _, stores := remote.snapshot(); stores != 1 {
 		t.Fatalf("remote stores = %d, want 1", stores)

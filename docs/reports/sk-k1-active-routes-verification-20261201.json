@@ -1,0 +1,51 @@
+{
+  "source_commit": "5b5bfaf4",
+  "replay_seconds": {
+    "source_original": 1127.81,
+    "source_all_route_isolated": 2275.25,
+    "source_route_kind_isolated": 2135.8,
+    "go_final": 417.21
+  },
+  "unit": {
+    "all_packages_with_tests": 66,
+    "all_package_run": "PASS",
+    "all_package_service_seconds": 313.632,
+    "all_package_routes_seconds": 42.129,
+    "final_state_service_binary_full_suite": "PASS",
+    "final_state_service_timeout_minutes": 45,
+    "initial_resource_timeout_seconds": 600,
+    "final_state_service_seconds": 311.277
+  },
+  "race": {
+    "final_state_related_seconds": 13.374,
+    "status": "PASS",
+    "external_split_final_seconds": 3.358
+  },
+  "clock_tests": {
+    "groups": 3,
+    "seconds": 2.881,
+    "status": "PASS"
+  },
+  "native_state_boundary_groups": 5,
+  "golden": {
+    "native_hit_cases": 384,
+    "source_split_cases": 173,
+    "native_capture_profiles": 33,
+    "native_profile_boundaries": 2,
+    "external_plus_prepare_project_commit": "PASS"
+  },
+  "build": "PASS",
+  "vet_service_routes": "PASS",
+  "lint_changed_service_routes": {
+    "issues": 0,
+    "exit_code": 0,
+    "initial_resource_timeout_minutes": 15,
+    "successful_retry_timeout_minutes": 30
+  },
+  "constraints": {
+    "business_upstream_called": false,
+    "deployed": false,
+    "pushed": false,
+    "k1_b_17_config_changed": false
+  }
+}

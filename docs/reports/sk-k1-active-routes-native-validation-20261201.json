@@ -1,0 +1,144 @@
+{
+  "input_distinct": 8946,
+  "output_distinct": 8946,
+  "eligible": {
+    "external": 210,
+    "external_raw": 210,
+    "local_raw": 8736
+  },
+  "input_routes": {
+    "external_pool": 210,
+    "local_credential": 8736
+  },
+  "counts": {
+    "external_pool": 210,
+    "local_credential": 8736,
+    "policy:no_cache": 4671,
+    "projected:False": 4671,
+    "policy:current_high_cache": 3972,
+    "projected:True": 4065,
+    "policy:kiro_rs_tool_plus": 63,
+    "policy:stable_segment_cache": 30,
+    "intermediate_unassigned_ttl": 20
+  },
+  "source_transitions": [
+    {
+      "source": "context_estimate",
+      "replay": "context_estimate",
+      "count": 4136
+    },
+    {
+      "source": "local_prompt_cache",
+      "replay": "local_prompt_cache",
+      "count": 4060
+    },
+    {
+      "source": "request_estimate",
+      "replay": "request_estimate",
+      "count": 539
+    },
+    {
+      "source": "context_estimate",
+      "replay": "local_prompt_cache",
+      "count": 1
+    }
+  ],
+  "basis": {
+    "build:False": 4671,
+    "response_lt_request:False": 8706,
+    "raised_to_request": 27,
+    "build:True": 4065,
+    "response_lt_request:True": 30
+  },
+  "by_endpoint": {
+    "/dfcache/cc/v1/messages": {
+      "output": 27,
+      "metered": 25,
+      "source:context_estimate": 11,
+      "source:local_prompt_cache": 10,
+      "source:request_estimate": 2
+    },
+    "/dfcache/ha/v1/messages": {
+      "output": 7,
+      "source:local_prompt_cache": 7,
+      "metered": 7
+    },
+    "/dfcache/mine-haa/v1/messages": {
+      "output": 25,
+      "source:context_estimate": 23,
+      "metered": 24,
+      "source:request_estimate": 1
+    },
+    "/dfcache/minea/v1/messages": {
+      "output": 19,
+      "source:local_prompt_cache": 19,
+      "metered": 19
+    },
+    "/dfcache/mineb/v1/messages": {
+      "output": 20,
+      "source:context_estimate": 20,
+      "metered": 20
+    },
+    "/dfcache/minerst/v1/messages": {
+      "output": 3986,
+      "source:request_estimate": 414,
+      "metered": 3986,
+      "source:local_prompt_cache": 2335,
+      "source:context_estimate": 1237
+    },
+    "/dfcache/onlylocal/v1/messages": {
+      "output": 1170,
+      "source:context_estimate": 860,
+      "metered": 1170,
+      "source:local_prompt_cache": 265,
+      "source:request_estimate": 45
+    },
+    "/dfcache/tune-r1-wa5-5m/v1/messages": {
+      "output": 16,
+      "source:context_estimate": 7,
+      "metered": 16,
+      "source:request_estimate": 2,
+      "source:local_prompt_cache": 7
+    },
+    "/dfcache/tune-r1-wa5/v1/messages": {
+      "output": 181,
+      "source:context_estimate": 109,
+      "metered": 175,
+      "source:local_prompt_cache": 56,
+      "source:request_estimate": 8
+    },
+    "/dfcache/tune-ss7-75/v1/messages": {
+      "output": 41,
+      "source:context_estimate": 10,
+      "metered": 41,
+      "source:local_prompt_cache": 28,
+      "source:request_estimate": 3
+    },
+    "/dfcache/waijie-local/v1/messages": {
+      "output": 814,
+      "source:context_estimate": 374,
+      "metered": 792,
+      "source:local_prompt_cache": 381
+    },
+    "/dfcache/waijiea/v1/messages": {
+      "output": 1839,
+      "source:context_estimate": 1148,
+      "metered": 1776,
+      "source:local_prompt_cache": 540,
+      "source:request_estimate": 64
+    },
+    "/dfcache/waijiea2/v1/messages": {
+      "output": 694,
+      "metered": 667,
+      "source:local_prompt_cache": 306,
+      "source:context_estimate": 337
+    },
+    "/ha/v1/messages": {
+      "output": 107,
+      "source:local_prompt_cache": 107,
+      "metered": 107
+    }
+  },
+  "issue_count": 0,
+  "issues": []
+}

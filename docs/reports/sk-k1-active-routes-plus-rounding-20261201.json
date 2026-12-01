@@ -1,0 +1,26 @@
+{
+  "id": "req_01gwX8aPQZvM3pUNRjVzwuyU",
+  "request_input": 119208,
+  "source_profile_total": 184626,
+  "source_last_lookup_cumulative": 184626,
+  "coverage_ratio": 0.95,
+  "source_covered_floor": 175394,
+  "effective_ratio": 0.9499962085513416,
+  "source_raw_covered_round": 113247,
+  "source_input": 5961,
+  "old_go_raw_covered_round": 113248,
+  "old_go_input": 5960,
+  "input_shape": {
+    "multiplier": 1,
+    "jitter_ratio": 0,
+    "min_tokens": 0,
+    "max_tokens": 0
+  },
+  "cause": "External Plus used the generic normalized breakpoint profile and round(request*coverage). Source floors selected canonical coverage before dividing by max(request,canonical total), then rounds the response/request basis using that effective ratio. Input shaping preserves the split value; the one-token difference is deterministic.",
+  "final_fix": {
+    "go_input": 5961,
+    "source_input": 5961,
+    "status": "verified in final complete 8946 replay",
+    "production": "external Plus uses source canonical profile and source split ratio"
+  }
+}

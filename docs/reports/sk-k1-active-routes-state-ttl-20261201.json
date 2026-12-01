@@ -1,0 +1,199 @@
+{
+  "source": "kiro.rs 5b5bfaf4 handlers.rs local_prompt_cache_state_bounds, with_write_ttl(FiveMinutes)",
+  "local_changes": [
+    {
+      "id": 44,
+      "route": "/dfcache/cc",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000001,
+      "route": "/dfcache/ha",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 46,
+      "route": "/dfcache/mine-haa",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 48,
+      "route": "/dfcache/minea",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 49,
+      "route": "/dfcache/mineb",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000005,
+      "route": "/dfcache/minerst",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000006,
+      "route": "/dfcache/onlylocal",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 56,
+      "route": "/dfcache/tune-r1-wa5",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 57,
+      "route": "/dfcache/tune-r1-wa5-5m",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 60,
+      "route": "/dfcache/tune-ss7-75",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 61,
+      "route": "/dfcache/waijie-local",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 62,
+      "route": "/dfcache/waijiea",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 63,
+      "route": "/dfcache/waijiea2",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000013,
+      "route": "/ha",
+      "before": 0,
+      "after": 300
+    }
+  ],
+  "local_only_changed_field": "state_ttl_seconds",
+  "external_policies_unchanged": false,
+  "external_state_ttl_seconds": [
+    300
+  ],
+  "before_sha256": {
+    "current-all-routes.private.json": "80806033c075f8ca6681c78aac6aff7f531ab493c6951813e3e54111b0014162",
+    "current-all-routes-external.private.json": "874dfa86821277038571eca369837621e1e346fadc968a28dd9ab1965b33d4ab"
+  },
+  "after_sha256": {
+    "current-all-routes.private.json": "c2bd8031b50c14713320f61747e0be7b3046335335f6fb1cd1999498178e777a",
+    "current-all-routes-external.private.json": "874dfa86821277038571eca369837621e1e346fadc968a28dd9ab1965b33d4ab"
+  },
+  "note": "Both local and external runtime tracker state lifetimes are 300 seconds. Display TTL modes and all other fields stay unchanged; local was adapted first and external corrected after source review.",
+  "previous_external_unchanged_interpretation_withdrawn": true,
+  "external_changes": [
+    {
+      "id": 44,
+      "route": "/dfcache/cc",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000001,
+      "route": "/dfcache/ha",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 46,
+      "route": "/dfcache/mine-haa",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 48,
+      "route": "/dfcache/minea",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 49,
+      "route": "/dfcache/mineb",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000005,
+      "route": "/dfcache/minerst",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000006,
+      "route": "/dfcache/onlylocal",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 56,
+      "route": "/dfcache/tune-r1-wa5",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 57,
+      "route": "/dfcache/tune-r1-wa5-5m",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 60,
+      "route": "/dfcache/tune-ss7-75",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 61,
+      "route": "/dfcache/waijie-local",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 62,
+      "route": "/dfcache/waijiea",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 63,
+      "route": "/dfcache/waijiea2",
+      "before": 0,
+      "after": 300
+    },
+    {
+      "id": 1000013,
+      "route": "/ha",
+      "before": 0,
+      "after": 300
+    }
+  ],
+  "external_only_changed_field": "state_ttl_seconds",
+  "external_source": "kiro.rs 5b5bfaf4 src/external_pool/usage_projection.rs:288 prompt_cache_bounds.with_write_ttl(FiveMinutes)",
+  "local_source": "kiro.rs 5b5bfaf4 src/anthropic/handlers.rs:1436 local_prompt_cache_state_bounds(...).with_write_ttl(FiveMinutes)",
+  "latest_regeneration_local_policies_unchanged": true,
+  "external_before_sha256": "874dfa86821277038571eca369837621e1e346fadc968a28dd9ab1965b33d4ab",
+  "final_sha256": {
+    "current-all-routes.private.json": "c2bd8031b50c14713320f61747e0be7b3046335335f6fb1cd1999498178e777a",
+    "current-all-routes-external.private.json": "ff67d52d9bcda2756a5787bdda80cbb8174317372e263dff329cb90650415fe9"
+  }
+}

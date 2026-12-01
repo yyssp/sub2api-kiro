@@ -1,0 +1,1342 @@
+{
+  "source_commit": "5b5bfaf42c378039b27ee3683e79c9ddfacb99d9",
+  "runtime_revision": 930,
+  "definition": "current-configuration same-input counterfactual; not historical RNG reproduction",
+  "source_seed": 4080,
+  "diagnostic_screening_only": "10pp fee and 15% write flags are review aids, not an agreed acceptance threshold or confidence interval",
+  "replayed_records": 8946,
+  "priced_records": 8932,
+  "missing": {
+    "price:claude-fable-5-1": 7,
+    "price:claude-fable-5-2": 7
+  },
+  "clock": "recorded event gaps minus elapsed wall time; event execution remains synchronous",
+  "comparisons": {
+    "source": "Original source namespace and current runtime config.",
+    "route_isolated": "All existing overrides routeNamespace=true; local/external on same route may still share.",
+    "route_and_kind_isolated": "All existing overrides routeNamespace=true, native local namespace=full endpoint, external namespace=resolved route prefix; aligns independent local/external strategy groups.",
+    "sk": "Current candidate, explicit group isolation by endpoint and route kind."
+  },
+  "routes": [
+    {
+      "endpoint": "/dfcache/cc/v1/messages",
+      "route_kind": "external_pool",
+      "priced_records": 4,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 0.8967635999999999,
+      "source": {
+        "cost": 1.0975304000000001,
+        "input": 1332,
+        "output": 116,
+        "read": 450272,
+        "write": 198819,
+        "five": 196908,
+        "hour": 1911,
+        "fee_delta_percent": 22.387929215681844
+      },
+      "route_isolated": {
+        "cost": 1.2822098000000002,
+        "input": 1317,
+        "output": 116,
+        "read": 450294,
+        "write": 235766,
+        "five": 233855,
+        "hour": 1911,
+        "fee_delta_percent": 42.981918534606045
+      },
+      "route_and_kind_isolated": {
+        "cost": 1.2822098000000002,
+        "input": 1317,
+        "output": 116,
+        "read": 450294,
+        "write": 235766,
+        "five": 233855,
+        "hour": 1911,
+        "fee_delta_percent": 42.981918534606045
+      },
+      "sk": {
+        "cost": 1.3106712,
+        "input": 3939,
+        "output": 116,
+        "read": 446361,
+        "write": 239518,
+        "five": 237607,
+        "hour": 1911,
+        "fee_delta_percent": 46.155709263846155
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 23.767780048164312,
+        "write_difference_percent": 20.47037757960759,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 3.1737907292401104,
+        "write_difference_percent": 1.5914084303928488,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 3.1737907292401104,
+        "write_difference_percent": 1.5914084303928488,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 4
+    },
+    {
+      "endpoint": "/dfcache/cc/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 23,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 3.6762159999999997,
+      "source": {
+        "cost": 2.9995874,
+        "input": 371034,
+        "output": 20160,
+        "read": 4387162,
+        "write": 236302,
+        "five": 0,
+        "hour": 236302,
+        "fee_delta_percent": -18.405572469082344
+      },
+      "route_isolated": {
+        "cost": 3.00661,
+        "input": 369739,
+        "output": 20160,
+        "read": 4393914,
+        "write": 238508,
+        "five": 0,
+        "hour": 238508,
+        "fee_delta_percent": -18.214544520778976
+      },
+      "route_and_kind_isolated": {
+        "cost": 3.4364251999999995,
+        "input": 311781,
+        "output": 20160,
+        "read": 4288481,
+        "write": 319196,
+        "five": 0,
+        "hour": 319196,
+        "fee_delta_percent": -6.522761448184767
+      },
+      "sk": {
+        "cost": 3.5317830999999997,
+        "input": 313046,
+        "output": 20160,
+        "read": 3941590,
+        "write": 334074,
+        "five": 0,
+        "hour": 334074,
+        "fee_delta_percent": -3.9288469447932295
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 14.476725524289115,
+        "write_difference_percent": 41.37586647595026,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 14.285697575985747,
+        "write_difference_percent": 40.06825766850588,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 2.593914503391537,
+        "write_difference_percent": 4.66108597852104,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 23
+    },
+    {
+      "endpoint": "/dfcache/ha/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 7,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 8.014488,
+      "source": {
+        "cost": 3.2536304000000005,
+        "input": 40980,
+        "output": 874,
+        "read": 2735202,
+        "write": 505038,
+        "five": 505038,
+        "hour": 0,
+        "fee_delta_percent": -59.40314091180872
+      },
+      "route_isolated": {
+        "cost": 3.2224294,
+        "input": 36411,
+        "output": 874,
+        "read": 2735202,
+        "write": 502453,
+        "five": 502453,
+        "hour": 0,
+        "fee_delta_percent": -59.79244837599107
+      },
+      "route_and_kind_isolated": {
+        "cost": 3.2809894,
+        "input": 46136,
+        "output": 874,
+        "read": 2735202,
+        "write": 506385,
+        "five": 506385,
+        "hour": 0,
+        "fee_delta_percent": -59.06177163157522
+      },
+      "sk": {
+        "cost": 3.2124378,
+        "input": 38456,
+        "output": 874,
+        "read": 2730444,
+        "write": 499009,
+        "five": 499009,
+        "hour": 0,
+        "fee_delta_percent": -59.91711760002636
+      },
+      "sk_vs_source": {
+        "fee_gap_points": -0.5139766882176389,
+        "write_difference_percent": -1.1937715577837738,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": -0.12466922403528713,
+        "write_difference_percent": -0.6854372448766299,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.8553459684511395,
+        "write_difference_percent": -1.4565992278602224,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 7
+    },
+    {
+      "endpoint": "/dfcache/mine-haa/v1/messages",
+      "route_kind": "external_pool",
+      "priced_records": 1,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 0.0112812,
+      "source": {
+        "cost": 0.0112812,
+        "input": 1,
+        "output": 54,
+        "read": 136,
+        "write": 2678,
+        "five": 0,
+        "hour": 2678,
+        "fee_delta_percent": 0.0
+      },
+      "route_isolated": {
+        "cost": 0.0112812,
+        "input": 1,
+        "output": 54,
+        "read": 136,
+        "write": 2678,
+        "five": 0,
+        "hour": 2678,
+        "fee_delta_percent": 0.0
+      },
+      "route_and_kind_isolated": {
+        "cost": 0.0112812,
+        "input": 1,
+        "output": 54,
+        "read": 136,
+        "write": 2678,
+        "five": 0,
+        "hour": 2678,
+        "fee_delta_percent": 0.0
+      },
+      "sk": {
+        "cost": 0.0112812,
+        "input": 1,
+        "output": 54,
+        "read": 136,
+        "write": 2678,
+        "five": 0,
+        "hour": 2678,
+        "fee_delta_percent": 0.0
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": 0.0,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": 0.0,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": 0.0,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 1
+    },
+    {
+      "endpoint": "/dfcache/mine-haa/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 24,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 0.15801199999999999,
+      "source": {
+        "cost": 0.15801199999999999,
+        "input": 46898,
+        "output": 196,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "route_isolated": {
+        "cost": 0.15801199999999999,
+        "input": 46898,
+        "output": 196,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "route_and_kind_isolated": {
+        "cost": 0.15801199999999999,
+        "input": 46898,
+        "output": 196,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "sk": {
+        "cost": 0.15801199999999999,
+        "input": 46898,
+        "output": 196,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 24
+    },
+    {
+      "endpoint": "/dfcache/minea/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 19,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 8.182863999999997,
+      "source": {
+        "cost": 9.231645599999998,
+        "input": 955805,
+        "output": 2596,
+        "read": 8635603,
+        "write": 725877,
+        "five": 725877,
+        "hour": 0,
+        "fee_delta_percent": 12.816803505471942
+      },
+      "route_isolated": {
+        "cost": 9.2360356,
+        "input": 950921,
+        "output": 2596,
+        "read": 8656658,
+        "write": 729820,
+        "five": 729820,
+        "hour": 0,
+        "fee_delta_percent": 12.870452203531713
+      },
+      "route_and_kind_isolated": {
+        "cost": 9.231525,
+        "input": 953141,
+        "output": 2596,
+        "read": 8636130,
+        "write": 727963,
+        "five": 727963,
+        "hour": 0,
+        "fee_delta_percent": 12.815329693857835
+      },
+      "sk": {
+        "cost": 9.192165400000002,
+        "input": 962531,
+        "output": 2596,
+        "read": 8732432,
+        "write": 708727,
+        "five": 708727,
+        "hour": 0,
+        "fee_delta_percent": 12.334329398606725
+      },
+      "sk_vs_source": {
+        "fee_gap_points": -0.48247410686521697,
+        "write_difference_percent": -2.3626592384109135,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": -0.5361228049249878,
+        "write_difference_percent": -2.890164698144748,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.48100029525111054,
+        "write_difference_percent": -2.6424419922441156,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 19
+    },
+    {
+      "endpoint": "/dfcache/mineb/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 20,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 0.4006000000000002,
+      "source": {
+        "cost": 0.4006000000000002,
+        "input": 80020,
+        "output": 20,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "route_isolated": {
+        "cost": 0.4006000000000002,
+        "input": 80020,
+        "output": 20,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "route_and_kind_isolated": {
+        "cost": 0.4006000000000002,
+        "input": 80020,
+        "output": 20,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "sk": {
+        "cost": 0.4006000000000002,
+        "input": 80020,
+        "output": 20,
+        "read": 0,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": 0.0
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 0.0,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 20
+    },
+    {
+      "endpoint": "/dfcache/minerst/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 3986,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 1004.9573295000017,
+      "source": {
+        "cost": 415.7363180900004,
+        "input": 6194583,
+        "output": 1637509,
+        "read": 472855583,
+        "write": 68263352,
+        "five": 61412671,
+        "hour": 6850681,
+        "fee_delta_percent": -58.63144574537882
+      },
+      "route_isolated": {
+        "cost": 415.56634000500065,
+        "input": 6199933,
+        "output": 1637509,
+        "read": 472849456,
+        "write": 68247695,
+        "five": 61414767,
+        "hour": 6832928,
+        "fee_delta_percent": -58.64835970580382
+      },
+      "route_and_kind_isolated": {
+        "cost": 415.269491955,
+        "input": 6199221,
+        "output": 1637509,
+        "read": 472829056,
+        "write": 68157359,
+        "five": 61309069,
+        "hour": 6848290,
+        "fee_delta_percent": -58.677898079353305
+      },
+      "sk": {
+        "cost": 415.14755481999964,
+        "input": 6179440,
+        "output": 1637509,
+        "read": 472799736,
+        "write": 68210747,
+        "five": 61396585,
+        "hour": 6814162,
+        "fee_delta_percent": -58.69003164278141
+      },
+      "sk_vs_source": {
+        "fee_gap_points": -0.0585858974025939,
+        "write_difference_percent": -0.07706184718265785,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": -0.041671936977593305,
+        "write_difference_percent": -0.05413809213630216,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.012133563428108118,
+        "write_difference_percent": 0.07833049986576412,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 3986
+    },
+    {
+      "endpoint": "/dfcache/onlylocal/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 1170,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 161.56677290000007,
+      "source": {
+        "cost": 185.83482600000016,
+        "input": 38858722,
+        "output": 312514,
+        "read": 25428343,
+        "write": 3614783,
+        "five": 3426216,
+        "hour": 188567,
+        "fee_delta_percent": 15.020447994601295
+      },
+      "route_isolated": {
+        "cost": 185.86372400000022,
+        "input": 38858722,
+        "output": 312514,
+        "read": 25428343,
+        "write": 3616502,
+        "five": 3428624,
+        "hour": 187878,
+        "fee_delta_percent": 15.038334097963602
+      },
+      "route_and_kind_isolated": {
+        "cost": 185.8152027500001,
+        "input": 38858722,
+        "output": 312514,
+        "read": 25428343,
+        "write": 3608583,
+        "five": 3417975,
+        "hour": 190608,
+        "fee_delta_percent": 15.008302397058038
+      },
+      "sk": {
+        "cost": 185.76006350000017,
+        "input": 38858722,
+        "output": 312514,
+        "read": 25431285,
+        "write": 3592032,
+        "five": 3407082,
+        "hour": 184950,
+        "fee_delta_percent": 14.974174556902398
+      },
+      "sk_vs_source": {
+        "fee_gap_points": -0.04627343769889691,
+        "write_difference_percent": -0.6293877115168489,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": -0.0641595410612048,
+        "write_difference_percent": -0.6766206682589981,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.034127840155640854,
+        "write_difference_percent": -0.45865648649344726,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 1170
+    },
+    {
+      "endpoint": "/dfcache/tune-r1-wa5-5m/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 16,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 0.774383,
+      "source": {
+        "cost": 0.5861102999999999,
+        "input": 34801,
+        "output": 7185,
+        "read": 598953,
+        "write": 137668,
+        "five": 137668,
+        "hour": 0,
+        "fee_delta_percent": -24.31260758565208
+      },
+      "route_isolated": {
+        "cost": 0.5861102999999999,
+        "input": 34801,
+        "output": 7185,
+        "read": 598953,
+        "write": 137668,
+        "five": 137668,
+        "hour": 0,
+        "fee_delta_percent": -24.31260758565208
+      },
+      "route_and_kind_isolated": {
+        "cost": 0.5861102999999999,
+        "input": 34801,
+        "output": 7185,
+        "read": 598953,
+        "write": 137668,
+        "five": 137668,
+        "hour": 0,
+        "fee_delta_percent": -24.31260758565208
+      },
+      "sk": {
+        "cost": 0.5853992,
+        "input": 34801,
+        "output": 7185,
+        "read": 585367,
+        "write": 137927,
+        "five": 137927,
+        "hour": 0,
+        "fee_delta_percent": -24.40443553125521
+      },
+      "sk_vs_source": {
+        "fee_gap_points": -0.09182794560312857,
+        "write_difference_percent": 0.1881337711014952,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": -0.09182794560312857,
+        "write_difference_percent": 0.1881337711014952,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.09182794560312857,
+        "write_difference_percent": 0.1881337711014952,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 16
+    },
+    {
+      "endpoint": "/dfcache/tune-r1-wa5/v1/messages",
+      "route_kind": "external_pool",
+      "priced_records": 8,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 0.5782852,
+      "source": {
+        "cost": 0.2119026,
+        "input": 12199,
+        "output": 295,
+        "read": 786538,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": -63.35673124610487
+      },
+      "route_isolated": {
+        "cost": 0.2119026,
+        "input": 12199,
+        "output": 295,
+        "read": 786538,
+        "write": 0,
+        "five": 0,
+        "hour": 0,
+        "fee_delta_percent": -63.35673124610487
+      },
+      "route_and_kind_isolated": {
+        "cost": 2.9481188000000005,
+        "input": 12199,
+        "output": 295,
+        "read": 423344,
+        "write": 561771,
+        "five": 561771,
+        "hour": 0,
+        "fee_delta_percent": 409.80360555656625
+      },
+      "sk": {
+        "cost": 2.9694742,
+        "input": 12199,
+        "output": 295,
+        "read": 413271,
+        "write": 566445,
+        "five": 566445,
+        "hour": 0,
+        "fee_delta_percent": 413.4964892755339
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 476.8532205216388,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 476.8532205216388,
+        "write_difference_percent": null,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 3.692883718967664,
+        "write_difference_percent": 0.8320116203933692,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 8
+    },
+    {
+      "endpoint": "/dfcache/tune-r1-wa5/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 173,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 24.27885359999998,
+      "source": {
+        "cost": 25.569104699999983,
+        "input": 1987936,
+        "output": 43793,
+        "read": 10837892,
+        "write": 2678793,
+        "five": 0,
+        "hour": 2678793,
+        "fee_delta_percent": 5.314299930537092
+      },
+      "route_isolated": {
+        "cost": 25.569104699999983,
+        "input": 1987936,
+        "output": 43793,
+        "read": 10837892,
+        "write": 2678793,
+        "five": 0,
+        "hour": 2678793,
+        "fee_delta_percent": 5.314299930537092
+      },
+      "route_and_kind_isolated": {
+        "cost": 25.544681699999984,
+        "input": 1987936,
+        "output": 43793,
+        "read": 10833821,
+        "write": 2675669,
+        "five": 0,
+        "hour": 2675669,
+        "fee_delta_percent": 5.213706218814229
+      },
+      "sk": {
+        "cost": 25.391097799999983,
+        "input": 1987974,
+        "output": 43793,
+        "read": 10796061,
+        "write": 2635993,
+        "five": 0,
+        "hour": 2635993,
+        "fee_delta_percent": 4.5811232207438435
+      },
+      "sk_vs_source": {
+        "fee_gap_points": -0.7331767097932484,
+        "write_difference_percent": -1.5977345020686595,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": -0.7331767097932484,
+        "write_difference_percent": -1.5977345020686595,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.6325829980703856,
+        "write_difference_percent": -1.4828441036615514,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 173
+    },
+    {
+      "endpoint": "/dfcache/tune-ss7-75/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 41,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 15.518413299999994,
+      "source": {
+        "cost": 9.16229035,
+        "input": 43408,
+        "output": 34451,
+        "read": 4440738,
+        "write": 953158,
+        "five": 0,
+        "hour": 953158,
+        "fee_delta_percent": -40.958587886043716
+      },
+      "route_isolated": {
+        "cost": 9.16229035,
+        "input": 43408,
+        "output": 34451,
+        "read": 4440738,
+        "write": 953158,
+        "five": 0,
+        "hour": 953158,
+        "fee_delta_percent": -40.958587886043716
+      },
+      "route_and_kind_isolated": {
+        "cost": 9.16229035,
+        "input": 43408,
+        "output": 34451,
+        "read": 4440738,
+        "write": 953158,
+        "five": 0,
+        "hour": 953158,
+        "fee_delta_percent": -40.958587886043716
+      },
+      "sk": {
+        "cost": 9.372205009999997,
+        "input": 45078,
+        "output": 34451,
+        "read": 4710698,
+        "write": 971354,
+        "five": 0,
+        "hour": 971354,
+        "fee_delta_percent": -39.605906681194
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 1.3526812048497163,
+        "write_difference_percent": 1.9090224286005153,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 1.3526812048497163,
+        "write_difference_percent": 1.9090224286005153,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 1.3526812048497163,
+        "write_difference_percent": 1.9090224286005153,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 41
+    },
+    {
+      "endpoint": "/dfcache/waijie-local/v1/messages",
+      "route_kind": "external_pool",
+      "priced_records": 53,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 13.277447799999996,
+      "source": {
+        "cost": 29.920967,
+        "input": 327240,
+        "output": 132812,
+        "read": 5156551,
+        "write": 3833187,
+        "five": 52738,
+        "hour": 3780449,
+        "fee_delta_percent": 125.35179539549772
+      },
+      "route_isolated": {
+        "cost": 31.722927100000007,
+        "input": 278025,
+        "output": 132812,
+        "read": 4791399,
+        "write": 4300451,
+        "five": 52738,
+        "hour": 4247713,
+        "fee_delta_percent": 138.92338028999833
+      },
+      "route_and_kind_isolated": {
+        "cost": 40.66290109999999,
+        "input": 271843,
+        "output": 132812,
+        "read": 3643894,
+        "write": 5445247,
+        "five": 52738,
+        "hour": 5392509,
+        "fee_delta_percent": 206.25540173466175
+      },
+      "sk": {
+        "cost": 40.505185,
+        "input": 231643,
+        "output": 132812,
+        "read": 3728719,
+        "write": 5435052,
+        "five": 52738,
+        "hour": 5382314,
+        "fee_delta_percent": 205.06755221436467
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 79.71575681886695,
+        "write_difference_percent": 41.789377872772704,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 66.14417192436633,
+        "write_difference_percent": 26.38330258849595,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -1.1878495202970782,
+        "write_difference_percent": -0.18722750317845538,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 59
+    },
+    {
+      "endpoint": "/dfcache/waijie-local/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 755,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 158.43745490000003,
+      "source": {
+        "cost": 184.70321314,
+        "input": 10223444,
+        "output": 598535,
+        "read": 102097964,
+        "write": 16167331,
+        "five": 0,
+        "hour": 16167331,
+        "fee_delta_percent": 16.577998085476665
+      },
+      "route_isolated": {
+        "cost": 185.46954903999995,
+        "input": 10178669,
+        "output": 598535,
+        "read": 102488136,
+        "write": 16409611,
+        "five": 0,
+        "hour": 16409611,
+        "fee_delta_percent": 17.061681631443527
+      },
+      "route_and_kind_isolated": {
+        "cost": 190.05259463999985,
+        "input": 10216627,
+        "output": 598535,
+        "read": 105283619,
+        "write": 16896192,
+        "five": 0,
+        "hour": 16896192,
+        "fee_delta_percent": 19.95433451007791
+      },
+      "sk": {
+        "cost": 188.7846063899998,
+        "input": 10256767,
+        "output": 598535,
+        "read": 104048810,
+        "write": 16624594,
+        "five": 0,
+        "hour": 16624594,
+        "fee_delta_percent": 19.154026116585744
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 2.576028031109079,
+        "write_difference_percent": 2.8283147045112145,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 2.092344485142217,
+        "write_difference_percent": 1.31010418223807,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.8003083934921662,
+        "write_difference_percent": -1.6074509569967033,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 755
+    },
+    {
+      "endpoint": "/dfcache/waijiea/v1/messages",
+      "route_kind": "external_pool",
+      "priced_records": 80,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 12.06830605,
+      "source": {
+        "cost": 22.808351999999996,
+        "input": 233322,
+        "output": 151956,
+        "read": 3426574,
+        "write": 2970335,
+        "five": 16702,
+        "hour": 2953633,
+        "fee_delta_percent": 88.99381491903742
+      },
+      "route_isolated": {
+        "cost": 24.286338199999996,
+        "input": 243247,
+        "output": 151956,
+        "read": 3048936,
+        "write": 3344310,
+        "five": 16702,
+        "hour": 3327608,
+        "fee_delta_percent": 101.2406554770791
+      },
+      "route_and_kind_isolated": {
+        "cost": 28.742583799999995,
+        "input": 239346,
+        "output": 151956,
+        "read": 2081404,
+        "write": 3934984,
+        "five": 16702,
+        "hour": 3918282,
+        "fee_delta_percent": 138.16585095635685
+      },
+      "sk": {
+        "cost": 28.6454853,
+        "input": 252258,
+        "output": 151956,
+        "read": 2032888,
+        "write": 3921183,
+        "five": 16702,
+        "hour": 3904481,
+        "fee_delta_percent": 137.36127656457631
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 48.367461645538896,
+        "write_difference_percent": 32.01147345333102,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 36.12062108749721,
+        "write_difference_percent": 17.249387766086286,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -0.8045743917805339,
+        "write_difference_percent": -0.35072569545391286,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 87
+    },
+    {
+      "endpoint": "/dfcache/waijiea/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 1752,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 232.31332049999958,
+      "source": {
+        "cost": 361.09933680999876,
+        "input": 30459023,
+        "output": 763327,
+        "read": 192988968,
+        "write": 26290090,
+        "five": 124845,
+        "hour": 26165245,
+        "fee_delta_percent": 55.43634606608767
+      },
+      "route_isolated": {
+        "cost": 361.1978611599986,
+        "input": 30506602,
+        "output": 763327,
+        "read": 193141193,
+        "write": 26305167,
+        "five": 124845,
+        "hour": 26180322,
+        "fee_delta_percent": 55.47875618264398
+      },
+      "route_and_kind_isolated": {
+        "cost": 361.7595923299986,
+        "input": 29944770,
+        "output": 763327,
+        "read": 193102345,
+        "write": 26669439,
+        "five": 124845,
+        "hour": 26544594,
+        "fee_delta_percent": 55.72055513278209
+      },
+      "sk": {
+        "cost": 362.235155209999,
+        "input": 30279086,
+        "output": 763327,
+        "read": 192165355,
+        "write": 26577871,
+        "five": 166533,
+        "hour": 26411338,
+        "fee_delta_percent": 55.925262671280905
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 0.4889166051932321,
+        "write_difference_percent": 1.0946368004065343,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 0.44650648863692766,
+        "write_difference_percent": 1.0366936655448633,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 0.20470753849881618,
+        "write_difference_percent": -0.3433443050676832,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 1752
+    },
+    {
+      "endpoint": "/dfcache/waijiea2/v1/messages",
+      "route_kind": "external_pool",
+      "priced_records": 50,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 14.2393443,
+      "source": {
+        "cost": 25.989603700000004,
+        "input": 176207,
+        "output": 81550,
+        "read": 4795472,
+        "write": 3088208,
+        "five": 256,
+        "hour": 3087952,
+        "fee_delta_percent": 82.51966630233107
+      },
+      "route_isolated": {
+        "cost": 26.903240200000003,
+        "input": 219420,
+        "output": 81550,
+        "read": 4394417,
+        "write": 3305037,
+        "five": 256,
+        "hour": 3304781,
+        "fee_delta_percent": 88.93594840599508
+      },
+      "route_and_kind_isolated": {
+        "cost": 33.58235959999999,
+        "input": 244894,
+        "output": 81550,
+        "read": 2787174,
+        "write": 4167371,
+        "five": 256,
+        "hour": 4167115,
+        "fee_delta_percent": 135.84203663085796
+      },
+      "sk": {
+        "cost": 33.3804768,
+        "input": 139902,
+        "output": 81550,
+        "read": 2945207,
+        "write": 4181261,
+        "five": 256,
+        "hour": 4181005,
+        "fee_delta_percent": 134.4242550550589
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 51.90458875272782,
+        "write_difference_percent": 35.394409962023275,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 45.488306649063816,
+        "write_difference_percent": 26.511775813704965,
+        "diagnostic_fee_gap_within_10pp": false,
+        "diagnostic_write_gap_within_15percent": false
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": -1.4177815757990686,
+        "write_difference_percent": 0.33330365834958187,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 51
+    },
+    {
+      "endpoint": "/dfcache/waijiea2/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 643,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 114.19082039999998,
+      "source": {
+        "cost": 147.09623462500016,
+        "input": 17504220,
+        "output": 559606,
+        "read": 122886282,
+        "write": 11505099,
+        "five": 11280958,
+        "hour": 224141,
+        "fee_delta_percent": 28.816164127497768
+      },
+      "route_isolated": {
+        "cost": 147.07522662500017,
+        "input": 16634130,
+        "output": 559606,
+        "read": 122947282,
+        "write": 12224689,
+        "five": 12014672,
+        "hour": 210017,
+        "fee_delta_percent": 28.79776685184425
+      },
+      "route_and_kind_isolated": {
+        "cost": 147.25153562500014,
+        "input": 16343479,
+        "output": 559606,
+        "read": 122876522,
+        "write": 12496523,
+        "five": 12286506,
+        "hour": 210017,
+        "fee_delta_percent": 28.95216542730099
+      },
+      "sk": {
+        "cost": 147.38157817000007,
+        "input": 16414299,
+        "output": 559606,
+        "read": 122970592,
+        "write": 12450108,
+        "five": 12286422,
+        "hour": 163686,
+        "fee_delta_percent": 29.06604721267079
+      },
+      "sk_vs_source": {
+        "fee_gap_points": 0.24988308517302116,
+        "write_difference_percent": 8.213827625472847,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 0.2682803608265374,
+        "write_difference_percent": 1.8439651102780674,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 0.11388178536979865,
+        "write_difference_percent": -0.3714233151093316,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 643
+    },
+    {
+      "endpoint": "/ha/v1/messages",
+      "route_kind": "local_credential",
+      "priced_records": 107,
+      "request_estimate_difference_count": 0,
+      "raw_cost_usd": 74.44104600000001,
+      "source": {
+        "cost": 15.360278200000005,
+        "input": 39240,
+        "output": 104993,
+        "read": 34711810,
+        "write": 1937163,
+        "five": 1937163,
+        "hour": 0,
+        "fee_delta_percent": -79.36584851319795
+      },
+      "route_isolated": {
+        "cost": 15.251806700000007,
+        "input": 42834,
+        "output": 104993,
+        "read": 34710720,
+        "write": 1885033,
+        "five": 1885033,
+        "hour": 0,
+        "fee_delta_percent": -79.51156315025449
+      },
+      "route_and_kind_isolated": {
+        "cost": 15.300528300000003,
+        "input": 44551,
+        "output": 104993,
+        "read": 34708231,
+        "write": 1921598,
+        "five": 1921598,
+        "hour": 0,
+        "fee_delta_percent": -79.44611323704397
+      },
+      "sk": {
+        "cost": 15.331126800000003,
+        "input": 39136,
+        "output": 104993,
+        "read": 34829011,
+        "write": 1908259,
+        "five": 1908259,
+        "hour": 0,
+        "fee_delta_percent": -79.40500889791366
+      },
+      "sk_vs_source": {
+        "fee_gap_points": -0.03916038471571426,
+        "write_difference_percent": -1.492078880300729,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_isolated": {
+        "fee_gap_points": 0.10655425234082827,
+        "write_difference_percent": 1.2321269707214588,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "sk_vs_route_and_kind_isolated": {
+        "fee_gap_points": 0.04110433913031386,
+        "write_difference_percent": -0.6941618382200643,
+        "diagnostic_fee_gap_within_10pp": true,
+        "diagnostic_write_gap_within_15percent": true
+      },
+      "replayed_records": 107
+    }
+  ]
+}

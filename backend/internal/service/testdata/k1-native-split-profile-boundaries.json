@@ -1,0 +1,208 @@
+[
+  {
+    "blocks": [
+      {
+        "tokens": 34,
+        "ttl": 3600
+      },
+      {
+        "tokens": 23,
+        "ttl": 3600
+      },
+      {
+        "tokens": 22,
+        "ttl": 300
+      },
+      {
+        "tokens": 26,
+        "ttl": 300
+      },
+      {
+        "tokens": 28,
+        "ttl": 300
+      },
+      {
+        "tokens": 27,
+        "ttl": 300
+      }
+    ],
+    "id": "profile-plus-boundary",
+    "points": [
+      {
+        "fingerprint": "36a250c9d785f5c70b0a9c81a122785b9736a5675bc3a4cec129560fd1c80c25",
+        "tokens": 34
+      },
+      {
+        "fingerprint": "73d4670938a82c38d84bb9294b23441550c5335deda0c2c8870030d824822152",
+        "tokens": 57
+      },
+      {
+        "fingerprint": "3bd5aec73c7f330a43367c4e6a013d5b173fd4f46ec783b1ddb5369fd49575af",
+        "tokens": 79
+      },
+      {
+        "fingerprint": "3babae8e719f37c2c1299fccfcdeefe850ae939c86ad8342d504de1e299df81b",
+        "tokens": 105
+      },
+      {
+        "fingerprint": "b2e157ab07e0896d42305e93b765ef9eea3ed371182d4c8da7545b7a8af81c0f",
+        "tokens": 133
+      },
+      {
+        "fingerprint": "ca91e660077e4795b37a2c03ed67afdd44e731823c07c2a5701a440fe2e8e9c1",
+        "tokens": 160
+      }
+    ],
+    "request": 17,
+    "seed": 14596701167401453461,
+    "total": 160,
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 100,
+      "tools": [
+        {
+          "name": "tool",
+          "input_schema": {},
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "1h"
+          }
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "ignored system"
+        },
+        {
+          "type": "text",
+          "text": "kept marked",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "1h"
+          }
+        },
+        {
+          "type": "text",
+          "text": "kept tail"
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "first"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "latest",
+              "cache_control": {
+                "type": "ephemeral",
+                "ttl": "5m"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "blocks": [
+      {
+        "tokens": 16,
+        "ttl": null
+      },
+      {
+        "tokens": 34,
+        "ttl": 600
+      },
+      {
+        "tokens": 21,
+        "ttl": 600
+      },
+      {
+        "tokens": 26,
+        "ttl": 600
+      },
+      {
+        "tokens": 28,
+        "ttl": 600
+      }
+    ],
+    "id": "profile-stable-boundary",
+    "points": [
+      {
+        "fingerprint": "b67ebb391bec1c020e69af9cb3836ad64ee40b4f63dff98cc09e95ec1d849222",
+        "tokens": 50
+      },
+      {
+        "fingerprint": "ec93fe3be9414fd78aaa685691485e44ed81a42a59ef932deebf39c10701a202",
+        "tokens": 71
+      },
+      {
+        "fingerprint": "aedebd8a4787b5c2fd15c05203a0fdf026d7fe4d7c2f844fccaebd911f5576f3",
+        "tokens": 97
+      },
+      {
+        "fingerprint": "8e6e5b18708ee48061d9e6badc90c0c80b3f0ff01f51411d41ecba31823d5c28",
+        "tokens": 125
+      }
+    ],
+    "request": 7,
+    "seed": 10263240761349694592,
+    "total": 125,
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 100,
+      "tools": [
+        {
+          "name": "tool",
+          "input_schema": {},
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "1h"
+          }
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "system",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "1h"
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "first"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "latest",
+              "cache_control": {
+                "type": "ephemeral",
+                "ttl": "5m"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

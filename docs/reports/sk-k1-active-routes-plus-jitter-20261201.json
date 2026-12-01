@@ -1,0 +1,41 @@
+{
+  "count": 19,
+  "total_cost_gap": -0.22450060000000033,
+  "top_two_gap": -0.20526800000000023,
+  "top_two": [
+    {
+      "id": "req_018tXxtwaJmyh7Um62vMjp73",
+      "source_split_creation": 69899,
+      "sk_creation": 292208,
+      "source_creation": 307309,
+      "sk_multiplier": 4.18043176583356,
+      "source_multiplier": 4.396472052532941,
+      "allowed_multiplier_range": [
+        3.99,
+        4.41
+      ],
+      "sk_control": 292208,
+      "sk_attempted": 292208,
+      "input_equal": true,
+      "output_equal": true,
+      "cost_gap": -0.12080800000000025
+    },
+    {
+      "id": "req_012kGhm9p4PgR22pU75LZ71F",
+      "source_split_creation": 64701,
+      "sk_creation": 259200,
+      "source_creation": 280315,
+      "sk_multiplier": 4.006120461816664,
+      "source_multiplier": 4.332467813480472,
+      "allowed_multiplier_range": [
+        3.99,
+        4.41
+      ],
+      "sk_control": 259200,
+      "sk_attempted": 259200,
+      "input_equal": true,
+      "output_equal": true,
+      "cost_gap": -0.08445999999999998
+    }
+  ]
+}

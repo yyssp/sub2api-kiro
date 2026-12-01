@@ -58,10 +58,11 @@ func TestK1SmallFallbackPlanRetainsCatalogAndRequestEstimate(t *testing.T) {
 	require.Nil(t, plan.usage)
 	require.NotNil(t, plan.compensationPricing)
 	require.Equal(t, 47, plan.profile.runtimeInputTokens)
+	require.True(t, plan.projectionIneligible, "a short request keeps fallback context but does not qualify for cache projection")
 	raw := ClaudeUsage{InputTokens: 23, OutputTokens: 51, CacheReadInputTokens: 463, CacheCreationInputTokens: 107, CacheCreation5mTokens: 107}
 	shaped := raw
 	plan.projectClaude(&shaped)
-	require.GreaterOrEqual(t, plan.compensationCost(shaped)+1e-12, plan.compensationCost(raw)*1.2)
-	require.Positive(t, shaped.CacheCreationInputTokens, "source floor can repair writes without a local cache candidate")
-	require.Less(t, shaped.CacheReadInputTokens, 1024, "no unrelated hit-shaping minimum for this source route")
+	require.Equal(t, raw.billingUsageTokens(), shaped.billingUsageTokens(), "ineligible fallback keeps the upstream usage despite configured compensation")
+	plan.commit()
+	require.False(t, plan.committed.Load())
 }

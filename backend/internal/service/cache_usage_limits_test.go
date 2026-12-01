@@ -308,8 +308,10 @@ func TestCacheUsageNoBreakpointStillEnforcesLimits(t *testing.T) {
 	c.HitShaping.Enabled = true
 	GlobalCacheStrategyRegistry().Put(&CacheStrategy{ID: *group.CacheStrategyID, Enabled: true, Revision: 3, Config: c})
 	ctx, _ := gin.CreateTestContext(nil)
-	p := prepareCachePlanForContext(context.Background(), ctx, account, group, []byte(`{"max_tokens":40,"messages":[{"role":"user","content":"hi"}]}`), "claude-sonnet-4-5", "anthropic_messages", 1500000)
+	body := []byte(`{"max_tokens":40,"messages":[{"role":"user","content":"` + strings.Repeat("eligible uncached prompt ", 300) + `"}]}`)
+	p := prepareCachePlanForContext(context.Background(), ctx, account, group, body, "claude-sonnet-4-5", "anthropic_messages", 1500000)
 	require.NotNil(t, p)
+	require.False(t, p.projectionIneligible, "the fixture qualifies before the deliberately unreachable cache minimum suppresses its candidate")
 	require.Nil(t, p.usage)
 	u := ClaudeUsage{InputTokens: 1500000, OutputTokens: 10000}
 	mergeAndCommitCachePlan(ctx, &u, false)

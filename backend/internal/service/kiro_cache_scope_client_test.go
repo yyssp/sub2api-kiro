@@ -56,6 +56,8 @@ func (s *GatewayService) buildKiroCacheEmulationUsage(ctx context.Context, accou
 	if plan == nil {
 		return nil
 	}
+	usage := ClaudeUsage{InputTokens: max(inputTokens, plan.profile.runtimeInputTokens), OutputTokens: 18}
+	plan.projectClaude(&usage)
 	plan.commit()
 	return plan.result()
 }

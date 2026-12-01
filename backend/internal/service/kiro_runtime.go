@@ -505,7 +505,7 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 		// Cache planning follows k1; billing keeps the metering estimate.
 		plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
 	}
-	if plan != nil {
+	if plan != nil && !plan.usesNativeLocalCache() {
 		requestCtx.CacheEmulationUsage = plan.result().toKiroUsage()
 	}
 	requestCtx.TokenizerAlgorithm = s.kiroMeteringAlgorithm(ctx)
@@ -556,7 +556,7 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 		// has been transformed successfully. An HTTP 2xx alone is insufficient:
 		// a truncated stream or client cancellation must not poison the next
 		// request's cache-read accounting.
-		if plan != nil {
+		if plan != nil && !plan.usesNativeLocalCache() {
 			plan.commit()
 		}
 		_ = pw.Close()

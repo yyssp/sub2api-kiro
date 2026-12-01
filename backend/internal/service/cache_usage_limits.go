@@ -51,6 +51,10 @@ func (p *cacheEmulationPlan) enforceUsageLimits(u *ClaudeUsage, raw ClaudeUsage)
 			return
 		}
 	}
+	if p.usesNativeLocalCache() {
+		p.enforceNativeLocalUsageLimits(u, raw)
+		return
+	}
 	// k1 constrains projected usage through configured final limits. Model
 	// context limits describe request content, not amplified billing counters.
 	inputCap := minPositiveCacheLimit(cfg.Limits.MaxInputTokens)

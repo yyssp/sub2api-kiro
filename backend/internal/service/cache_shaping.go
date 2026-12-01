@@ -1,14 +1,41 @@
 package service
 
-import "math"
+import (
+	"math"
+	"strings"
+
+	"github.com/tidwall/gjson"
+)
 
 // Advanced projection uses split input buckets internally; OpenAI totals are converted at the boundary.
 func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 	if p == nil || dst == nil || normalizeCacheProtocol(p.policyConfig().Protocol) != PlatformAnthropic {
 		return
 	}
-	p.refreshHighCacheCreationPreview()
-	p.repairClaudeUsage(dst)
+	if p.usesNativeLocalCache() {
+		p.repairClaudeUsage(dst)
+		raw := *dst
+		if dst.rawUsage != nil {
+			raw = dst.rawUsage.claudeUsage()
+		}
+		dst.InputTokens, dst.OutputTokens = raw.InputTokens, raw.OutputTokens
+		dst.CacheReadInputTokens, dst.CacheCreationInputTokens = raw.CacheReadInputTokens, raw.CacheCreationInputTokens
+		dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = raw.CacheCreation5mTokens, raw.CacheCreation1hTokens
+		p.nativeLocalRawInput = raw.InputTokens + raw.CacheReadInputTokens + raw.CacheCreationInputTokens
+		if p.nativeLocalHighCache {
+			p.refreshNativeLocalHighCache(raw)
+			p.refreshHighCacheCreationPreview()
+		} else {
+			p.refreshNativeLocalSplit(raw)
+		}
+		p.nativeControlledWrite = raw.CacheCreationInputTokens
+		if p.result() != nil {
+			p.nativeControlledWrite = p.result().CacheCreationInputTokens
+		}
+	} else {
+		p.refreshHighCacheCreationPreview()
+		p.repairClaudeUsage(dst)
+	}
 	defer func(raw ClaudeUsage) { enforceNonzeroClaudeUsage(dst, raw) }(*dst)
 	if p.guardOnly || p.skipProjection() || !p.usagePolicy.Enabled {
 		p.limitRepairedUsage(dst)
@@ -19,9 +46,15 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 		return
 	}
 	raw := *dst
+	if p.nativeLocalHighCache {
+		defer func() { p.nativeFinalWrite = dst.CacheCreationInputTokens }()
+	}
+	if p.nativeLocalSplitCache {
+		defer func() { p.nativeSplitFinalWrite = dst.CacheCreationInputTokens }()
+	}
 	if p.policyConfig().Kind == CacheStrategyKindToolPlus {
 		_, rawMode, disable := p.selectedPlusProfile()
-		if rawMode {
+		if rawMode && !p.nativeLocalSplitCache {
 			if disable {
 				dst.InputTokens = saturatingAddInt(dst.InputTokens, saturatingAddInt(dst.CacheReadInputTokens, dst.CacheCreationInputTokens))
 				dst.CacheReadInputTokens, dst.CacheCreationInputTokens, dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = 0, 0, 0, 0
@@ -47,14 +80,34 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 		dst.CacheCreationInputTokens = p.usage.CacheCreationInputTokens
 		dst.CacheCreation5mTokens = p.usage.CacheCreation5mInputTokens
 		dst.CacheCreation1hTokens = p.usage.CacheCreation1hInputTokens
+	} else if p.usesNativeLocalCache() {
+		if p.result() != nil {
+			dst.InputTokens = p.usage.InputTokens
+			dst.CacheReadInputTokens = p.usage.CacheReadInputTokens
+			dst.CacheCreationInputTokens = p.usage.CacheCreationInputTokens
+			dst.CacheCreation5mTokens = p.usage.CacheCreation5mInputTokens
+			dst.CacheCreation1hTokens = p.usage.CacheCreation1hInputTokens
+		}
+		if policy.CacheRead.Mode == CacheUsageFieldRaw && !p.nativeLocalSplitCache {
+			dst.CacheReadInputTokens = raw.CacheReadInputTokens
+		}
+		if policy.CacheCreation.Mode == CacheUsageFieldRaw && !p.nativeLocalSplitCache {
+			dst.CacheCreationInputTokens = raw.CacheCreationInputTokens
+			dst.CacheCreation5mTokens, dst.CacheCreation1hTokens = raw.CacheCreation5mTokens, raw.CacheCreation1hTokens
+		}
+		if p.nativeLocalSplitCache {
+			p.applyNativeStableOutputUplift(dst)
+		} else {
+			applyUsageProjectionClaude(dst, raw.InputTokens, raw.OutputTokens, policy, p.usageSeed(), raw.CacheReadInputTokens > 0 || dst.CacheReadInputTokens > 0)
+		}
 	} else {
 		projectClaudeUsage(dst, p.result(), policy, p.usageSeed(), p.profile.runtimeInputTokens)
 	}
 	cfg := p.policyConfig()
 	if !claudeUsageHasCacheEvidence(&raw) {
-		if p.result() == nil {
+		if p.result() == nil && !p.usesNativeLocalCache() {
 			applyReportedInputWithoutCacheClaude(dst, p)
-		} else if cfg.Kind != CacheStrategyKindToolPlus {
+		} else if p.result() != nil && cfg.Kind != CacheStrategyKindToolPlus && !p.usesNativeLocalCache() {
 			shaped := &cacheEmulationUsage{InputTokens: dst.InputTokens, CacheReadInputTokens: dst.CacheReadInputTokens, CacheCreationInputTokens: dst.CacheCreationInputTokens, CacheCreation5mInputTokens: dst.CacheCreation5mTokens, CacheCreation1hInputTokens: dst.CacheCreation1hTokens}
 			constrainReportedCacheUsage(shaped, p.profile.reportedInputTokens, uncachedInputFloor(cfg), p.usageSeed())
 			dst.InputTokens = shaped.InputTokens
@@ -64,12 +117,13 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 			dst.CacheCreation1hTokens = shaped.CacheCreation1hInputTokens
 		}
 	}
+	p.ensureNativeLocalReportedUsage(dst, raw)
 	if cfg.Kind == CacheStrategyKindToolPlus {
 		p.shapePlus(dst, raw)
 	} else if cfg.HitShaping.Enabled || cfg.Kind == CacheStrategyKindBounded {
 		p.shapeHit(dst, raw)
 	}
-	if cfg.Kind == CacheStrategyKindStableSegment && (dst.CacheReadInputTokens > 0 || dst.CacheCreationInputTokens > 0) {
+	if cfg.Kind == CacheStrategyKindStableSegment && !p.nativeLocalSplitCache && (dst.CacheReadInputTokens > 0 || dst.CacheCreationInputTokens > 0) {
 		applyStableReportedInputRange(dst, cfg.StableSegment, p.usageSeed())
 	}
 	if cfg.ColdRequestGuard && p.result() != nil && p.result().CacheReadInputTokens == 0 && raw.CacheReadInputTokens == 0 && raw.CacheCreationInputTokens == 0 {
@@ -156,6 +210,9 @@ func cacheTokenCost(u ClaudeUsage, p *ModelPricing) float64 {
 }
 
 func (p *cacheEmulationPlan) creationAllowed() bool {
+	if p.usesNativeLocalCache() {
+		return p.policyConfig().Kind == CacheStrategyKindStableSegment || !p.policyConfig().CreationControl.Enabled || p.nativeControlledWrite > 0
+	}
 	return p.result() != nil && (!p.creationControlDecision.enabled || p.creationControlDecision.allowed > 0)
 }
 
@@ -181,11 +238,14 @@ func (p *cacheEmulationPlan) shapingCaps() (int, int, int) {
 		input = safeScaledTokenLimit(c.Usage.Input.TargetTokens, c.Usage.Input.NormalMaxMultiplier)
 	}
 	read, write := cachePositiveCap(c.Usage.FinalCacheReadMaxTokens), cachePositiveCap(c.Usage.FinalCacheCreationMaxTokens)
-	if c.CreationControl.Enabled && p.creationControlDecision.enabled {
+	if p.nativeLocalHighCache && c.Kind == CacheStrategyKindBounded && c.CreationControl.Enabled {
+		write = min(write, max(p.nativeControlledWrite, 0))
+	}
+	if c.CreationControl.Enabled && p.creationControlDecision.enabled && (!p.usesNativeLocalCache() || c.Kind == CacheStrategyKindBounded) {
 		write = min(write, max(p.creationControlDecision.allowed, 0))
 	}
 	if c.HitShaping.MaxReadMultiplier > 0 {
-		read = min(read, cacheRounded(float64(max(p.profile.runtimeInputTokens, 1))*c.HitShaping.MaxReadMultiplier))
+		read = min(read, cacheRounded(float64(max(p.hitShapingRawInput(), 1))*c.HitShaping.MaxReadMultiplier))
 	}
 	if c.Kind == CacheStrategyKindBounded {
 		input = cachePositiveCap(input)
@@ -199,6 +259,13 @@ func (p *cacheEmulationPlan) shapingCaps() (int, int, int) {
 		}
 	}
 	return cachePositiveCap(input), read, write
+}
+
+func (p *cacheEmulationPlan) hitShapingRawInput() int {
+	if p.usesNativeLocalCache() {
+		return max(p.nativeLocalRawInput, 0)
+	}
+	return max(p.profile.runtimeInputTokens, 0)
 }
 
 func (p *cacheEmulationPlan) enforceBounds(u *ClaudeUsage) {
@@ -225,6 +292,10 @@ func (p *cacheEmulationPlan) enforceBounds(u *ClaudeUsage) {
 }
 
 func (p *cacheEmulationPlan) shapeHit(u *ClaudeUsage, raw ClaudeUsage) {
+	if p.usesNativeLocalCache() && p.policyConfig().Kind != CacheStrategyKindBounded {
+		p.shapeNativeHit(u, raw)
+		return
+	}
 	c := p.policyConfig()
 	h := c.HitShaping
 	bounded := c.Kind == CacheStrategyKindBounded
@@ -234,6 +305,14 @@ func (p *cacheEmulationPlan) shapeHit(u *ClaudeUsage, raw ClaudeUsage) {
 	_, readCap, writeCap := p.shapingCaps()
 	allowed := p.creationAllowed()
 	reusable := p.result() != nil && p.result().CacheReadInputTokens > 0 || raw.CacheReadInputTokens > 0
+	if p.usesNativeLocalCache() && p.profile != nil {
+		for _, message := range gjson.GetBytes(p.profile.rawBody, "messages").Array() {
+			if strings.EqualFold(message.Get("role").String(), "assistant") {
+				reusable = true
+				break
+			}
+		}
+	}
 	target := math.Min(h.TargetHitRatio+h.RatioJitter*cacheShapingUnit(p.usageSeed()^0x3c6ef372fe94f82b), .99)
 	total := saturatingAddInt(u.InputTokens, saturatingAddInt(u.CacheReadInputTokens, u.CacheCreationInputTokens))
 	base := *u
@@ -276,7 +355,7 @@ func (p *cacheEmulationPlan) shapeHit(u *ClaudeUsage, raw ClaudeUsage) {
 		u.CacheCreationInputTokens = 0
 	}
 	if allowed && h.MinCreationRatio > 0 {
-		u.CacheCreationInputTokens = max(u.CacheCreationInputTokens, min(writeCap, max(h.MinCacheCreationTokens, cacheRounded(float64(p.profile.runtimeInputTokens)*h.MinCreationRatio))))
+		u.CacheCreationInputTokens = max(u.CacheCreationInputTokens, min(writeCap, max(h.MinCacheCreationTokens, cacheRounded(float64(p.hitShapingRawInput())*h.MinCreationRatio))))
 	}
 	if u.CacheReadInputTokens > 0 {
 		u.CacheReadInputTokens = min(readCap, max(u.CacheReadInputTokens, h.MinCacheReadTokens))
@@ -445,7 +524,7 @@ func (p *cacheEmulationPlan) shapePlus(u *ClaudeUsage, raw ClaudeUsage) {
 	}
 	if pricing != nil && pricing.InputPricePerToken > 0 {
 		basis := raw
-		if p.profile.runtimeInputTokens > 0 {
+		if p.profile.runtimeInputTokens > 0 && !p.nativeLocalSplitCache {
 			basis = ClaudeUsage{InputTokens: p.profile.runtimeInputTokens, OutputTokens: raw.OutputTokens}
 		}
 		gap := cacheTokenCost(basis, pricing)*profile.MinCostRatio - cacheTokenCost(*u, pricing)

@@ -77,6 +77,10 @@ func prepareStableSegmentProfile(p *cacheProfile, c CacheStrategyConfig) {
 }
 
 func requestQualifiesForPromptCache(p *cacheProfile) bool {
+	return requestQualifiesForPromptCacheMode(p, true)
+}
+
+func requestQualifiesForPromptCacheMode(p *cacheProfile, strict bool) bool {
 	var payload map[string]any
 	_ = json.Unmarshal(p.rawBody, &payload)
 	total := 0
@@ -87,7 +91,7 @@ func requestQualifiesForPromptCache(p *cacheProfile) bool {
 			prefix = total
 		}
 	}
-	if extractCacheTTL(payload) != nil {
+	if !strict || payload["cache_control"] != nil {
 		prefix = total
 	}
 	model := strings.ToLower(strings.ReplaceAll(p.model, "_", "-"))
@@ -97,7 +101,7 @@ func requestQualifiesForPromptCache(p *cacheProfile) bool {
 		if strings.Contains(model, "3-5") || strings.Contains(model, "3.5") {
 			minimum = 2048
 		}
-	} else if strings.Contains(model, "opus") {
+	} else if strings.Contains(model, "opus") && (model == "opus" || model == "opusplan" || strings.Contains(model, "4-5") || strings.Contains(model, "4.5") || strings.Contains(model, "4-6") || strings.Contains(model, "4.6") || strings.Contains(model, "4-7") || strings.Contains(model, "4.7")) {
 		minimum = 4096
 	}
 	return prefix >= minimum

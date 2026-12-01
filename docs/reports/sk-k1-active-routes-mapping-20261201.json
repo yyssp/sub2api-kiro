@@ -1,0 +1,37 @@
+{
+  "mapped_successful_endpoints": [
+    "/dfcache/cc/v1/messages",
+    "/dfcache/ha/v1/messages",
+    "/dfcache/mine-haa/v1/messages",
+    "/dfcache/minea/v1/messages",
+    "/dfcache/mineb/v1/messages",
+    "/dfcache/minerst/v1/messages",
+    "/dfcache/onlylocal/v1/messages",
+    "/dfcache/tune-r1-wa5-5m/v1/messages",
+    "/dfcache/tune-r1-wa5/v1/messages",
+    "/dfcache/tune-ss7-75/v1/messages",
+    "/dfcache/waijie-local/v1/messages",
+    "/dfcache/waijiea/v1/messages",
+    "/dfcache/waijiea2/v1/messages",
+    "/ha/v1/messages"
+  ],
+  "old_capture_endpoints": [
+    "/dfcache/cc/v1/messages",
+    "/dfcache/mine-haa/v1/messages",
+    "/dfcache/mineb/v1/messages",
+    "/dfcache/tune-r1-wa5/v1/messages",
+    "/dfcache/waijie-local/v1/messages",
+    "/dfcache/waijiea/v1/messages",
+    "/dfcache/waijiea2/v1/messages"
+  ],
+  "unmapped_successful_endpoints": [],
+  "error_only_endpoints": [
+    "/messages",
+    "/minerst/v1/messages",
+    "/waijiea2/v1/messages"
+  ],
+  "notes": [
+    "Inventory counts overlap between windows; never sum them as unique requests.",
+    "/dfcache/cc is distinct from /cc; /minerst and /waijiea2 are errors and have no success alias mapping."
+  ]
+}

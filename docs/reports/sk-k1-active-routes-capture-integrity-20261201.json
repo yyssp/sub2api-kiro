@@ -1,0 +1,19 @@
+{
+  "output_bytes": 293162179,
+  "unique_request_ids": 9834,
+  "body_values": 53579,
+  "unresolved_references": 0,
+  "totals": {
+    "input:body_value": 53582,
+    "emitted:body_value": 53579,
+    "input:capture_record": 9834,
+    "emitted:capture_record": 9834,
+    "duplicate_body_values": 3
+  },
+  "previous_distinct_requests": 2841,
+  "new_distinct_requests_vs_previous": 6993,
+  "success_with_complete_body": 8946,
+  "success_missing_body": 2,
+  "referenced_body_values": 53424,
+  "sha256_verified_body_values": 53579
+}
