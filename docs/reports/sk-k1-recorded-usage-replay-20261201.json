@@ -902,6 +902,23 @@
       "controller scope and idle expiry",
       "configured final caps without implicit model/request cap",
       "Gemini partial-hit adaptation"
-    ]
+    ],
+    "validation": {
+      "unit_test_packages_passed": 66,
+      "service_full_seconds": 286.886,
+      "routes_full_seconds": 16.469,
+      "targeted_race": "passed 7.258s",
+      "build": "passed",
+      "vet": "passed",
+      "lint_issues": 0,
+      "frontend_tests": 27,
+      "parallel_control_frontend_tests": 31,
+      "typecheck": "passed",
+      "integration_full_suite": "not_run",
+      "fix_code_commit": "3a1f2f5d4",
+      "main_code_commit": "6e041c53a",
+      "pushed": false,
+      "deployed": false
+    }
   }
 }

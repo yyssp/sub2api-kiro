@@ -184,4 +184,6 @@ CI lint新增唯一失败为setControlState仅测试使用却留在生产文件�
 - 新创建preview/原子commit/窗口、前缀共享与TTL相关race通过（7.258s）。
 - `go build ./...`、受影响service/repository/tokenizer的`go vet -tags unit`通过；golangci-lint最终0 issues。
 - 前端模板/i18n27项通过，新增控制器表单专项及模板共31项由并行复核通过，vue-tsc通过。后端shared defaults按最终normalize再生并通过。
-- 全量`go test -tags unit ./...`首轮的routes旧断言失败已修复并完整重跑routes通过；service长测试首轮仅余2条旧语义断言，已修并另行复核。未运行需外部数据库容器的integration全套，已有HTTP路由测试全部只用本地mock。
+- 最终`go test -p 2 -tags unit ./...`完整通过，66个有测试的包成功，service完整执行286.886s。首轮发现的routes/service旧断言全部按源语义修正；routes完整回归16.469s，最终全套再次通过。未运行需外部数据库容器的integration全套，已有HTTP路由测试全部只用本地mock。
+
+代码已本地提交：fix候选 `3a1f2f5d4`，主分支2ue `6e041c53a`，backend/frontend内容完全相同。主分支原有报告历史已完整保留。两工作区tracked内容干净，未push、未部署。最终golangci-lint覆盖service/repository/tokenizer及routes均0 issues；本地临时依赖symlink已清。
