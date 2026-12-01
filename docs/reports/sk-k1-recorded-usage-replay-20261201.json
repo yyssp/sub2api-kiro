@@ -842,5 +842,23 @@
     "plus_primitive_parity": "passed",
     "creation_window": "confirmed pending fix: source sliding event window vs sk fixed window; Plus stable total-budget jitter and minimum partial 1024 absent",
     "account_final_adjustment": "not invoked in source account chain; do not copy local-only final adjustment"
+  },
+  "round18_window_fix": {
+    "commits": [
+      "954255619",
+      "5d0e7c619"
+    ],
+    "creation_parameter_http_requests": 392,
+    "selected_parameter_positions": 98,
+    "window_expiry_http_requests": 30,
+    "errors": 0,
+    "cleanup_errors": 0,
+    "race": "passed",
+    "concurrent_budget_retention": "800 previews+success events passed",
+    "context_replay_records": 392,
+    "changed_replay_records": 5,
+    "event_memory_bound": 128,
+    "overflow_semantics": "merge earliest into later timestamp; conservative delayed release, no early release",
+    "deployed": false
   }
 }
