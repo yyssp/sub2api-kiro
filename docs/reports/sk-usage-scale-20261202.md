@@ -26,3 +26,7 @@ Kiro 直连使用独立 TrustUpstreamUsage，保留原始 tokenUsage/cache 字�
 ## 线上参数
 
 独立的 [SK 策略参数落地记录](sk-strategy-config-adjustment-20261202.md) 已完成 13 条更新及 4 条未绑定策略创建。新策略代码发布不自动替换任何旧实例。迁移外部账号当前均受余额或上游分组状态影响，配置和 mock 验证不能替代真实成功业务观察。
+
+## 发布与部署
+
+v0.2.26-kiro-013 已发布，提交8b5a73241；17机器SK运行013，容器healthy、health=ok。五平台二进制、checksums及双架构镜像完整，下载校验和版本核对通过，线上新编辑器和defaults API已核验，分支/标签CI（含集成测试）、安全扫描均成功。数据库/data备份和012回退镜像保留；见[发布部署记录](sk-usage-scale-release-v0.2.26-kiro-013.json)。
