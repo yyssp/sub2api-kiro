@@ -51,7 +51,7 @@ func validateCacheCompensation(p *CacheCompensationPolicy) error {
 
 func (p *cacheEmulationPlan) compensationActive() bool {
 	c := p.policyConfig().Compensation
-	return c != nil && c.Enabled && !p.guardOnly && !p.skipProjection() && p.usagePolicy.Enabled &&
+	return !p.directUsageScale() && c != nil && c.Enabled && !p.guardOnly && !p.skipProjection() && p.usagePolicy.Enabled &&
 		(c.ApplyTo == "" || c.ApplyTo == "all" || c.ApplyTo == "stream" && !p.nonStream || c.ApplyTo == "non_stream" && p.nonStream)
 }
 

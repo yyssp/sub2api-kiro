@@ -119,3 +119,20 @@ it('disables groups owned by another strategy while retaining the current owner'
  expect(groups.props('modelValue')).toEqual([9]);
  w.unmount();
 });
+
+it('saves an upstream-only rule with independent conditions, ratios and explicit caps', async () => {
+ const w=mountView();await flushPromises();await clickText(w,'admin.cacheStrategies.create')
+ const selector=w.find('[role=dialog]').findAll('select').find(s=>s.findAll('option').some(o=>o.attributes('value')==='usage_scale'))!
+ await selector.setValue('usage_scale')
+ expect(w.find('[data-scale-multiplier="output"]').exists()).toBe(true)
+ expect(w.find('cache-shaping-fields-stub').exists()).toBe(false)
+ await w.find('input[required]').setValue('upstream only')
+ await w.find('[data-scale-condition="output"]').setValue('lt')
+ await w.find('[data-scale-threshold="output"]').setValue('1000')
+ await w.find('[data-scale-multiplier="output"]').setValue('0.5')
+ await w.find('[data-scale-max="output"]').setValue('800')
+ await w.find('[data-scale-max="cache_read"]').setValue('0')
+ await w.find('form').trigger('submit');await flushPromises()
+ expect(api.create).toHaveBeenCalledWith(expect.objectContaining({config:expect.objectContaining({kind:'usage_scale',usage_scale:expect.objectContaining({output:{condition:'lt',threshold_tokens:1000,upper_tokens:0,multiplier:0.5,max_tokens:800},cache_read:expect.objectContaining({max_tokens:0})})})}))
+ w.unmount()
+})

@@ -1,5 +1,31 @@
 export default {
   cacheStrategies: {
+    scale: {
+      "title": "Upstream usage · conditional scaling",
+      "hint": "Uses upstream input, output, cache reads and cache writes directly. Each field has its own condition, multiplier and explicit final cap. No estimation, zero repair, inferred cache hits, session tracking or cost compensation.",
+      "flow": "Original upstream usage → Independent conditions → Matching-field multipliers → Per-field final caps → Response and billing",
+      "help": "Streaming and non-streaming use the same rules. Conditions compare each field with its own original upstream value. Matching values are multiplied and rounded; nonmatching values are preserved. Final caps always apply. A cap of 0 clears the field; missing values are 0. A multiplier of 0 can clear usage, 1 preserves it, 0.5 halves it and 1.5 adds 50%. Disabling shaping preserves upstream values.",
+      "enabled": "Enable conditional usage scaling",
+      "input": "Input (uncached)",
+      "output": "Output",
+      "cache_read": "Cache read",
+      "cache_creation": "Cache write",
+      "condition": "When to scale",
+      "threshold": "Comparison value (tokens)",
+      "upper": "Inclusive upper bound (tokens)",
+      "multiplier": "Multiplier when condition matches",
+      "max": "Final cap (tokens, 0 clears)",
+      "always": "Always",
+      "gt": "Greater than >",
+      "gte": "Greater than or equal ≥",
+      "lt": "Less than <",
+      "lte": "Less than or equal ≤",
+      "eq": "Equal =",
+      "neq": "Not equal ≠",
+      "between": "Between (inclusive)",
+      "ttl": "The upstream 5-minute / 1-hour write breakdown scales proportionally without changing its duration classification.",
+      "gemini": "Gemini configures input, output and cache reads only. Output includes answers and thoughts in their upstream proportions; no cache write usage is created."
+},
     compensation: {
       "title": "Compensation after shaping",
       "hint": "Strategy shaping runs first, followed by these multipliers and cost top-up, then configured final caps. A multiplier of 1 preserves the value; truly empty replies remain free.",

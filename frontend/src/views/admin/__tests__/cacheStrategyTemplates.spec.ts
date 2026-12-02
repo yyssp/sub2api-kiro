@@ -8,6 +8,7 @@ import {
 describe("cache strategy templates", () => {
   it("includes purpose templates with distinct operating modes", () => {
     expect(cacheStrategyTemplates.map((template) => template.id)).toEqual([
+      "usage_scale",
       "usage_multiplier",
       "stable_segment_cache",
       "prefix_tool_plus",

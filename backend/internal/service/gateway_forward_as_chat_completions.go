@@ -361,16 +361,24 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 			break
 		}
 
+		if cachePlanFromContext(c).directUsageScale() {
+			parseRawSSEUsagePassthrough(payload, &usage)
+		}
+
 		// message_start carries the initial response structure and cache usage
 		if event.Type == "message_start" && event.Message != nil {
 			finalResp = event.Message
-			mergeAnthropicUsage(&usage, event.Message.Usage)
+			if !cachePlanFromContext(c).directUsageScale() {
+				mergeAnthropicUsage(&usage, event.Message.Usage)
+			}
 		}
 
 		// message_delta carries final usage and stop_reason
 		if event.Type == "message_delta" {
 			if event.Usage != nil {
-				mergeAnthropicUsage(&usage, *event.Usage)
+				if !cachePlanFromContext(c).directUsageScale() {
+					mergeAnthropicUsage(&usage, *event.Usage)
+				}
 			}
 			mergeKiroSignalsFromAnthropicPayload(&usage, payload)
 			if event.Delta != nil && event.Delta.StopReason != "" && finalResp != nil {
@@ -560,11 +568,11 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		}
 
 		// Extract usage from message_delta
-		if event.Type == "message_delta" && event.Usage != nil {
+		if !cachePlanFromContext(c).directUsageScale() && event.Type == "message_delta" && event.Usage != nil {
 			mergeAnthropicUsage(&rawUsage, *event.Usage)
 		}
 		// Also capture usage from message_start (carries cache fields)
-		if event.Type == "message_start" && event.Message != nil {
+		if !cachePlanFromContext(c).directUsageScale() && event.Type == "message_start" && event.Message != nil {
 			mergeAnthropicUsage(&rawUsage, event.Message.Usage)
 		}
 		usage = rawUsage
@@ -629,6 +637,9 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 			var event apicompat.AnthropicStreamEvent
 			if err := json.Unmarshal(payload, &event); err != nil {
 				continue
+			}
+			if cachePlanFromContext(c).directUsageScale() {
+				parseRawSSEUsagePassthrough(string(payload), &rawUsage)
 			}
 			mergeKiroSignalsFromAnthropicPayload(&rawUsage, string(payload))
 

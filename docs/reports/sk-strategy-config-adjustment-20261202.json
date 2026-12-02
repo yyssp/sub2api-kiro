@@ -1,0 +1,864 @@
+{
+  "status": "success",
+  "completed_at": "2026-12-02T05:17:04.221325+00:00",
+  "backup": "/root/docker-compose/sub2api-kiro/strategy-adjustment-20261202T051702Z",
+  "before_count": 55,
+  "after_count": 59,
+  "updated": [
+    {
+      "id": 44,
+      "name": "k1 /dfcache/cc",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 46,
+      "name": "k1 /dfcache/mine-haa",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "cold_request_guard",
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "cold_request_guard": {
+          "before": true,
+          "after": false
+        },
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 48,
+      "name": "k1 /dfcache/minea",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 49,
+      "name": "k1 /dfcache/mineb",
+      "before_revision": 2,
+      "after_revision": 3,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 56,
+      "name": "k1 /dfcache/tune-r1-wa5",
+      "before_revision": 2,
+      "after_revision": 3,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "usage.cache_creation.mode",
+        "usage.cache_read.mode",
+        "usage.input.mode",
+        "usage.output.mode",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "usage.cache_creation.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.cache_read.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.input.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 57,
+      "name": "k1 /dfcache/tune-r1-wa5-5m",
+      "before_revision": 2,
+      "after_revision": 3,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "usage.cache_creation.mode",
+        "usage.cache_read.mode",
+        "usage.input.mode",
+        "usage.output.mode",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "usage.cache_creation.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.cache_read.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.input.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 60,
+      "name": "k1 /dfcache/tune-ss7-75",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "min_cacheable_tokens",
+        "state_ttl_seconds",
+        "usage.cache_creation.mode",
+        "usage.cache_read.mode",
+        "usage.final_cache_creation_jitter_max_tokens",
+        "usage.final_cache_creation_jitter_min_tokens",
+        "usage.final_cache_creation_max_tokens",
+        "usage.final_cache_read_jitter_max_tokens",
+        "usage.final_cache_read_jitter_min_tokens",
+        "usage.final_cache_read_max_tokens",
+        "usage.input.mode",
+        "usage.output.mode",
+        "usage.output_uplift_enabled",
+        "usage.output_uplift_min_tokens",
+        "usage.output_uplift_percent",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "min_cacheable_tokens": {
+          "before": 1024,
+          "after": 0
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "usage.cache_creation.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.cache_read.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.final_cache_creation_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_creation_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_creation_max_tokens": {
+          "before": 300000,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_read_max_tokens": {
+          "before": 500000,
+          "after": 0
+        },
+        "usage.input.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output_uplift_enabled": {
+          "before": true,
+          "after": false
+        },
+        "usage.output_uplift_min_tokens": {
+          "before": 2000,
+          "after": 0
+        },
+        "usage.output_uplift_percent": {
+          "before": 70,
+          "after": 0
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 61,
+      "name": "k1 /dfcache/waijie-local",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 62,
+      "name": "k1 /dfcache/waijiea",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 63,
+      "name": "k1 /dfcache/waijiea2",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "creation_control.expire_after_idle_seconds",
+        "creation_control.scope_mode",
+        "state_ttl_seconds",
+        "zero_usage_repair"
+      ],
+      "changes": {
+        "creation_control.expire_after_idle_seconds": {
+          "before": 3600,
+          "after": 3600
+        },
+        "creation_control.scope_mode": {
+          "before": "conversation_model",
+          "after": "conversation_model"
+        },
+        "state_ttl_seconds": {
+          "before": 0,
+          "after": 300
+        },
+        "zero_usage_repair": {
+          "before": null,
+          "after": {
+            "input": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            },
+            "output": {
+              "enabled": true,
+              "fallback": "keep",
+              "min_tokens": 1,
+              "max_tokens": 20,
+              "ratio_percent": 0.5
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 51,
+      "name": "k1 /dfcache/minewdpd",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "usage.cache_creation.mode",
+        "usage.cache_read.mode",
+        "usage.final_cache_creation_jitter_max_tokens",
+        "usage.final_cache_creation_jitter_min_tokens",
+        "usage.final_cache_creation_max_tokens",
+        "usage.final_cache_read_jitter_max_tokens",
+        "usage.final_cache_read_jitter_min_tokens",
+        "usage.final_cache_read_max_tokens",
+        "usage.input.mode",
+        "usage.output.mode",
+        "usage.output_uplift_enabled",
+        "usage.output_uplift_min_tokens",
+        "usage.output_uplift_percent"
+      ],
+      "changes": {
+        "usage.cache_creation.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.cache_read.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.final_cache_creation_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_creation_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_creation_max_tokens": {
+          "before": 300000,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_read_max_tokens": {
+          "before": 500000,
+          "after": 0
+        },
+        "usage.input.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output_uplift_enabled": {
+          "before": true,
+          "after": false
+        },
+        "usage.output_uplift_min_tokens": {
+          "before": 2000,
+          "after": 0
+        },
+        "usage.output_uplift_percent": {
+          "before": 70,
+          "after": 0
+        }
+      }
+    },
+    {
+      "id": 58,
+      "name": "k1 /dfcache/tune-r1x5-d",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "usage.cache_creation.mode",
+        "usage.cache_read.mode",
+        "usage.final_cache_creation_jitter_max_tokens",
+        "usage.final_cache_creation_jitter_min_tokens",
+        "usage.final_cache_creation_max_tokens",
+        "usage.final_cache_read_jitter_max_tokens",
+        "usage.final_cache_read_jitter_min_tokens",
+        "usage.final_cache_read_max_tokens",
+        "usage.input.mode",
+        "usage.output.mode",
+        "usage.output_uplift_enabled",
+        "usage.output_uplift_min_tokens",
+        "usage.output_uplift_percent"
+      ],
+      "changes": {
+        "usage.cache_creation.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.cache_read.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.final_cache_creation_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_creation_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_creation_max_tokens": {
+          "before": 300000,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_read_max_tokens": {
+          "before": 500000,
+          "after": 0
+        },
+        "usage.input.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output_uplift_enabled": {
+          "before": true,
+          "after": false
+        },
+        "usage.output_uplift_min_tokens": {
+          "before": 600,
+          "after": 0
+        },
+        "usage.output_uplift_percent": {
+          "before": 200,
+          "after": 0
+        }
+      }
+    },
+    {
+      "id": 59,
+      "name": "k1 /dfcache/tune-ss6-r1a",
+      "before_revision": 3,
+      "after_revision": 4,
+      "fields": [
+        "usage.cache_creation.mode",
+        "usage.cache_read.mode",
+        "usage.final_cache_creation_jitter_max_tokens",
+        "usage.final_cache_creation_jitter_min_tokens",
+        "usage.final_cache_creation_max_tokens",
+        "usage.final_cache_read_jitter_max_tokens",
+        "usage.final_cache_read_jitter_min_tokens",
+        "usage.final_cache_read_max_tokens",
+        "usage.input.mode",
+        "usage.output.mode",
+        "usage.output_uplift_enabled",
+        "usage.output_uplift_min_tokens",
+        "usage.output_uplift_percent"
+      ],
+      "changes": {
+        "usage.cache_creation.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.cache_read.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.final_cache_creation_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_creation_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_creation_max_tokens": {
+          "before": 300000,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_max_tokens": {
+          "before": 54321,
+          "after": 0
+        },
+        "usage.final_cache_read_jitter_min_tokens": {
+          "before": 12345,
+          "after": 0
+        },
+        "usage.final_cache_read_max_tokens": {
+          "before": 500000,
+          "after": 0
+        },
+        "usage.input.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output.mode": {
+          "before": "raw",
+          "after": "preserve"
+        },
+        "usage.output_uplift_enabled": {
+          "before": true,
+          "after": false
+        },
+        "usage.output_uplift_min_tokens": {
+          "before": 2000,
+          "after": 0
+        },
+        "usage.output_uplift_percent": {
+          "before": 70,
+          "after": 0
+        }
+      }
+    }
+  ],
+  "created": [
+    {
+      "id": 64,
+      "name": "k1 /dfcache/ha · R32待绑定",
+      "revision": 1,
+      "enabled": true,
+      "bound_group_count": 0,
+      "config_sha256": "9dcaeda7d0c53aa0a931914e546acaddc8624d10ce544fc2bb0e4523c88c9551"
+    },
+    {
+      "id": 65,
+      "name": "k1 /dfcache/minerst · R32待绑定",
+      "revision": 1,
+      "enabled": true,
+      "bound_group_count": 0,
+      "config_sha256": "a6156ba8421aa125a7b40c4eb8751c922369bd88f084f4b259305e96778cad36"
+    },
+    {
+      "id": 66,
+      "name": "k1 /dfcache/onlylocal · R32待绑定",
+      "revision": 1,
+      "enabled": true,
+      "bound_group_count": 0,
+      "config_sha256": "f7e4427a64b93f8e93c0312dca89a8da4395f039d18b1a987904f3ee12cc1ab4"
+    },
+    {
+      "id": 67,
+      "name": "k1 /ha · R32待绑定",
+      "revision": 1,
+      "enabled": true,
+      "bound_group_count": 0,
+      "config_sha256": "d26ca7b1fae8f79ada04f56022bd7775ab1a01b08fbe189b1e07bf72553f4f69"
+    }
+  ],
+  "checks": {
+    "all_target_fields_verified": true,
+    "preserved_stream_compensation_stable_segment": true,
+    "non_target_strategies_unchanged": true,
+    "group_bindings_unchanged": true,
+    "account_bindings_unchanged": true,
+    "account_config_fingerprints_unchanged": true,
+    "new_strategies_unbound": true,
+    "actual_changed_fields_subset_of_reviewed_patch": true,
+    "backup_directory_mode": "0700",
+    "backup_files_mode": "0600",
+    "post_adjustment_http_health": "ok"
+  },
+  "upstream_requests": 0,
+  "before_sha256": "ae8152ebd964ce3b64b3546d54101e2e7b7151a25aa80af8f12110ccf1112314",
+  "after_sha256": "fea115d62603e1fb7ab4d50fec559c2d9bfb51b2f62affac963c366297fab31b",
+  "scope": "仅 SK 缓存策略；没有账号、分组、绑定、k1/b 或系统改动",
+  "sources": {
+    "active_10": "R32 runtime930 current-all-routes-external 候选",
+    "stable_3": "final-adapted 候选，严格仅修复 usage 残留",
+    "candidate_sha256": "ff67d52d9bcda2756a5787bdda80cbb8174317372e263dff329cb90650415fe9",
+    "stable_candidate_sha256": "eda8ef6a21dfe5ed1140d595d76c6e6ec5086e67b58dcc73a24891c5616983a4"
+  },
+  "notes": [
+    "creation_control 的 conversation_model/3600 已由 API 默认补齐，此次显式固化，不宣称改变运行结果。",
+    "其余未活跃迁移策略没有统一修改状态 TTL，R32 只回放 14 路由。",
+    "四条新增策略未创建分组、未绑定账号；onlylocal 需要本地 Kiro，当前 SK 无本地 Kiro。",
+    "新简单 usage_scale 代码仍在独立开发，本次修改的是既有迁移策略。",
+    "首次执行在写入前因 API 自动补默认值与数据库原件差异而终止；已核对仅为两个 creation_control 默认值，重新基于 API 配置执行成功。",
+    "没有调用真实上游；五个迁移外部账号仍因余额不足或上游分组停用不可调度，需要有效上游后才能观察成功流量。"
+  ]
+}

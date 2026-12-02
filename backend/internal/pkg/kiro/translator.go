@@ -193,6 +193,7 @@ func isKiroTerminalEvent(eventType string) bool {
 type KiroRequestContext struct {
 	ToolNameMap              map[string]string
 	ThinkingEnabled          bool
+	TrustUpstreamUsage       bool
 	CacheEmulationUsage      *Usage
 	StructuredOutputToolName string
 	StructuredOutputUserHint string
@@ -863,13 +864,15 @@ func BuildKiroPayloadWithGuard(claudeBody []byte, modelID, profileArn, origin st
 }
 
 func ParseNonStreamingEventStreamWithContext(body io.Reader, model string, requestCtx KiroRequestContext) (*ParseResult, error) {
-	content, toolUses, usage, stopReason, signals, err := parseEventStream(body, requestCtx.TokenizerAlgorithm)
+	content, toolUses, usage, stopReason, signals, err := parseEventStream(body, requestCtx.TokenizerAlgorithm, requestCtx.TrustUpstreamUsage)
 	if err != nil {
 		return nil, err
 	}
 	var outputEstimate KiroOutputEstimate
 	// usage 终值的取舍规则见 kiroUsageSignals。
-	if signals.HasContextUsage && !signals.ProviderInputTokens {
+	if requestCtx.TrustUpstreamUsage {
+		usage.TotalTokens = usage.InputTokens + usage.OutputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens
+	} else if signals.HasContextUsage && !signals.ProviderInputTokens {
 		contextTotal := kiroContextTokensFromPercentage(signals.ContextUsagePercentage, requestCtx, model)
 		base := kiroInputTokensExcludingOutput(contextTotal, true, requestCtx.EstimatedInputTokens, usage.OutputTokens)
 		// 能用 credits 反推时，output 换成含完整思考的值，input 以提示词大小 P 为基数。
@@ -928,6 +931,10 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 	start := time.Now()
 	var firstDelta *time.Duration
 	usage := Usage{InputTokens: inputTokens}
+	var upstreamUsage Usage
+	if requestCtx.TrustUpstreamUsage {
+		usage = Usage{}
+	}
 	contentBlockIndex := -1
 	thinkingBlockIndex := -1
 	messageStartSent := false
@@ -978,7 +985,7 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 		}
 		useMsgID := newClaudeMessageID()
 		startUsage := usage
-		if requestCtx.CacheEmulationUsage != nil {
+		if !requestCtx.TrustUpstreamUsage && requestCtx.CacheEmulationUsage != nil {
 			startUsage = mergeKiroCacheEmulationUsage(startUsage, requestCtx.CacheEmulationUsage)
 		}
 		usageMap := map[string]any{
@@ -1577,11 +1584,18 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 			}
 			return processStreamingToolStop(evt.ToolUseID)
 		case kiroSemanticUsage:
+			if requestCtx.TrustUpstreamUsage {
+				return nil
+			}
 			if updateUsageFromEvent(&usage, evt.SourceEventType, evt.RawEvent) {
 				providerInputTokens = true
 			}
 			return nil
 		case kiroSemanticContextUsage:
+			if requestCtx.TrustUpstreamUsage {
+				contextUsagePercentage = evt.ContextUsagePercentage
+				return nil
+			}
 			total := kiroContextTokensFromPercentage(evt.ContextUsagePercentage, requestCtx, model)
 			contextTotal = &total
 			contextUsagePercentage = evt.ContextUsagePercentage
@@ -1622,11 +1636,15 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 			// 已有输出时附上截至此刻的用量（含已收到的 credits），调用方按流中断记账。
 			if messageStartSent {
 				partial := usage
-				if est := requestCtx.TokenizerAlgorithm.CountTokens(outputTextBuf.String()); est > partial.OutputTokens {
-					partial.OutputTokens = est
-				}
-				if requestCtx.CacheEmulationUsage != nil {
-					partial = mergeKiroCacheEmulationUsage(partial, requestCtx.CacheEmulationUsage)
+				if requestCtx.TrustUpstreamUsage {
+					partial = upstreamUsage
+				} else {
+					if est := requestCtx.TokenizerAlgorithm.CountTokens(outputTextBuf.String()); est > partial.OutputTokens {
+						partial.OutputTokens = est
+					}
+					if requestCtx.CacheEmulationUsage != nil {
+						partial = mergeKiroCacheEmulationUsage(partial, requestCtx.CacheEmulationUsage)
+					}
 				}
 				partial.TotalTokens = partial.InputTokens + partial.OutputTokens + partial.CacheReadInputTokens + partial.CacheCreationInputTokens
 				exc.PartialUsage = &partial
@@ -1646,6 +1664,10 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 		var trailing any
 		if err := decoder.Decode(&trailing); err != io.EOF {
 			continue
+		}
+		if requestCtx.TrustUpstreamUsage {
+			updateTrustedKiroUsageFromEvent(&upstreamUsage, msg.EventType, event)
+			usage = upstreamUsage
 		}
 
 		if kiroUpstreamTraceEnabled {
@@ -1704,14 +1726,17 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 		return nil, err
 	}
 	providerOutputTokens := usage.OutputTokens > 0
-	if usage.OutputTokens == 0 {
+	if !requestCtx.TrustUpstreamUsage && usage.OutputTokens == 0 {
 		if est := requestCtx.TokenizerAlgorithm.CountTokens(outputTextBuf.String()); est > 0 {
 			usage.OutputTokens = est
 		}
 	}
 	var outputEstimate KiroOutputEstimate
 	// usage 终值的取舍规则见 kiroUsageSignals。
-	if contextTotal != nil && !providerInputTokens {
+	if requestCtx.TrustUpstreamUsage {
+		usage = upstreamUsage
+		usage.TotalTokens = usage.InputTokens + usage.OutputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens
+	} else if contextTotal != nil && !providerInputTokens {
 		base := kiroInputTokensExcludingOutput(*contextTotal, true, inputTokens, usage.OutputTokens)
 		// 能用 credits 反推时，output 换成含完整思考的值，input 以提示词大小 P 为基数。
 		creditOutput, prompt, est, ok := applyKiroCreditOutput(requestCtx, model, kiroCreditOutputInput{
@@ -1777,6 +1802,9 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 		finalUsageMap["_sub2api_kiro_credits"] = usage.KiroCredits
 	}
 	addKiroCacheUsageFields(finalUsageMap, usage)
+	if requestCtx.TrustUpstreamUsage {
+		addTrustedKiroCacheUsageFields(finalUsageMap, usage)
+	}
 	if err := writeEvent("message_delta", map[string]any{
 		"type": "message_delta",
 		"delta": map[string]any{
@@ -4101,7 +4129,7 @@ type kiroUsageSignals struct {
 	ProviderOutputTokens bool
 }
 
-func parseEventStream(body io.Reader, alg anthropictokenizer.Algorithm) (string, []KiroToolUse, Usage, string, kiroUsageSignals, error) {
+func parseEventStream(body io.Reader, alg anthropictokenizer.Algorithm, trustUpstreamUsage bool) (string, []KiroToolUse, Usage, string, kiroUsageSignals, error) {
 	reader := bufio.NewReader(body)
 	var content strings.Builder
 	var toolUses []KiroToolUse
@@ -4150,6 +4178,9 @@ func parseEventStream(body io.Reader, alg anthropictokenizer.Algorithm) (string,
 		var trailing any
 		if err := decoder.Decode(&trailing); err != io.EOF {
 			continue
+		}
+		if trustUpstreamUsage {
+			updateTrustedKiroUsageFromEvent(&usage, msg.EventType, event)
 		}
 		if sr := readStopReason(event); sr != "" {
 			stopReason = sr
@@ -4204,7 +4235,7 @@ func parseEventStream(body io.Reader, alg anthropictokenizer.Algorithm) (string,
 				signals.HasContextUsage = true
 			}
 		default:
-			if updateUsageFromEvent(&usage, msg.EventType, event) {
+			if !trustUpstreamUsage && updateUsageFromEvent(&usage, msg.EventType, event) {
 				signals.ProviderInputTokens = true
 			}
 		}
@@ -4230,7 +4261,7 @@ func parseEventStream(body io.Reader, alg anthropictokenizer.Algorithm) (string,
 	toolUses = deduplicateToolUses(toolUses)
 
 	signals.ProviderOutputTokens = usage.OutputTokens > 0
-	if usage.OutputTokens == 0 {
+	if !trustUpstreamUsage && usage.OutputTokens == 0 {
 		var outputBuf strings.Builder
 		_, _ = outputBuf.WriteString(cleanText)
 		for _, tu := range toolUses {
@@ -4282,7 +4313,7 @@ func buildClaudeResponse(content string, toolUses []KiroToolUse, model string, u
 			if nextBlocks, truncated := applyMaxOutputTokensToTextBlocks(blocks, requestCtx.MaxOutputTokens); truncated {
 				blocks = nextBlocks
 				stopReason = "max_tokens"
-				if usage != nil && usage.OutputTokens > requestCtx.MaxOutputTokens {
+				if !requestCtx.TrustUpstreamUsage && usage != nil && usage.OutputTokens > requestCtx.MaxOutputTokens {
 					usage.OutputTokens = requestCtx.MaxOutputTokens
 					usage.TotalTokens = usage.InputTokens + usage.OutputTokens
 				}
@@ -4337,6 +4368,11 @@ func buildClaudeResponse(content string, toolUses []KiroToolUse, model string, u
 		"content":     blocks,
 		"stop_reason": stopReason,
 		"usage":       buildKiroClaudeUsageMap(derefUsage(usage)),
+	}
+	if requestCtx.TrustUpstreamUsage {
+		if usageMap, ok := response["usage"].(map[string]any); ok {
+			addTrustedKiroCacheUsageFields(usageMap, derefUsage(usage))
+		}
 	}
 	response["stop_sequence"] = nullableStopSequence(stopSequence)
 	result, _ := json.Marshal(response)
@@ -5552,6 +5588,47 @@ func updateUsageFromEvent(usage *Usage, eventType string, event map[string]any) 
 	return providerInput
 }
 
+func updateTrustedKiroUsageFromEvent(usage *Usage, eventType string, event map[string]any) {
+	meta := nestedEvent(event, eventType)
+	if len(meta) == 0 {
+		meta = event
+	}
+	set := func(values map[string]any, target *int, names ...string) {
+		for _, name := range names {
+			if value, ok := toInt(values[name]); ok {
+				*target = max(value, 0)
+				return
+			}
+		}
+	}
+	apply := func(values map[string]any) {
+		set(values, &usage.InputTokens, "uncachedInputTokens", "inputTokens", "input_tokens")
+		set(values, &usage.OutputTokens, "outputTokens", "output_tokens")
+		set(values, &usage.CacheReadInputTokens, "cacheReadInputTokens", "cache_read_input_tokens")
+		set(values, &usage.CacheCreationInputTokens, "cacheCreationInputTokens", "cache_creation_input_tokens")
+		set(values, &usage.CacheCreation5mInputTokens, "cacheCreation5mInputTokens", "ephemeral_5m_input_tokens")
+		set(values, &usage.CacheCreation1hInputTokens, "cacheCreation1hInputTokens", "ephemeral_1h_input_tokens")
+		if details, ok := values["cache_creation"].(map[string]any); ok {
+			set(details, &usage.CacheCreation5mInputTokens, "ephemeral_5m_input_tokens")
+			set(details, &usage.CacheCreation1hInputTokens, "ephemeral_1h_input_tokens")
+		}
+	}
+	apply(event)
+	apply(meta)
+	if tokens, ok := meta["tokenUsage"].(map[string]any); ok {
+		apply(tokens)
+		updateKiroCreditsFromMap(usage, tokens)
+	}
+	updateKiroCreditsFromMap(usage, event)
+	updateKiroCreditsFromMap(usage, meta)
+	if eventType == "meteringEvent" {
+		if value, ok := toPositiveFiniteFloat(meta["usage"]); ok {
+			usage.KiroCredits += value
+		}
+	}
+	usage.TotalTokens = usage.InputTokens + usage.OutputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens
+}
+
 // extractContextUsagePercentage 从 contextUsageEvent 载荷里取使用百分比。
 // 官方字段名是 camelCase 的 contextUsagePercentage，同时容错 snake_case。
 func extractContextUsagePercentage(event map[string]any, eventType string) (float64, bool) {
@@ -5765,5 +5842,14 @@ func addKiroCacheUsageFields(usageMap map[string]any, usage Usage) {
 			"ephemeral_5m_input_tokens": usage.CacheCreation5mInputTokens,
 			"ephemeral_1h_input_tokens": usage.CacheCreation1hInputTokens,
 		}
+	}
+}
+
+func addTrustedKiroCacheUsageFields(usageMap map[string]any, usage Usage) {
+	usageMap["cache_creation_input_tokens"] = usage.CacheCreationInputTokens
+	usageMap["cache_read_input_tokens"] = usage.CacheReadInputTokens
+	usageMap["cache_creation"] = map[string]any{
+		"ephemeral_5m_input_tokens": usage.CacheCreation5mInputTokens,
+		"ephemeral_1h_input_tokens": usage.CacheCreation1hInputTokens,
 	}
 }

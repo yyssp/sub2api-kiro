@@ -106,7 +106,8 @@
           </template>
 
           <template #cell-usage_summary="{ row }">
-            <div v-if="row.config.kind === 'usage_multiplier'" class="max-w-xs text-xs leading-5">
+            <div v-if="row.config.kind === 'usage_scale'" class="max-w-xs text-xs leading-5">{{ scaleSummary(row.config) }}</div>
+            <div v-else-if="row.config.kind === 'usage_multiplier'" class="max-w-xs text-xs leading-5">
               {{ multiplierSummary(row.config) }}
             </div>
             <div v-else
@@ -345,7 +346,7 @@
                 :options="kindOptions"
                 @update:model-value="handleKindChange"
               />
-              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+              <p v-if="editing.config.kind !== 'usage_scale'" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
                 {{ kindDescription(editing.config.kind) }}
               </p>
             </div>
@@ -383,11 +384,11 @@
 
         <section v-if="editing && editing.config.kind !== 'disabled'" class="space-y-2 border-b border-gray-100 pb-5 dark:border-dark-800">
           <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.modules.flowTitle') }}</p>
-          <p class="text-sm leading-6 text-gray-700 dark:text-gray-300">{{ editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.modules.directFlow') : t('admin.cacheStrategies.modules.flow') }}</p>
-          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.modules.directFlowHint') : t('admin.cacheStrategies.modules.flowHint') }}</p>
+          <p class="text-sm leading-6 text-gray-700 dark:text-gray-300">{{ editing.config.kind === 'usage_scale' ? t('admin.cacheStrategies.scale.flow') : editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.modules.directFlow') : t('admin.cacheStrategies.modules.flow') }}</p>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ editing.config.kind === 'usage_scale' ? t('admin.cacheStrategies.scale.hint') : editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.modules.directFlowHint') : t('admin.cacheStrategies.modules.flowHint') }}</p>
         </section>
 
-        <section v-if="editing && editing.config.kind !== 'disabled'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+        <section v-if="editing && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_scale'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
           <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.form.requestScope') }}</h3>
           <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.form.multiplierScopeHint') : t('admin.cacheStrategies.form.requestScopeHint') }}</p>
           <div v-if="editing.config.usage.enabled && editing.config.kind !== 'usage_multiplier'">
@@ -413,11 +414,16 @@
           <CacheCompensationFields v-model="editing.config" section="stream" />
         </section>
 
+        <CacheUsageScaleFields v-if="editing?.config.kind === 'usage_scale'" v-model="editing.config" />
+        <details v-if="editing?.config.kind === 'usage_scale' && cacheStrategyProtocol(editing.config) === 'anthropic'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+          <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.compensation.streamTitle') }}</summary>
+          <CacheCompensationFields v-model="editing.config" section="stream" />
+        </details>
         <UsageMultiplierFields v-if="editing?.config.kind === 'usage_multiplier'" v-model="editing.config" />
-        <GeminiCacheStrategyFields v-if="editing?.config.protocol === 'gemini' && editing.config.kind !== 'usage_multiplier'" v-model="editing.config" />
-        <CacheUsageFields v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'disabled'" v-model="editing.config" />
+        <GeminiCacheStrategyFields v-if="editing?.config.protocol === 'gemini' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'usage_scale'" v-model="editing.config" />
+        <CacheUsageFields v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'usage_scale' && editing.config.kind !== 'disabled'" v-model="editing.config" />
 
-        <section v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_multiplier'" class="space-y-3 border-b border-gray-100 pb-5 dark:border-dark-800">
+        <section v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'usage_scale'" class="space-y-3 border-b border-gray-100 pb-5 dark:border-dark-800">
           <div>
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.compatibility.ttlSection') }}</h3>
             <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('admin.cacheStrategies.compatibility.ttlHint') }}</p>
@@ -469,16 +475,16 @@
           </details>
         </section>
 
-        <CacheUsageLimitsFields v-if="editing && editing.config.kind !== 'disabled'" v-model="editing.config" />
-        <details v-if="editing && editing.config.kind !== 'disabled'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+        <CacheUsageLimitsFields v-if="editing && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_scale'" v-model="editing.config" />
+        <details v-if="editing && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_scale'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
           <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.advanced.compensationControls') }}</summary>
           <CacheCompensationFields v-model="editing.config" section="compensation" />
         </details>
-        <details v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_multiplier'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+        <details v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'usage_scale'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
           <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.advanced.strategyControls') }}</summary>
           <CacheShapingFields v-model="editing.config" />
         </details>
-        <template v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'disabled'">
+        <template v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'usage_scale' && editing.config.kind !== 'disabled'">
         <details v-if="editing" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
           <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.compatibility.title') }}</summary>
           <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('admin.cacheStrategies.compatibility.hint') }}</p>
@@ -1158,7 +1164,7 @@
             <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
               {{ t("admin.cacheStrategies.form.bindingsHint") }}
             </p>
-            <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400">
+            <p v-if="editing?.config.kind !== 'usage_scale'" class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400">
               {{ t("admin.cacheStrategies.form.cacheNamespaceHint") }}
             </p>
           </div>
@@ -1235,6 +1241,7 @@ import UsageMultiplierFields from "@/components/admin/UsageMultiplierFields.vue"
 import CacheCompensationFields from "@/components/admin/CacheCompensationFields.vue";
 import CacheUsageLimitsFields from "@/components/admin/CacheUsageLimitsFields.vue";
 import { cacheStrategyProtocol, configureCacheProtocol, filterCacheStrategyPlatforms, geminiCacheKinds } from "./cacheStrategyProtocols";
+import CacheUsageScaleFields from "@/components/admin/CacheUsageScaleFields.vue";
 import CacheUsageFields from "@/components/admin/CacheUsageFields.vue";
 import CacheConfigModule from "@/components/admin/CacheConfigModule.vue";
 import CacheShapingFields from "@/components/admin/CacheShapingFields.vue";
@@ -1286,6 +1293,7 @@ function handleProtocolChange(value: string | number | boolean | null) {
 }
 
 const kindOptions = computed(() => [
+  {value:"usage_scale", label:t("admin.cacheStrategies.scale.title")},
   {value:"usage_multiplier", label:t("admin.cacheStrategies.multiplier.title")},
   ...(["stable_segment_cache", "prefix_tool_plus", "bounded_high_cache"] as const).map((value) => ({value, label: t(`admin.cacheStrategies.advanced.${value}`)})),
   {
@@ -1506,11 +1514,13 @@ const selectedTemplateDescription = computed(() => {
   const template = cacheStrategyTemplates.find(
     (candidate) => candidate.id === selectedTemplateId.value,
   );
+  if (editing.value?.config.kind === "usage_scale") return t("admin.cacheStrategies.scale.hint");
   if (editing.value?.config.protocol === "gemini") return t(`admin.cacheStrategies.protocols.${editing.value.config.kind}Hint`);
   return template ? t(template.descriptionKey) : "";
 });
 
 function kindDescription(kind: CacheStrategyConfig["kind"]) {
+  if (kind === "usage_scale") return t("admin.cacheStrategies.scale.hint");
   if (kind === "usage_multiplier") return t("admin.cacheStrategies.multiplier.hint");
   if (editing.value?.config.protocol === "gemini" && kind !== "disabled") return t(`admin.cacheStrategies.protocols.${kind}Hint`);
   if (["stable_segment_cache", "prefix_tool_plus", "bounded_high_cache"].includes(kind)) return t(`admin.cacheStrategies.advanced.${kind}Hint`);
@@ -1524,6 +1534,7 @@ function kindDescription(kind: CacheStrategyConfig["kind"]) {
 }
 
 function kindLabel(kind: CacheStrategyConfig["kind"]) {
+  if (kind === "usage_scale") return t("admin.cacheStrategies.scale.title");
   if (kind === "usage_multiplier") return t("admin.cacheStrategies.multiplier.title");
   if (["stable_segment_cache", "prefix_tool_plus", "bounded_high_cache"].includes(kind)) return t(`admin.cacheStrategies.advanced.${kind}`);
   if (kind === "tool_aware") {
@@ -1533,6 +1544,16 @@ function kindLabel(kind: CacheStrategyConfig["kind"]) {
     return t("admin.cacheStrategies.kinds.disabled");
   }
   return t("admin.cacheStrategies.kinds.prefix");
+}
+
+function scaleSummary(config: CacheStrategyConfig) {
+  const fields = config.protocol === 'gemini' ? ['input', 'output', 'cache_read'] as const : ['input', 'output', 'cache_read', 'cache_creation'] as const;
+  return fields.map(field => {
+    const rule = config.usage_scale?.[field];
+    const condition = rule?.condition ?? 'always';
+    const gate = condition === 'always' ? t('admin.cacheStrategies.scale.always') : condition === 'between' ? `${rule?.threshold_tokens}–${rule?.upper_tokens}` : `${t(`admin.cacheStrategies.scale.${condition}`)} ${rule?.threshold_tokens}`;
+    return `${t(`admin.cacheStrategies.scale.${field}`)} ${gate}: ×${rule?.multiplier ?? 1} ≤ ${rule?.max_tokens ?? 0}`;
+  }).join(' · ');
 }
 
 function multiplierSummary(config: CacheStrategyConfig) {
@@ -1555,7 +1576,7 @@ function usageModeLabel(mode?: string) {
 }
 
 function validateFinalCapJitter(config: CacheStrategyConfig): string | null {
-  if (config.kind === "usage_multiplier") return null;
+  if (config.kind === "usage_multiplier" || config.kind === "usage_scale") return null;
   const groups = [
     [
       config.usage.final_output_max_tokens,

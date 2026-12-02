@@ -579,7 +579,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}
-			parseSSEUsagePassthrough(data, usage)
+			if cachePlanFromContext(c).directUsageScale() {
+				parseRawSSEUsagePassthrough(data, usage)
+			} else {
+				parseSSEUsagePassthrough(data, usage)
+			}
 			if gjson.Get(data, "type").String() == "message_delta" {
 				sentFinalUsage = true
 			}
@@ -809,6 +813,18 @@ func stripPrivateUsageFieldsFromSSELine(line string) string {
 
 // parseSSEUsagePassthrough 从 Anthropic SSE data 行提取 usage（包级函数：
 // Anthropic 平台 passthrough 与国产供应商原生 Anthropic 直通共用）。
+func parseRawSSEUsagePassthrough(data string, usage *ClaudeUsage) {
+	if usage == nil {
+		return
+	}
+	var event map[string]any
+	if json.Unmarshal([]byte(data), &event) == nil {
+		if patch := extractRawSSEUsagePatch(event); patch != nil {
+			mergeRawSSEUsagePatch(usage, patch)
+		}
+	}
+}
+
 func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
 	if usage == nil || data == "" || data == "[DONE]" {
 		return
@@ -1019,6 +1035,10 @@ func (s *GatewayService) handleNonStreamingResponseAnthropicAPIKeyPassthrough(
 	}
 
 	usage := parseClaudeUsageFromResponseBody(body)
+	if cachePlanFromContext(c).directUsageScale() {
+		usage = &ClaudeUsage{}
+		parseRawAnthropicUsageNode(gjson.GetBytes(body, "usage"), usage)
+	}
 	if IsForceCacheBilling(ctx) && usage.InputTokens > 0 &&
 		!hasBoundCacheStrategy(cacheGroupFromContext(c, account)) {
 		body, err = classifyAnthropicResponseInputAsCacheRead(body, usage)

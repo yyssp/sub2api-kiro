@@ -17,6 +17,7 @@ import sharedDefaults from "./cacheStrategyDefaults.json";
 //
 // - disabled「关闭」：不产生任何缓存证据，请求原样转发。
 export type CacheStrategyTemplateId =
+  | "usage_scale"
   | "usage_multiplier"
   | "stable_segment_cache"
   | "prefix_tool_plus"
@@ -335,6 +336,7 @@ function kiroRsToolConfig(): CacheStrategyConfig {
 }
 
 export const cacheStrategyTemplates: CacheStrategyTemplate[] = [
+  {id:"usage_scale", nameKey:"admin.cacheStrategies.scale.title", descriptionKey:"admin.cacheStrategies.scale.hint", createConfig:()=>createDefaultCacheStrategyConfig("usage_scale")},
   {id:"usage_multiplier", nameKey:"admin.cacheStrategies.multiplier.title", descriptionKey:"admin.cacheStrategies.multiplier.hint",createConfig:()=>createDefaultCacheStrategyConfig("usage_multiplier")},
   ...(["stable_segment_cache", "prefix_tool_plus", "bounded_high_cache"] as const).map((kind) => ({id: kind, nameKey: `admin.cacheStrategies.advanced.${kind}`, descriptionKey: `admin.cacheStrategies.advanced.${kind}Hint`, createConfig: () => createDefaultCacheStrategyConfig(kind)})),
   {

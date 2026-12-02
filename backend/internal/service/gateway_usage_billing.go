@@ -821,7 +821,12 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	// Cache TTL Override: 确保计费时 token 分类与账号设置一致。
 	// 账号级设置优先；全局 1h 请求注入开启时，默认把 usage 计费归回 5m。
 	cacheTTLOverridden := false
-	if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok {
+	trustUpstreamUsage := false
+	if apiKey != nil {
+		cfg, enabled := effectiveCacheStrategyConfig(apiKey.Group)
+		trustUpstreamUsage = enabled && cfg.Kind == CacheStrategyKindUsageScale
+	}
+	if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok && !trustUpstreamUsage {
 		applyCacheTTLOverride(&result.Usage, overrideTarget)
 		cacheTTLOverridden = (result.Usage.CacheCreation5mTokens + result.Usage.CacheCreation1hTokens) > 0
 	}
@@ -895,7 +900,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		rawResult := *result
 		rawResult.Usage = result.Usage.rawUsage.claudeUsage()
 		// Apply the same account TTL rule, without changing the preserved upstream snapshot.
-		if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok {
+		if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok && !trustUpstreamUsage {
 			applyCacheTTLOverride(&rawResult.Usage, overrideTarget)
 		}
 		usageLog.RawTotalCost = shapingCostValue(s.calculateRecordUsageCost(ctx, &rawResult, apiKey, comparisonModel, multiplier, imageMultiplier, pricingAt, opts))

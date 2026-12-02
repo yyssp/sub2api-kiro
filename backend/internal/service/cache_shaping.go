@@ -12,6 +12,10 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 	if p == nil || dst == nil || normalizeCacheProtocol(p.policyConfig().Protocol) != PlatformAnthropic {
 		return
 	}
+	if p.directUsageScale() {
+		p.projectRawUsageScale(dst)
+		return
+	}
 	if p.usesNativeLocalCache() {
 		p.repairClaudeUsage(dst)
 		raw := *dst
@@ -139,6 +143,10 @@ func (p *cacheEmulationPlan) projectClaude(dst *ClaudeUsage) {
 
 func (p *cacheEmulationPlan) projectOpenAI(dst *OpenAIUsage) {
 	if p == nil || dst == nil || normalizeCacheProtocol(p.policyConfig().Protocol) != PlatformAnthropic {
+		return
+	}
+	if p.directUsageScale() {
+		p.projectOpenAIRawUsageScale(dst)
 		return
 	}
 	p.refreshHighCacheCreationPreview()

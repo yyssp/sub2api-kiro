@@ -48,6 +48,9 @@ func simplificationFixtures(t *testing.T) []simplificationFixture {
 	require.NoError(t, json.Unmarshal(data, &defaults))
 	keys := make([]string, 0, len(defaults))
 	for k := range defaults {
+		if defaults[k].Kind == CacheStrategyKindUsageScale {
+			continue
+		}
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)

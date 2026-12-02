@@ -171,7 +171,7 @@ func (e *usageOutputEvidence) observeOpenAI(body []byte, event string) {
 }
 
 func (p *cacheEmulationPlan) repairClaudeUsage(u *ClaudeUsage) {
-	if p == nil || u == nil || u.rawUsage != nil {
+	if p == nil || u == nil || u.rawUsage != nil || p.directUsageScale() {
 		return
 	}
 	upstream := u.billingUsageTokens()
@@ -295,7 +295,7 @@ func markEmptyUsageResponse(c *gin.Context, usage *ClaudeUsage) {
 // distinguish delivered content from a genuinely empty attempt.
 func finishUnreportedUsage(c *gin.Context, usage *ClaudeUsage) {
 	p := cachePlanFromContext(c)
-	if p == nil || usage == nil || p.outputEvidence == nil {
+	if p == nil || usage == nil || p.outputEvidence == nil || p.directUsageScale() {
 		return
 	}
 	if usage.rawUsage != nil && (usage.OutputTokens > 0 || usage.rawUsage.EmptyResponse || usage.rawUsage.UpstreamTokens.OutputTokens > 0) {

@@ -26,7 +26,7 @@ describe('all imported and default configurations retain independent controls', 
   it('exports the actual editor serialization for backend differential verification', () => {
     const destination = process.env.CACHE_SIMPLIFICATION_ROUNDTRIP
     const roundtrips = entries.map(({id, config}) => ({id, config: completeCacheStrategyConfig(config)}))
-    expect(roundtrips).toHaveLength(49)
+    expect(roundtrips).toHaveLength(51)
     if (destination) writeFileSync(destination, JSON.stringify(roundtrips, null, 2) + '\n')
   })
 })

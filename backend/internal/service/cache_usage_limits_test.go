@@ -179,7 +179,7 @@ func TestCacheConfigRejectExtremeParameters(t *testing.T) {
 func TestCacheDefaultsSharedSnapshot(t *testing.T) {
 	configs := map[string]CacheStrategyConfig{}
 	for _, protocol := range []string{PlatformAnthropic, PlatformGemini} {
-		for _, kind := range []string{CacheStrategyKindPrefix, CacheStrategyKindToolAware, CacheStrategyKindStableSegment, CacheStrategyKindToolPlus, CacheStrategyKindBounded, CacheStrategyKindDisabled, CacheStrategyKindUsageMultiplier} {
+		for _, kind := range []string{CacheStrategyKindPrefix, CacheStrategyKindToolAware, CacheStrategyKindStableSegment, CacheStrategyKindToolPlus, CacheStrategyKindBounded, CacheStrategyKindDisabled, CacheStrategyKindUsageMultiplier, CacheStrategyKindUsageScale} {
 			c, err := ParseCacheStrategyConfig(map[string]any{"protocol": protocol, "kind": kind})
 			require.NoError(t, err)
 			configs[protocol+"/"+kind] = c

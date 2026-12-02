@@ -83,8 +83,8 @@
   },
   "ci": {
     "id": 46808893919,
-    "status": "in_progress",
-    "conclusion": "",
+    "status": "completed",
+    "conclusion": "success",
     "jobs": [
       {
         "name": "golangci-lint",
@@ -93,8 +93,8 @@
       },
       {
         "name": "test",
-        "status": "in_progress",
-        "conclusion": ""
+        "status": "completed",
+        "conclusion": "success"
       },
       {
         "name": "release-helpers",

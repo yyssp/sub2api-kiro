@@ -886,7 +886,7 @@ func cacheProfileBuildMinimum(group *Group, model string) int {
 }
 
 func (s *GatewayService) prepareCacheEmulationUsage(ctx context.Context, account *Account, group *Group, body []byte, model string, inputTokens int) *cacheEmulationPlan {
-	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && cfg.Kind == CacheStrategyKindUsageMultiplier && cacheProtocolMatches(cfg.Protocol, "anthropic_messages") {
+	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && (cfg.Kind == CacheStrategyKindUsageMultiplier || cfg.Kind == CacheStrategyKindUsageScale) && cacheProtocolMatches(cfg.Protocol, "anthropic_messages") {
 		return usageMultiplierPlan(cfg, body, model, "anthropic_messages")
 	}
 	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && normalizeCacheProtocol(cfg.Protocol) != PlatformAnthropic {
@@ -933,7 +933,7 @@ func (s *GatewayService) prepareCacheEmulationUsage(ctx context.Context, account
 }
 
 func (s *GatewayService) prepareResponsesCacheUsage(ctx context.Context, account *Account, group *Group, body []byte, model string, inputTokens int) *cacheEmulationPlan {
-	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && cfg.Kind == CacheStrategyKindUsageMultiplier && cacheProtocolMatches(cfg.Protocol, "openai_responses") {
+	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && (cfg.Kind == CacheStrategyKindUsageMultiplier || cfg.Kind == CacheStrategyKindUsageScale) && cacheProtocolMatches(cfg.Protocol, "openai_responses") {
 		return usageMultiplierPlan(cfg, body, model, "openai_responses")
 	}
 	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && normalizeCacheProtocol(cfg.Protocol) != PlatformAnthropic {
@@ -954,7 +954,7 @@ func (s *GatewayService) prepareResponsesCacheUsage(ctx context.Context, account
 }
 
 func (s *GatewayService) prepareChatCompletionsCacheUsage(ctx context.Context, account *Account, group *Group, body []byte, model string, inputTokens int) *cacheEmulationPlan {
-	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && cfg.Kind == CacheStrategyKindUsageMultiplier && cacheProtocolMatches(cfg.Protocol, "openai_chat_completions") {
+	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && (cfg.Kind == CacheStrategyKindUsageMultiplier || cfg.Kind == CacheStrategyKindUsageScale) && cacheProtocolMatches(cfg.Protocol, "openai_chat_completions") {
 		return usageMultiplierPlan(cfg, body, model, "openai_chat_completions")
 	}
 	if cfg, enabled := effectiveCacheStrategyConfig(group); enabled && normalizeCacheProtocol(cfg.Protocol) != PlatformAnthropic {

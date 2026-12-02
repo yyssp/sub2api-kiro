@@ -25,4 +25,4 @@ export function configureCacheProtocol(config: CacheStrategyConfig, protocol: Ca
   return config
 }
 
-export const geminiCacheKinds = ['usage_multiplier', 'prefix', 'tool_aware', 'stable_segment_cache', 'prefix_tool_plus', 'bounded_high_cache'] as const
+export const geminiCacheKinds = ['usage_scale', 'usage_multiplier', 'prefix', 'tool_aware', 'stable_segment_cache', 'prefix_tool_plus', 'bounded_high_cache'] as const

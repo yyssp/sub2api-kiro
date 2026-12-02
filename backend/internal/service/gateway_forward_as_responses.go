@@ -628,7 +628,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 ) (*ForwardResult, error) {
 	observer := beginUpstreamResponseModelObservation(c)
 	requestID := resp.Header.Get("x-request-id")
-	finalResp, usage, streamStatus := s.collectAnthropicResponseFromSSE(resp.Body, requestID, nil, observer)
+	finalResp, usage, streamStatus := s.collectAnthropicResponseFromSSE(resp.Body, requestID, nil, observer, cachePlanFromContext(c).directUsageScale())
 
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
@@ -667,6 +667,7 @@ func (s *GatewayService) collectAnthropicResponseFromSSE(
 	requestID string,
 	onEvent func(),
 	observer *upstreamResponseModelObserver,
+	trustUpstream ...bool,
 ) (*apicompat.AnthropicResponse, ClaudeUsage, *anthropicCompatStream) {
 	scanner := bufio.NewScanner(body)
 	maxLineSize := defaultMaxLineSize
@@ -719,16 +720,24 @@ func (s *GatewayService) collectAnthropicResponseFromSSE(
 			break
 		}
 
+		if len(trustUpstream) > 0 && trustUpstream[0] {
+			parseRawSSEUsagePassthrough(payload, &usage)
+		}
+
 		// message_start carries the initial response structure
 		if event.Type == "message_start" && event.Message != nil {
 			finalResp = event.Message
-			mergeAnthropicUsage(&usage, event.Message.Usage)
+			if len(trustUpstream) == 0 || !trustUpstream[0] {
+				mergeAnthropicUsage(&usage, event.Message.Usage)
+			}
 		}
 
 		// message_delta carries final usage and stop_reason
 		if event.Type == "message_delta" {
 			if event.Usage != nil {
-				mergeAnthropicUsage(&usage, *event.Usage)
+				if len(trustUpstream) == 0 || !trustUpstream[0] {
+					mergeAnthropicUsage(&usage, *event.Usage)
+				}
 			}
 			mergeKiroSignalsFromAnthropicPayload(&usage, payload)
 			if event.Delta != nil && event.Delta.StopReason != "" && finalResp != nil {
@@ -895,11 +904,11 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		}
 
 		// Extract usage from message_delta
-		if event.Type == "message_delta" && event.Usage != nil {
+		if !cachePlanFromContext(c).directUsageScale() && event.Type == "message_delta" && event.Usage != nil {
 			mergeAnthropicUsage(&rawUsage, *event.Usage)
 		}
 		// Also capture usage from message_start
-		if event.Type == "message_start" && event.Message != nil {
+		if !cachePlanFromContext(c).directUsageScale() && event.Type == "message_start" && event.Message != nil {
 			mergeAnthropicUsage(&rawUsage, event.Message.Usage)
 		}
 		usage = rawUsage
@@ -1029,6 +1038,9 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 				continue
 			}
 
+			if cachePlanFromContext(c).directUsageScale() {
+				parseRawSSEUsagePassthrough(string(payload), &rawUsage)
+			}
 			mergeKiroSignalsFromAnthropicPayload(&rawUsage, string(payload))
 			observer.ObserveAnthropic(payload)
 			stream.observe(&event, string(payload))

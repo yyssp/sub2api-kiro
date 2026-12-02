@@ -1023,25 +1023,25 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 
 		// 兼容 Kimi cached_tokens → cache_read_input_tokens
-		if eventType == "message_start" {
+		if eventType == "message_start" && !cachePlanFromContext(c).directUsageScale() {
 			if msg, ok := event["message"].(map[string]any); ok {
 				if u, ok := msg["usage"].(map[string]any); ok {
 					eventChanged = reconcileCachedTokens(u) || eventChanged
 				}
 			}
 		}
-		if eventType == "message_delta" {
+		if eventType == "message_delta" && !cachePlanFromContext(c).directUsageScale() {
 			if u, ok := event["usage"].(map[string]any); ok {
 				eventChanged = reconcileCachedTokens(u) || eventChanged
 			}
 		}
 
-		if patch := s.extractSSEUsagePatch(event); patch != nil {
+		if patch := s.extractSSEUsagePatch(event, cachePlanFromContext(c).directUsageScale()); patch != nil {
 			mergeSSEUsagePatch(upstreamUsage, patch)
 		}
 		// Cache TTL Override: 重写 SSE 事件中的 cache_creation 分类。
 		// 账号级设置优先；全局 1h 请求注入开启时，默认把 usage 计费归回 5m。
-		if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok {
+		if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok && !cachePlanFromContext(c).directUsageScale() {
 			if eventType == "message_start" {
 				if msg, ok := event["message"].(map[string]any); ok {
 					if u, ok := msg["usage"].(map[string]any); ok {
@@ -1073,9 +1073,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 
-		usagePatch := s.extractSSEUsagePatch(event)
+		usagePatch := s.extractSSEUsagePatch(event, cachePlanFromContext(c).directUsageScale())
 		if usagePatch == nil && eventType == "message_delta" && cachePlanFromContext(c) != nil {
-			usagePatch = &sseUsagePatch{}
+			usagePatch = &sseUsagePatch{trustUpstreamUsage: cachePlanFromContext(c).directUsageScale()}
 			if _, ok := event["usage"].(map[string]any); !ok {
 				event["usage"] = map[string]any{}
 			}
@@ -1454,6 +1454,7 @@ func rewriteClaudeSSEUsageEvent(event map[string]any, accumulated *ClaudeUsage, 
 }
 
 type sseUsagePatch struct {
+	trustUpstreamUsage       bool
 	promptTokens             int
 	promptCacheMissTokens    *int
 	inputTokens              int
@@ -1475,7 +1476,10 @@ type sseUsagePatch struct {
 	billingScale bool
 }
 
-func (s *GatewayService) extractSSEUsagePatch(event map[string]any) *sseUsagePatch {
+func (s *GatewayService) extractSSEUsagePatch(event map[string]any, trustUpstream ...bool) *sseUsagePatch {
+	if len(trustUpstream) > 0 && trustUpstream[0] {
+		return extractRawSSEUsagePatch(event)
+	}
 	if len(event) == 0 {
 		return nil
 	}
@@ -1567,6 +1571,78 @@ func (s *GatewayService) extractSSEUsagePatch(event map[string]any) *sseUsagePat
 	return nil
 }
 
+func extractRawSSEUsagePatch(event map[string]any) *sseUsagePatch {
+	var node map[string]any
+	switch event["type"] {
+	case "message_start":
+		message, _ := event["message"].(map[string]any)
+		node, _ = message["usage"].(map[string]any)
+	case "message_delta":
+		node, _ = event["usage"].(map[string]any)
+	default:
+		return nil
+	}
+	if node == nil {
+		return nil
+	}
+	patch := &sseUsagePatch{trustUpstreamUsage: true}
+	patch.inputTokens, patch.hasInputTokens = parseSSEUsageInt(node["input_tokens"])
+	patch.outputTokens, patch.hasOutputTokens = parseSSEUsageInt(node["output_tokens"])
+	patch.cacheReadInputTokens, patch.hasCacheReadInput = parseSSEUsageInt(node["cache_read_input_tokens"])
+	patch.cacheCreationInputTokens, patch.hasCacheCreationInput = parseSSEUsageInt(node["cache_creation_input_tokens"])
+	if creation, ok := node["cache_creation"].(map[string]any); ok {
+		patch.cacheCreation5mTokens, patch.hasCacheCreation5m = parseSSEUsageInt(creation["ephemeral_5m_input_tokens"])
+		patch.cacheCreation1hTokens, patch.hasCacheCreation1h = parseSSEUsageInt(creation["ephemeral_1h_input_tokens"])
+	}
+	patch.kiroCredits, patch.hasKiroCredits = parseSSEUsageFloat(node["_sub2api_kiro_credits"])
+	patch.billingScale = upstreamUsageMapIsBillingScale(node)
+	return patch
+}
+
+func mergeRawSSEUsagePatch(usage *ClaudeUsage, patch *sseUsagePatch) {
+	if patch.hasInputTokens {
+		usage.InputTokens = max(patch.inputTokens, 0)
+	}
+	if patch.hasOutputTokens {
+		usage.OutputTokens = max(patch.outputTokens, 0)
+	}
+	if patch.hasCacheReadInput {
+		usage.CacheReadInputTokens = max(patch.cacheReadInputTokens, 0)
+	}
+	if patch.hasCacheCreationInput {
+		usage.CacheCreationInputTokens = max(patch.cacheCreationInputTokens, 0)
+		usage.cacheCreationInputTokensPresent = true
+		usage.cacheCreationInputTokensFromDetails = false
+	}
+	if patch.hasCacheCreation5m {
+		usage.CacheCreation5mTokens = max(patch.cacheCreation5mTokens, 0)
+	}
+	if patch.hasCacheCreation1h {
+		usage.CacheCreation1hTokens = max(patch.cacheCreation1hTokens, 0)
+	}
+	if usage.CacheCreationInputTokens == 0 {
+		// The explicit aggregate controls the bucket; stale details cannot refill it.
+		usage.CacheCreation5mTokens, usage.CacheCreation1hTokens = 0, 0
+	}
+	if patch.hasKiroCredits {
+		usage.KiroCredits = patch.kiroCredits
+	}
+	if patch.billingScale {
+		usage.UpstreamBillingScale = true
+	}
+	usage.rawUsage = nil
+}
+
+func parseRawAnthropicUsageNode(node gjson.Result, usage *ClaudeUsage) {
+	var fields map[string]any
+	if json.Unmarshal([]byte(node.Raw), &fields) != nil {
+		return
+	}
+	if patch := extractRawSSEUsagePatch(map[string]any{"type": "message_delta", "usage": fields}); patch != nil {
+		mergeRawSSEUsagePatch(usage, patch)
+	}
+}
+
 func extractAnthropicPromptPatch(usageObj map[string]any) *sseUsagePatch {
 	patch := &sseUsagePatch{}
 	patch.promptTokens, _ = parseSSEUsageInt(usageObj["prompt_tokens"])
@@ -1591,6 +1667,10 @@ func applyAnthropicCacheReadAliases(patch *sseUsagePatch, usageObj map[string]an
 
 func mergeSSEUsagePatch(usage *ClaudeUsage, patch *sseUsagePatch) {
 	if usage == nil || patch == nil {
+		return
+	}
+	if patch.trustUpstreamUsage {
+		mergeRawSSEUsagePatch(usage, patch)
 		return
 	}
 
@@ -1765,7 +1845,8 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 		return nil, fmt.Errorf("parse response: %w", err)
 	}
 
-	mergeRawAnthropicCacheCreationUsage(gjson.GetBytes(body, "usage"), &response.Usage)
+	upstreamUsageNode := gjson.GetBytes(body, "usage")
+	mergeRawAnthropicCacheCreationUsage(upstreamUsageNode, &response.Usage)
 	normalizeAnthropicCompatiblePromptUsage(gjson.GetBytes(body, "usage"), &response.Usage)
 	if upstreamUsageIsBillingScale(gjson.GetBytes(body, "usage")) {
 		response.Usage.UpstreamBillingScale = true
@@ -1781,6 +1862,10 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 			}
 		}
 	}
+	if cachePlanFromContext(c).directUsageScale() {
+		response.Usage = ClaudeUsage{}
+		parseRawAnthropicUsageNode(upstreamUsageNode, &response.Usage)
+	}
 
 	upstreamTokens := response.Usage.billingUsageTokens()
 	defer func() {
@@ -1789,7 +1874,7 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 	}()
 	// Cache TTL Override: 重写 non-streaming 响应中的 cache_creation 分类。
 	// 账号级设置优先；全局 1h 请求注入开启时，默认把 usage 计费归回 5m。
-	if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok {
+	if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok && !cachePlanFromContext(c).directUsageScale() {
 		if changed := applyCacheTTLOverride(&response.Usage, overrideTarget); changed && gjson.GetBytes(body, "usage.cache_creation").IsObject() {
 			// 同步更新 body JSON 中的嵌套 cache_creation 对象
 			if newBody, err := sjson.SetBytes(body, "usage.cache_creation.ephemeral_5m_input_tokens", response.Usage.CacheCreation5mTokens); err == nil {

@@ -75,6 +75,10 @@ func projectGeminiCacheUsage(p *cacheEmulationPlan, raw ClaudeUsage) (result Cla
 	if p == nil {
 		return raw
 	}
+	if p.directUsageScale() {
+		p.projectRawUsageScale(&raw)
+		return raw
+	}
 	p.repairClaudeUsage(&raw)
 	defer func() { enforceNonzeroClaudeUsage(&result, raw) }()
 	defer func() { p.enforceUsageLimits(&result, raw) }()

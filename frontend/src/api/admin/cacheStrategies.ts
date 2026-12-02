@@ -2,7 +2,16 @@ import { apiClient } from "../client";
 
 export type CacheStrategyProtocol = Extract<import("@/types").KnownAccountPlatform, "anthropic" | "gemini">;
 
+export interface CacheUsageScaleRule {
+  condition: "always" | "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "between";
+  threshold_tokens: number;
+  upper_tokens: number;
+  multiplier: number;
+  max_tokens: number;
+}
+
 export interface CacheStrategyConfig {
+  usage_scale?: Record<"input" | "output" | "cache_read" | "cache_creation", CacheUsageScaleRule>;
  stream?: {pre_output_retry_enabled?: boolean; first_output_timeout_seconds?: number};
  compensation?: {enabled: boolean; apply_to: '' | 'all' | 'stream' | 'non_stream'; cache_read_multiplier: number; cache_creation_multiplier: number; output_threshold_tokens: number; output_multiplier: number; cost_floor_enabled: boolean; cost_floor_margin_percent: number};
 	entry_ttl_seconds?: number;
@@ -11,7 +20,7 @@ export interface CacheStrategyConfig {
 	reported_ttl_mode?: '' | 'follow_request_default_5m' | 'follow_request_default_1h' | 'force_5m' | 'force_1h' | 'upstream_then_request_default_5m'
   protocol?: CacheStrategyProtocol;
   limits?: { max_input_tokens: number; max_output_tokens: number };
-  kind: "usage_multiplier" | "disabled" | "prefix" | "tool_aware" | "stable_segment_cache" | "prefix_tool_plus" | "bounded_high_cache";
+  kind: "usage_scale" | "usage_multiplier" | "disabled" | "prefix" | "tool_aware" | "stable_segment_cache" | "prefix_tool_plus" | "bounded_high_cache";
   usage_multiplier?: Record<"input" | "output" | "cache_read" | "cache_creation", { threshold_tokens: number; multiplier: number }>;
   hit_shaping?: CacheHitShapingPolicy;
   cold_request_guard?: boolean;

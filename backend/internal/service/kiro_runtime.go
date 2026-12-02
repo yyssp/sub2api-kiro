@@ -217,7 +217,10 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 
 	if parsed.Stream {
 		// Cache planning follows k1; billing keeps the metering estimate.
-		inputTokens := estimateKiroInputTokensK1(body)
+		inputTokens := 0
+		if !kiroTrustUpstreamUsage(parsed.Group) {
+			inputTokens = estimateKiroInputTokensK1(body)
+		}
 		cachePlan := prepareCachePlanForContext(
 			ctx, c, account, parsed.Group, body, mappedModel,
 			"anthropic_messages", inputTokens,
@@ -304,6 +307,11 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 		switch {
 		case errors.Is(webSearchErr, errKiroWebSearchFallback):
 		case webSearchErr == nil:
+			if kiroTrustUpstreamUsage(parsed.Group) {
+				prepareCachePlanForContext(ctx, c, account, parsed.Group, body, mappedModel, "anthropic_messages", 0, s)
+				mergeAndCommitCachePlan(c, &webSearchResult.Usage, true)
+				webSearchResult.ResponseBody = rewriteKiroClaudeResponseUsage(webSearchResult.ResponseBody, webSearchResult.Usage)
+			}
 			upstreamModel := resolveKiroUpstreamModel(mappedModel)
 			c.Header("Content-Type", "application/json")
 			claudeReqID := kiropkg.NewClaudeRequestID()
@@ -332,9 +340,16 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 		}
 	}
 
-	inputTokens := estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), body)
+	inputTokens := 0
+	if !kiroTrustUpstreamUsage(parsed.Group) {
+		inputTokens = estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), body)
+	}
 	// Cache planning follows k1; billing keeps the metering estimate.
-	prepareCachePlanForContext(ctx, c, account, parsed.Group, body, mappedModel, "anthropic_messages", estimateKiroInputTokensK1(body), s)
+	planningInput := 0
+	if !kiroTrustUpstreamUsage(parsed.Group) {
+		planningInput = estimateKiroInputTokensK1(body)
+	}
+	prepareCachePlanForContext(ctx, c, account, parsed.Group, body, mappedModel, "anthropic_messages", planningInput, s)
 	resp, requestCtx, err := s.executeKiroUpstreamWithParsed(ctx, account, parsed, body, mappedModel, originalModel, token, c.Request.Header)
 	if err != nil {
 		if failoverErr := kiroFailoverFromOpenErr(c, account, err); failoverErr != nil {
@@ -356,7 +371,10 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 
 	requestCtx.EstimatedInputTokens = inputTokens
 	requestCtx.TokenizerAlgorithm = s.kiroMeteringAlgorithm(ctx)
-	s.resolveKiroPromptCache(ctx, account, &requestCtx)
+	requestCtx.TrustUpstreamUsage = cachePlanFromContext(c).directUsageScale()
+	if !requestCtx.TrustUpstreamUsage {
+		s.resolveKiroPromptCache(ctx, account, &requestCtx)
+	}
 	parseResult, err := kiropkg.ParseNonStreamingEventStreamWithContext(resp.Body, originalModel, requestCtx)
 	if err != nil {
 		var exc *kiropkg.KiroUpstreamException
@@ -374,7 +392,9 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 		})
 		return nil, err
 	}
-	s.recordKiroPromptCache(account, requestCtx, parseResult.OutputEstimate)
+	if !requestCtx.TrustUpstreamUsage {
+		s.recordKiroPromptCache(account, requestCtx, parseResult.OutputEstimate)
+	}
 	logKiroOutputEstimate(ctx, account, mappedModel, requestCtx, parseResult.OutputEstimate)
 	if parseResult.NoOutput {
 		logKiroEmptyResponse(ctx, account, mappedModel, parseResult.Usage, parseResult.StopReason)
@@ -463,12 +483,19 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 	upstreamCtx, releaseUpstreamCtx := detachStreamUpstreamContext(ctx, true)
 	defer releaseUpstreamCtx()
 
-	inputTokens := estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), anthropicBody)
+	inputTokens := 0
+	if !kiroTrustUpstreamUsage(group) {
+		inputTokens = estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), anthropicBody)
+	}
 	if isOnlyWebSearchToolInBody(anthropicBody) {
 		plan := cachePlanOverride
 		if plan == nil {
 			// Cache planning follows k1; billing keeps the metering estimate.
-			plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
+			planningInput := 0
+			if !kiroTrustUpstreamUsage(group) {
+				planningInput = estimateKiroInputTokensK1(anthropicBody)
+			}
+			plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, planningInput)
 		}
 		pr, pw := io.Pipe()
 		headers := make(http.Header)
@@ -503,13 +530,20 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 	plan := cachePlanOverride
 	if plan == nil {
 		// Cache planning follows k1; billing keeps the metering estimate.
-		plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
+		planningInput := 0
+		if !kiroTrustUpstreamUsage(group) {
+			planningInput = estimateKiroInputTokensK1(anthropicBody)
+		}
+		plan = s.prepareCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, planningInput)
 	}
 	if plan != nil && !plan.usesNativeLocalCache() {
 		requestCtx.CacheEmulationUsage = plan.result().toKiroUsage()
 	}
 	requestCtx.TokenizerAlgorithm = s.kiroMeteringAlgorithm(ctx)
-	s.resolveKiroPromptCache(ctx, account, &requestCtx)
+	requestCtx.TrustUpstreamUsage = plan.directUsageScale()
+	if !requestCtx.TrustUpstreamUsage {
+		s.resolveKiroPromptCache(ctx, account, &requestCtx)
+	}
 
 	pr, pw := io.Pipe()
 	wrappedHeaders := resp.Header.Clone()
@@ -547,7 +581,9 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 		handoff.markStreaming()
 		logKiroMissingTerminalSignal(account, requestModel, true, streamResult.UpstreamTerminalSignal, streamResult.StopReason)
 		logKiroEchoedPlaceholder(account, requestModel, streamResult.EchoedPlaceholder)
-		s.recordKiroPromptCache(account, requestCtx, streamResult.OutputEstimate)
+		if !requestCtx.TrustUpstreamUsage {
+			s.recordKiroPromptCache(account, requestCtx, streamResult.OutputEstimate)
+		}
 		logKiroOutputEstimate(upstreamCtx, account, mappedModel, requestCtx, streamResult.OutputEstimate)
 		if streamResult.NoOutput {
 			logKiroEmptyResponse(upstreamCtx, account, mappedModel, streamResult.Usage, streamResult.StopReason)
@@ -1415,6 +1451,11 @@ func kiroUsageToClaude(usage kiropkg.Usage, fallbackInput int) ClaudeUsage {
 		CacheCreation1hTokens:    usage.CacheCreation1hInputTokens,
 		KiroCredits:              usage.KiroCredits,
 	}
+}
+
+func kiroTrustUpstreamUsage(group *Group) bool {
+	cfg, enabled := effectiveCacheStrategyConfig(group)
+	return enabled && cfg.Kind == CacheStrategyKindUsageScale && cacheProtocolMatches(cfg.Protocol, "anthropic_messages")
 }
 
 func (s *GatewayService) markKiroInvalidModelRateLimited(ctx context.Context, account *Account, mappedModel string) {

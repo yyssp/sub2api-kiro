@@ -19,6 +19,7 @@ import (
 const (
 	CacheStrategyKindDisabled         = "disabled"
 	CacheStrategyKindPrefix           = "prefix"
+	CacheStrategyKindUsageScale       = "usage_scale"
 	CacheStrategyKindUsageMultiplier  = "usage_multiplier"
 	CacheStrategyKindToolAware        = "tool_aware"
 	CacheStrategyKindStableSegment    = "stable_segment_cache"
@@ -208,6 +209,7 @@ type CacheStrategyLimits struct {
 }
 
 type CacheStrategyConfig struct {
+	UsageScale                       *CacheUsageScalePolicy      `json:"usage_scale,omitempty"`
 	Stream                           *CacheStreamPolicy          `json:"stream,omitempty"`
 	Compensation                     *CacheCompensationPolicy    `json:"compensation,omitempty"`
 	ZeroUsageRepair                  *CacheZeroUsageRepairPolicy `json:"zero_usage_repair,omitempty"`
@@ -410,12 +412,15 @@ func DefaultCacheStrategyConfig(kind string) CacheStrategyConfig {
 		c.Usage.Input.Mode = CacheUsageFieldPreserve
 		c.Usage.OutputUpliftEnabled = boolPtr(false)
 	}
-	if kind == CacheStrategyKindUsageMultiplier {
+	if kind == CacheStrategyKindUsageMultiplier || kind == CacheStrategyKindUsageScale {
 		c.TokenScale, c.MaxSimulatedInputTokens, c.ScaleMinInputTokens = 1, 0, 0
 		c.CapJitterMinTokens, c.CapJitterMaxTokens = 0, 0
 		c.UncachedInputMinTokens, c.UncachedInputMaxTokens = 0, 0
 		c.CreationControl = CacheCreationControl{ScopeMode: CacheCreationScopeConversationModel, ExpireAfterIdleSeconds: cacheCreationDefaultIdleSeconds}
 		c.Usage = CacheUsagePolicy{Enabled: true, Input: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), Output: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), CacheRead: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), CacheCreation: defaultCacheUsageFieldPolicy(CacheUsageFieldRaw), OutputUpliftEnabled: boolPtr(false), FinalOutputGuardEnabled: boolPtr(false)}
+	}
+	if kind == CacheStrategyKindUsageScale {
+		c.UsageScale = defaultCacheUsageScalePolicy()
 	}
 	if kind == CacheStrategyKindDisabled {
 		c.CacheSystem, c.CacheTools, c.CacheHistory, c.CacheToolResults = false, false, false, false
@@ -456,11 +461,11 @@ func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, 
 		in.Kind = CacheStrategyKindPrefix
 	}
 	switch in.Kind {
-	case CacheStrategyKindUsageMultiplier, CacheStrategyKindDisabled, CacheStrategyKindPrefix, CacheStrategyKindToolAware, CacheStrategyKindStableSegment, CacheStrategyKindToolPlus, CacheStrategyKindBounded:
+	case CacheStrategyKindUsageScale, CacheStrategyKindUsageMultiplier, CacheStrategyKindDisabled, CacheStrategyKindPrefix, CacheStrategyKindToolAware, CacheStrategyKindStableSegment, CacheStrategyKindToolPlus, CacheStrategyKindBounded:
 	default:
-		return in, fmt.Errorf("config.kind must be disabled, prefix, tool_aware, stable_segment_cache, prefix_tool_plus, bounded_high_cache or usage_multiplier")
+		return in, fmt.Errorf("config.kind must be disabled, prefix, tool_aware, stable_segment_cache, prefix_tool_plus, bounded_high_cache, usage_multiplier or usage_scale")
 	}
-	if in.Kind != CacheStrategyKindDisabled && in.Kind != CacheStrategyKindUsageMultiplier && !in.CacheHistory && !in.CacheCurrentUserStablePrefix && !in.CacheSystem && !in.CacheTools && !reportsUncachedRequestUsage(in) {
+	if in.Kind != CacheStrategyKindDisabled && in.Kind != CacheStrategyKindUsageMultiplier && in.Kind != CacheStrategyKindUsageScale && !in.CacheHistory && !in.CacheCurrentUserStablePrefix && !in.CacheSystem && !in.CacheTools && !reportsUncachedRequestUsage(in) {
 		return in, errors.New("config cache_system/cache_tools/cache_history/cache_current_user_stable_prefix cannot all be false")
 	}
 	if in.RatioMode == "" {
@@ -566,6 +571,11 @@ func NormalizeCacheStrategyConfig(in CacheStrategyConfig) (CacheStrategyConfig, 
 	}
 	if err := validateCacheNumericBounds(in); err != nil {
 		return in, err
+	}
+	if in.Kind == CacheStrategyKindUsageScale {
+		if err := validateCacheUsageScale(in.UsageScale); err != nil {
+			return in, err
+		}
 	}
 	if err := validateCacheUsageMultiplier(in.UsageMultiplier); err != nil {
 		return in, err
@@ -1201,6 +1211,10 @@ func cloneCacheUsagePolicy(in CacheUsagePolicy) CacheUsagePolicy {
 func cloneCacheStrategyConfig(in CacheStrategyConfig) CacheStrategyConfig {
 	in.ModelMinCacheableOverrides = cloneIntMap(in.ModelMinCacheableOverrides)
 	in.Usage = cloneCacheUsagePolicy(in.Usage)
+	if in.UsageScale != nil {
+		scale := *in.UsageScale
+		in.UsageScale = &scale
+	}
 	if in.Stream != nil {
 		stream := *in.Stream
 		if stream.PreOutputRetryEnabled != nil {

@@ -122,6 +122,9 @@ func (s *GatewayService) streamKiroWebSearchAsAnthropic(
 	}
 	currentToolUseID := "srvtoolu_" + kiropkg.GenerateToolUseID()
 	nextContentBlockIndex := 0
+	if plan.directUsageScale() {
+		inputTokens = 0
+	}
 
 	if err := writeAnthropicMessageStart(w, "", requestModel, inputTokens, plan.result()); err != nil {
 		return err
@@ -129,6 +132,7 @@ func (s *GatewayService) streamKiroWebSearchAsAnthropic(
 	// 每轮解析都带上与 message_start 相同的缓存模拟用量：最后一轮的 message_delta 会
 	// 覆盖 input_tokens，缓存字段若缺失，网关会沿用 message_start 的缓存数，导致重复计费。
 	streamCtx := kiropkg.KiroRequestContext{
+		TrustUpstreamUsage:  plan.directUsageScale(),
 		UpstreamModelID:     resolveKiroUpstreamModel(mappedModel),
 		CacheEmulationUsage: plan.result().toKiroUsage(),
 		TokenizerAlgorithm:  s.kiroMeteringAlgorithm(ctx),
@@ -221,7 +225,10 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 	}
 
 	// Cache planning follows k1; billing keeps the metering estimate.
-	inputTokens := estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), anthropicBody)
+	inputTokens := 0
+	if !kiroTrustUpstreamUsage(group) {
+		inputTokens = estimateKiroInputTokens(ctx, s.kiroMeteringAlgorithm(ctx), anthropicBody)
+	}
 	currentToolUseID := "srvtoolu_" + kiropkg.GenerateToolUseID()
 	searches := make([]kiropkg.SearchIndicator, 0, 2)
 	requestID := ""
@@ -261,10 +268,13 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 		parseResult, parseErr := func() (*kiropkg.ParseResult, error) {
 			defer func() { _ = resp.Body.Close() }()
 			if !cacheUsageResolved {
-				cacheUsage = s.buildCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
+				if !kiroTrustUpstreamUsage(group) {
+					cacheUsage = s.buildCacheEmulationUsage(ctx, account, group, anthropicBody, mappedModel, estimateKiroInputTokensK1(anthropicBody))
+				}
 				cacheUsageResolved = true
 			}
 			return kiropkg.ParseNonStreamingEventStreamWithContext(resp.Body, requestModel, kiropkg.KiroRequestContext{
+				TrustUpstreamUsage:   kiroTrustUpstreamUsage(group),
 				CacheEmulationUsage:  cacheUsage.toKiroUsage(),
 				EstimatedInputTokens: inputTokens,
 				TokenizerAlgorithm:   s.kiroMeteringAlgorithm(ctx),

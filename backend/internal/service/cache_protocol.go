@@ -59,7 +59,7 @@ func prepareProtocolCachePlan(s *GatewayService, ctx context.Context, account *A
 	if !enabled || !cacheProtocolMatches(cfg.Protocol, wire) {
 		return nil
 	}
-	if cfg.Kind == CacheStrategyKindUsageMultiplier {
+	if cfg.Kind == CacheStrategyKindUsageMultiplier || cfg.Kind == CacheStrategyKindUsageScale {
 		return usageMultiplierPlan(cfg, body, model, wire)
 	}
 	module := cacheProtocolModules[normalizeCacheProtocol(cfg.Protocol)]
@@ -70,7 +70,7 @@ func prepareProtocolCachePlan(s *GatewayService, ctx context.Context, account *A
 }
 
 func attachCompensationPricing(plan *cacheEmulationPlan, s *GatewayService, model string) {
-	if plan == nil || plan.profile == nil || plan.compensationPricing != nil || s == nil || s.billingService == nil || plan.policyConfig().Compensation == nil || !plan.policyConfig().Compensation.Enabled {
+	if plan == nil || plan.directUsageScale() || plan.profile == nil || plan.compensationPricing != nil || s == nil || s.billingService == nil || plan.policyConfig().Compensation == nil || !plan.policyConfig().Compensation.Enabled {
 		return
 	}
 	if price, err := s.billingService.getModelPricingAt(model, time.Now()); err == nil && price != nil {

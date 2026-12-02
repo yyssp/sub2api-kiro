@@ -47,8 +47,12 @@ func shapeGeminiResponse(c *gin.Context, body []byte) ([]byte, *ClaudeUsage) {
 			}
 		}
 	}
-	if raw.ImageOutputTokens > 0 {
+	if raw.ImageOutputTokens > 0 && !p.directUsageScale() {
 		// Text shaping cannot describe or reprice image modality tokens.
+		return body, raw
+	}
+	if p.directUsageScale() && !p.usagePolicy.Enabled {
+		raw.captureRawUsage()
 		return body, raw
 	}
 	u := projectGeminiCacheUsage(p, *raw)
@@ -72,6 +76,13 @@ func shapeGeminiResponse(c *gin.Context, body []byte) ([]byte, *ClaudeUsage) {
 			return body, raw
 		}
 	}
+	if p.directUsageScale() {
+		updated = scaleGeminiUsageDetails(updated, metadata, *raw, u, thoughts)
+		if imageUsage := extractGeminiUsage(updated); imageUsage != nil {
+			u.ImageOutputTokens = imageUsage.ImageOutputTokens
+		}
+		return updated, &u
+	}
 	if u.InputTokens == raw.InputTokens && u.CacheReadInputTokens == raw.CacheReadInputTokens && u.OutputTokens == raw.OutputTokens {
 		return body, &u
 	}
@@ -83,6 +94,34 @@ func shapeGeminiResponse(c *gin.Context, body []byte) ([]byte, *ClaudeUsage) {
 		updated, _ = sjson.DeleteBytes(updated, "usageMetadata."+field)
 	}
 	return updated, &u
+}
+
+func scaleGeminiUsageDetails(body []byte, metadata gjson.Result, raw, projected ClaudeUsage, thoughts int) []byte {
+	for _, field := range []struct {
+		name          string
+		before, after int
+	}{
+		{"promptTokensDetails", saturatingAddInt(raw.InputTokens, raw.CacheReadInputTokens), saturatingAddInt(projected.InputTokens, projected.CacheReadInputTokens)},
+		{"cacheTokensDetails", raw.CacheReadInputTokens, projected.CacheReadInputTokens},
+		{"candidatesTokensDetails", int(metadata.Get("candidatesTokenCount").Int()), projected.OutputTokens - thoughts},
+	} {
+		var details []map[string]any
+		if json.Unmarshal([]byte(metadata.Get(field.name).Raw), &details) != nil {
+			continue
+		}
+		before, after := 0, 0
+		for _, detail := range details {
+			count, _ := asInt(detail["tokenCount"])
+			before = saturatingAddInt(before, max(count, 0))
+			next := scaleCacheUsageDetail(before, field.before, field.after)
+			detail["tokenCount"] = next - after
+			after = next
+		}
+		if updated, err := sjson.SetBytes(body, "usageMetadata."+field.name, details); err == nil {
+			body = updated
+		}
+	}
+	return body
 }
 
 func prepareGeminiCacheContext(ctx context.Context, c *gin.Context, a *Account, body []byte, model string, stream bool) {
