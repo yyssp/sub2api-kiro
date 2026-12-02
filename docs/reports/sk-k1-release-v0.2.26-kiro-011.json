@@ -72,14 +72,35 @@
     "release_helpers": "success",
     "security_scan": "success",
     "macos_shell_first_attempt": "platform cancelled without any executed steps",
-    "macos_shell_branch_retry": "queued; attempt 2",
-    "same_shell_checks_local": "all passed"
+    "macos_shell_second_attempt": "platform cancelled without any executed steps",
+    "macos_shell_third_attempt": {
+      "run": 46783790189,
+      "job": 143178350749,
+      "status": "queued",
+      "url": "https://github.com/yyssp/sub2api-kiro/actions/runs/46783790189/job/143178350749"
+    },
+    "same_shell_checks_local": "all passed on 2026-12-02; bash syntax and all five shell tests"
   },
   "push": {
     "branch": true,
     "tag": true,
     "force": false
   },
-  "deployment_performed": false,
-  "runtime_config_changed": false
+  "deployment_performed": true,
+  "runtime_config_changed": false,
+  "deployment": {
+    "host": "us-debian-17",
+    "service": "kiro-app",
+    "container": "sub2api-kiro",
+    "backup_dir": "/root/docker-compose/sub2api-kiro/upgrade-20261202T030939Z-kiro-011",
+    "started_at": "2026-12-02T03:13:15.888869722Z",
+    "container_id": "fd9c24e3bc603a72db486738dad45c7aaae59d5865780a20e083e5da73b25fab",
+    "image": "ghcr.io/yyssp/sub2api:0.2.26-kiro-011",
+    "health": "healthy; local /health status ok",
+    "other_container_ids_unchanged": true,
+    "network_aliases_unchanged": true,
+    "database_backup_verified": true,
+    "strategy_instances_changed": false,
+    "group_bindings_changed": false
+  }
 }
