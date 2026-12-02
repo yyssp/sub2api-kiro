@@ -1,10 +1,10 @@
 # 执行状态
 
-- Current Phase：R32扩样修复已发布v0.2.26-kiro-011；产物验证完成，17机器SK已部署且健康。
+- Current Phase：R32扩样修复011及独立UI改版012已发布；17机器SK运行012且健康。
 - Authority：[历史回放循环目标](replay-loop-goal.md)；固定kiro.rs main `5b5bfaf4`，当前runtime930同输入反事实。
 - Work Mode：status-update；用户明确要求发布后，2ue与v0.2.26-kiro-011已推送，Release及双架构镜像成功；仅SK部署已授权并完成，策略参数与绑定尚未调整。
 - Last Landed：R32代码fix `0152af43a` / 2ue `f948c0efe`，两分支backend/frontend一致。发布源53e390b70，tag v0.2.26-kiro-011。R32完整取数9834distinct、相对旧2841新增6993；8946完整成功正文、14成功路由全覆盖；24小时usage379871。
-- Next Target：先完成缓存编辑页整体UI改版并单独发布012，再新增严格上游usage条件倍率策略；随后逐路由调整策略与新增缺失路由配置。
+- Next Target：独立UI发布部署已完成；新增严格上游usage条件倍率策略，随后逐路由调整策略与新增缺失路由配置。
 - Active TODO：macOS shell CI前两次均在执行步骤开始前被平台取消；第三次定向重跑仍排队（[tag CI](https://github.com/yyssp/sub2api-kiro/actions/runs/46783790189)，job `143178350749`）。本地复跑同一组语法与脚本检查全部通过。011已部署SK；策略与绑定未改，真实观察待后续。
 - Blocked By：本地离线工作无阻塞。2条成功源正文null、14条fable缺价单列；小样本不宣称稳定统计分布。
 - Last Verified：Go8946 PASS417.21s；源原namespace1127.81s、全路由隔离2275.25s、路由及链路隔离2135.80s；四组ID一致、负桶/最终TTL错误0。8825可比估算全等，4671no_cache六桶全等，local输出零状态改变0。
@@ -15,4 +15,4 @@
 
 - Release：[v0.2.26-kiro-011](https://github.com/yyssp/sub2api-kiro/releases/tag/v0.2.26-kiro-011)、[产物校验记录](../../../reports/sk-k1-release-v0.2.26-kiro-011.json)。Release工作流全部成功，5平台二进制+checksums，GHCR双架构及latest一致。单测/集成/前端/完整lint/发布工具/安全扫描成功。
 
-- UI phase：[整体编辑页改版验收](../../../reports/sk-cache-editor-ui-20261202.md)；提交11cb9f9b3，012发布产物待核验。
+- UI phase：[整体编辑页改版验收](../../../reports/sk-cache-editor-ui-20261202.md)；提交11cb9f9b3，012发布部署通过；[产物部署证据](../../../reports/sk-cache-editor-release-v0.2.26-kiro-012.json)。

@@ -13,4 +13,4 @@
 
 后续：新简单 usage 策略独立增加条件、比例与显式上限，严格使用上游数值并绕过估算、会话连续性及补偿；这次 UI 版本不包含该语义。
 
-UI commit：`11cb9f9b3069c5c010fbc6260578492d3277571c`。版本：`v0.2.26-kiro-012`，Release构建已启动，云端前端构建成功；二进制、镜像及部署验证进行中。
+UI commit：`11cb9f9b3069c5c010fbc6260578492d3277571c`。版本：`v0.2.26-kiro-012`，[Release](https://github.com/yyssp/sub2api-kiro/releases/tag/v0.2.26-kiro-012)及五平台产物、GHCR双架构镜像成功；17机器SK已部署，健康/版本/线上编辑器/其他容器与网络核验通过。详见[发布部署证据](sk-cache-editor-release-v0.2.26-kiro-012.json)。

@@ -1,0 +1,118 @@
+{
+  "tag": "v0.2.26-kiro-012",
+  "release_model": "fork tag-only",
+  "source_commit": "11cb9f9b3069c5c010fbc6260578492d3277571c",
+  "previous_remote_tag": "v0.2.26-kiro-011",
+  "previous_published_version": "0.2.26-kiro-011",
+  "branch": "2ue",
+  "branch_and_tag_push_succeeded": true,
+  "release_url": "https://github.com/yyssp/sub2api-kiro/releases/tag/v0.2.26-kiro-012",
+  "published_at": "2026-12-02T04:25:50Z",
+  "release_workflow": {
+    "id": 46808893866,
+    "status": "success"
+  },
+  "security_scan": "success",
+  "assets": [
+    {
+      "name": "checksums.txt",
+      "size": 546,
+      "digest": "sha256:77661a8e4cbe75e366e8e5ef05d8b0e2b1bb40aaad3625f408cfa91eeee57d5d"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-012_darwin_amd64.tar.gz",
+      "size": 44248817,
+      "digest": "sha256:27f65b26251e229e8cb18b077fb7b6ab7d1576b62e0b643abb9efbc5e709216d"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-012_darwin_arm64.tar.gz",
+      "size": 41256772,
+      "digest": "sha256:c3450f52f17970a58e95f4667804f8fe672e765e1df6cfd6b7d037e0f35dc46a"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-012_linux_amd64.tar.gz",
+      "size": 43014501,
+      "digest": "sha256:ddae4ab767154f10216bfdeb2d134db51538f92c063fa9a3f55acd32d0b76c45"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-012_linux_arm64.tar.gz",
+      "size": 38987129,
+      "digest": "sha256:5ac3f5706338ee8920ce6d26963d4b8eabf044eac0cb575448e58e2cbfb3aaaf"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-012_windows_amd64.zip",
+      "size": 43796131,
+      "digest": "sha256:6c4cf440fa0d38f9422c8c24c237b610fa705d1e114e16f7ec922666fa0709ff"
+    }
+  ],
+  "ghcr": {
+    "image": "ghcr.io/yyssp/sub2api:0.2.26-kiro-012",
+    "digest": "sha256:bff15599ebe63cc736dd4ced4613fe80906124f29ad20a9df709af4e9c7708b2",
+    "platforms": [
+      {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      {
+        "architecture": "arm64",
+        "os": "linux"
+      }
+    ]
+  },
+  "download_verification": {
+    "sha256_matches": true,
+    "asset": "sub2api_0.2.26-kiro-012_darwin_arm64.tar.gz",
+    "binary_version": "0.2.26-kiro-012",
+    "binary_commit": "11cb9f9b3069c5c010fbc6260578492d3277571c"
+  },
+  "deployment": {
+    "host": "us-debian-17",
+    "service": "kiro-app",
+    "backup": "/root/docker-compose/sub2api-kiro/upgrade-20261202T042842Z-kiro-012",
+    "container_id": "f2023dfb6dfb761fd05a777a4e392610802021b0f40fb86d7e80e2dc2ed346b7",
+    "started_at": "2026-12-02T04:28:53.749878178Z",
+    "health": "healthy",
+    "http_health": "ok",
+    "other_container_ids_unchanged": true,
+    "network_membership_and_aliases_unchanged": true,
+    "database_backup_list_verified": true,
+    "browser_version_verified": true,
+    "browser_editor_verified": true,
+    "strategy_instances_changed": false,
+    "group_bindings_changed": false
+  },
+  "ci": {
+    "id": 46808893919,
+    "status": "in_progress",
+    "conclusion": "",
+    "jobs": [
+      {
+        "name": "golangci-lint",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "test",
+        "status": "in_progress",
+        "conclusion": ""
+      },
+      {
+        "name": "release-helpers",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "frontend",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "shell",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "branch_run": 46808770598,
+    "branch_status": "success"
+  }
+}
