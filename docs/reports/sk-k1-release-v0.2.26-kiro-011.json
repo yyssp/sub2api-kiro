@@ -1,0 +1,85 @@
+{
+  "tag": "v0.2.26-kiro-011",
+  "version": "0.2.26-kiro-011",
+  "release_model": "fork tag-only; upstream baseline remains 0.2.26",
+  "branch": "2ue",
+  "source_commit": "53e390b7030be7d834ab6e2d8d31a6f495b62701",
+  "previous_remote_fork_tag": "v0.2.26-kiro-010",
+  "previous_actually_published_version": "0.2.26-kiro-010",
+  "release_url": "https://github.com/yyssp/sub2api-kiro/releases/tag/v0.2.26-kiro-011",
+  "published_at": "2026-12-02T01:08:28Z",
+  "workflow": {
+    "id": 46783790318,
+    "url": "https://github.com/yyssp/sub2api-kiro/actions/runs/46783790318",
+    "status": "success"
+  },
+  "assets": [
+    {
+      "name": "checksums.txt",
+      "size": 546,
+      "digest": "sha256:0f0df7fe970844d93bb1deb44eb0662310469f37f2c6dac74dd3e83c9cc9a286"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-011_darwin_amd64.tar.gz",
+      "size": 44249196,
+      "digest": "sha256:536661086f2f116ab01a835f0f399979c521e719843647832ebf61729696ac07"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-011_darwin_arm64.tar.gz",
+      "size": 41255889,
+      "digest": "sha256:c1379ee26d98e29d9a681739b102d71f545aa299fd55b3e947abde15528e3504"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-011_linux_amd64.tar.gz",
+      "size": 43012875,
+      "digest": "sha256:80dce4aaff3f416f0ceee08aa094d7b0923d2ffa93fbd04059e7406f8bfc4710"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-011_linux_arm64.tar.gz",
+      "size": 38982067,
+      "digest": "sha256:08d0f9865946bd402629d522403cc10e004ba2e912f24b1c662da5023daec251"
+    },
+    {
+      "name": "sub2api_0.2.26-kiro-011_windows_amd64.zip",
+      "size": 43803496,
+      "digest": "sha256:01b4c2578d982911beeef9b969a82835820b1ade0b0d9a640e648d2588efa96d"
+    }
+  ],
+  "ghcr": {
+    "image": "ghcr.io/yyssp/sub2api:0.2.26-kiro-011",
+    "digest": "sha256:9a654f389dbe0d14939634f6037a8d724a1dcb4f34637bd71cc4342f27e92987",
+    "platforms": [
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "latest_same_digest": true,
+    "amd64_revision_label_verified": true,
+    "arm64_revision_label_verified": true
+  },
+  "download_verification": {
+    "asset": "sub2api_0.2.26-kiro-011_darwin_arm64.tar.gz",
+    "sha256": "c1379ee26d98e29d9a681739b102d71f545aa299fd55b3e947abde15528e3504",
+    "matches_checksums": true,
+    "binary_version": "0.2.26-kiro-011",
+    "binary_commit": "53e390b7030be7d834ab6e2d8d31a6f495b62701"
+  },
+  "ci": {
+    "branch_run": 46783635403,
+    "tag_run": 46783790189,
+    "unit_integration": "success",
+    "frontend": "success",
+    "full_lint": "success",
+    "release_helpers": "success",
+    "security_scan": "success",
+    "macos_shell_first_attempt": "platform cancelled without any executed steps",
+    "macos_shell_branch_retry": "queued; attempt 2",
+    "same_shell_checks_local": "all passed"
+  },
+  "push": {
+    "branch": true,
+    "tag": true,
+    "force": false
+  },
+  "deployment_performed": false,
+  "runtime_config_changed": false
+}
