@@ -381,75 +381,16 @@
           </div>
         </section>
 
-        <CacheConfigModule v-if="editing" :title="t('admin.cacheStrategies.modules.title')" :hint="t('admin.cacheStrategies.modules.flowHint')">
-          <p class="text-sm leading-7 text-primary-700 dark:text-primary-300">{{ t('admin.cacheStrategies.modules.flow') }}</p>
-        </CacheConfigModule>
-        <CacheUsageLimitsFields v-if="editing" v-model="editing.config" />
-        <CacheCompensationFields v-if="editing && editing.config.kind !== 'disabled'" v-model="editing.config" />
-        <UsageMultiplierFields v-if="editing?.config.kind === 'usage_multiplier'" v-model="editing.config" />
-        <GeminiCacheStrategyFields v-if="editing?.config.protocol === 'gemini' && editing.config.kind !== 'usage_multiplier'" v-model="editing.config" />
-        <template v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier'">
-        <section v-if="editing" class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700">
-          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.compatibility.title') }}</h3>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.cacheStrategies.compatibility.hint') }}</p>
-          <div class="grid gap-4 md:grid-cols-2">
-            <div v-if="cacheStrategyProtocol(editing.config) === 'anthropic'">
-              <label class="input-label">{{ t('admin.cacheStrategies.compatibility.ttl') }}</label>
-              <Select :model-value="editing.config.reported_ttl_mode ?? ''" :options="reportedTtlModeOptions" @update:model-value="setReportedTtlMode" />
-            </div>
-            <div>
-              <label class="input-label">{{ t('admin.cacheStrategies.compatibility.entryTtl') }}</label>
-              <input v-model.number="editing.config.entry_ttl_seconds" type="number" min="0" max="2592000" class="input" />
-            </div>
-          </div>
-          <button v-if="!editing.config.zero_usage_repair" type="button" class="btn btn-secondary" @click="initializeZeroUsageRepair">{{ t('admin.cacheStrategies.compatibility.configureRepair') }}</button>
-          <div v-if="editing.config.zero_usage_repair" class="grid gap-4 md:grid-cols-2">
-            <div v-for="side in zeroUsageSides" :key="side" class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
-              <label class="flex items-center gap-2 text-sm">
-                <input v-model="editing.config.zero_usage_repair[side].enabled" type="checkbox" class="checkbox" />
-                {{ t(`admin.cacheStrategies.compatibility.${side}`) }}
-              </label>
-              <Select v-model="editing.config.zero_usage_repair[side].fallback" :options="zeroUsageFallbackOptions" />
-              <div class="grid grid-cols-2 gap-3">
-                <label class="input-label">{{ t('admin.cacheStrategies.compatibility.min') }}<input v-model.number="editing.config.zero_usage_repair[side].min_tokens" type="number" min="1" max="1000000" class="input mt-1" /></label>
-                <label class="input-label">{{ t('admin.cacheStrategies.compatibility.max') }}<input v-model.number="editing.config.zero_usage_repair[side].max_tokens" type="number" min="1" max="1000000" class="input mt-1" /></label>
-              </div>
-              <label class="input-label">{{ t('admin.cacheStrategies.compatibility.ratio') }}<input v-model.number="editing.config.zero_usage_repair[side].ratio_percent" type="number" min="0.01" max="10000" step="0.01" class="input mt-1" /></label>
-            </div>
-          </div>
+        <section v-if="editing && editing.config.kind !== 'disabled'" class="space-y-2 border-b border-gray-100 pb-5 dark:border-dark-800">
+          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.modules.flowTitle') }}</p>
+          <p class="text-sm leading-6 text-gray-700 dark:text-gray-300">{{ editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.modules.directFlow') : t('admin.cacheStrategies.modules.flow') }}</p>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.modules.directFlowHint') : t('admin.cacheStrategies.modules.flowHint') }}</p>
         </section>
 
-        <section
-          v-if="editing"
-          class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700"
-        >
-          <div class="flex items-start justify-between gap-4">
-            <div>
-              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-                {{ t("admin.cacheStrategies.form.usagePolicy") }}
-              </h3>
-              <p
-                class="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-dark-400"
-              >
-                {{ t("admin.cacheStrategies.form.usagePolicyHint") }}
-              </p>
-            </div>
-            <Toggle v-model="editing.config.usage.enabled" />
-          </div>
-
-          <div
-            v-if="editing.config.usage.enabled"
-            class="rounded-lg bg-primary-50/60 px-4 py-3 text-xs leading-5 text-primary-800 dark:bg-primary-950/20 dark:text-primary-200"
-          >
-            {{ t("admin.cacheStrategies.form.usageFlow") }}
-            <div class="mt-2">
-              {{ t("admin.cacheStrategies.form.usageExample") }}
-            </div>
-          </div>
-
-          <CacheShapingFields v-model="editing.config" />
-
-          <div v-if="editing.config.usage.enabled">
+        <section v-if="editing && editing.config.kind !== 'disabled'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.form.requestScope') }}</h3>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ editing.config.kind === 'usage_multiplier' ? t('admin.cacheStrategies.form.multiplierScopeHint') : t('admin.cacheStrategies.form.requestScopeHint') }}</p>
+          <div v-if="editing.config.usage.enabled && editing.config.kind !== 'usage_multiplier'">
             <label class="flex items-center gap-2 text-sm">
               <input
                 v-model="editing.config.usage.skip_non_stream_usage_projection"
@@ -469,554 +410,101 @@
             </p>
           </div>
 
-          <details v-if="editing.config.usage.enabled" class="space-y-4">
-            <summary class="cursor-pointer text-sm font-semibold">{{ t('admin.cacheStrategies.form.usagePolicy') }} · {{ t('admin.cacheStrategies.advanced.title') }}</summary>
-          <div class="grid gap-4 xl:grid-cols-2">
-            <div
-              class="space-y-3 rounded-lg bg-gray-50/60 p-4 dark:bg-dark-800/40"
-            >
-              <div>
-                <h4 class="text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t("admin.cacheStrategies.form.usageInput") }}
-                </h4>
-                <p
-                  class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400"
-                >
-                  {{ t("admin.cacheStrategies.form.usageInputHint") }}
-                </p>
-              </div>
-              <label class="input-label">
-                {{ t("admin.cacheStrategies.form.usageMode") }}
-              </label>
-              <Select
-                v-model="editing.config.usage.input.mode"
-                :options="usageModeOptions"
-              />
-              <div
-                v-if="editing.config.usage.input.mode === 'sample_max'"
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageMaxTokens") }}
-                  </label>
-                  <input
-                    v-model.number="editing.config.usage.input.max_tokens"
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-              </div>
-              <div
-                v-if="editing.config.usage.input.mode === 'sample_target'"
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageTargetTokens") }}
-                  </label>
-                  <input
-                    v-model.number="editing.config.usage.input.target_tokens"
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{
-                      t("admin.cacheStrategies.form.usageNormalMaxMultiplier")
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.input.normal_max_multiplier
-                    "
-                    type="number"
-                    class="input"
-                    min="1"
-                    step="0.01"
-                  />
-                </div>
-              </div>
-              <label
-                class="flex items-center justify-between gap-3 rounded-lg bg-white/80 px-3 py-2.5 dark:bg-dark-900/40"
-              >
-                <span class="text-sm text-gray-700 dark:text-gray-200">
-                  {{ t("admin.cacheStrategies.form.moveInputDelta") }}
-                </span>
-                <Toggle
-                  v-model="editing.config.usage.input.move_delta_to_cache_read"
-                />
-              </label>
-            </div>
+          <CacheCompensationFields v-model="editing.config" section="stream" />
+        </section>
 
-            <div
-              class="space-y-3 rounded-lg bg-gray-50/60 p-4 dark:bg-dark-800/40"
-            >
-              <div>
-                <h4 class="text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t("admin.cacheStrategies.form.usageOutput") }}
-                </h4>
-                <p
-                  class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400"
-                >
-                  {{ t("admin.cacheStrategies.form.usageOutputHint") }}
-                </p>
-              </div>
-              <label class="input-label">
-                {{ t("admin.cacheStrategies.form.usageMode") }}
-              </label>
-              <Select
-                v-model="editing.config.usage.output.mode"
-                :options="usageModeOptions"
-              />
-              <div
-                v-if="editing.config.usage.output.mode === 'sample_max'"
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageMaxTokens") }}
-                  </label>
-                  <input
-                    v-model.number="editing.config.usage.output.max_tokens"
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-              </div>
-              <div
-                v-if="editing.config.usage.output.mode === 'sample_target'"
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageTargetTokens") }}
-                  </label>
-                  <input
-                    v-model.number="editing.config.usage.output.target_tokens"
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{
-                      t("admin.cacheStrategies.form.usageNormalMaxMultiplier")
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.output.normal_max_multiplier
-                    "
-                    type="number"
-                    class="input"
-                    min="1"
-                    step="0.01"
-                  />
-                </div>
-              </div>
-              <label class="flex items-center gap-2 text-sm">
-                <input
-                  v-model="editing.config.usage.output_uplift_enabled"
-                  type="checkbox"
-                  class="checkbox"
-                />
-                <span>
-                  {{ t("admin.cacheStrategies.form.outputUpliftEnabled") }}
-                </span>
-              </label>
-              <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">
-                {{ t("admin.cacheStrategies.form.outputUpliftEnabledHint") }}
-              </p>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.outputUpliftMinTokens") }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.output_uplift_min_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="0"
-                    :disabled="!editing.config.usage.output_uplift_enabled"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.outputUpliftPercent") }}
-                  </label>
-                  <input
-                    v-model.number="editing.config.usage.output_uplift_percent"
-                    type="number"
-                    class="input"
-                    min="0"
-                    max="200"
-                    :disabled="!editing.config.usage.output_uplift_enabled"
-                  />
-                </div>
-              </div>
-              <label class="flex items-center gap-2 text-sm">
-                <input
-                  v-model="editing.config.usage.final_output_guard_enabled"
-                  type="checkbox"
-                  class="checkbox"
-                />
-                <span>
-                  {{ t("admin.cacheStrategies.form.finalOutputGuardEnabled") }}
-                </span>
-              </label>
-              <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">
-                {{
-                  t("admin.cacheStrategies.form.finalOutputGuardEnabledHint")
-                }}
-              </p>
-              <div>
-                <label class="input-label">
-                  {{ t("admin.cacheStrategies.form.finalOutputMaxTokens") }}
-                </label>
-                <input
-                  v-model.number="editing.config.usage.final_output_max_tokens"
-                  type="number"
-                  class="input"
-                  min="0"
-                />
-              </div>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="input-label">
-                    {{
-                      t("admin.cacheStrategies.form.finalOutputJitterMinTokens")
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.final_output_jitter_min_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="0"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{
-                      t("admin.cacheStrategies.form.finalOutputJitterMaxTokens")
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.final_output_jitter_max_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="0"
-                  />
-                </div>
-              </div>
-              <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">
-                {{ t("admin.cacheStrategies.form.finalCapJitterHint") }}
-              </p>
-              <p class="text-xs leading-5 text-amber-600 dark:text-amber-400">
-                {{
-                  t(
-                    "admin.cacheStrategies.form.finalCapJitterValidationHint",
-                  )
-                }}
-              </p>
-            </div>
+        <UsageMultiplierFields v-if="editing?.config.kind === 'usage_multiplier'" v-model="editing.config" />
+        <GeminiCacheStrategyFields v-if="editing?.config.protocol === 'gemini' && editing.config.kind !== 'usage_multiplier'" v-model="editing.config" />
+        <CacheUsageFields v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'disabled'" v-model="editing.config" />
 
-            <div
-              class="space-y-3 rounded-lg bg-gray-50/60 p-4 dark:bg-dark-800/40"
-            >
-              <div>
-                <h4 class="text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t("admin.cacheStrategies.form.usageCacheRead") }}
-                </h4>
-                <p
-                  class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400"
-                >
-                  {{ t("admin.cacheStrategies.form.usageCacheReadHint") }}
-                </p>
-              </div>
-              <label class="input-label">
-                {{ t("admin.cacheStrategies.form.usageMode") }}
-              </label>
-              <Select
-                v-model="editing.config.usage.cache_read.mode"
-                :options="usageModeOptions"
-              />
-              <div
-                v-if="editing.config.usage.cache_read.mode === 'sample_max'"
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageMaxTokens") }}
-                  </label>
-                  <input
-                    v-model.number="editing.config.usage.cache_read.max_tokens"
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-              </div>
-              <div
-                v-if="editing.config.usage.cache_read.mode === 'sample_target'"
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageTargetTokens") }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.cache_read.target_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{
-                      t("admin.cacheStrategies.form.usageNormalMaxMultiplier")
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.cache_read.normal_max_multiplier
-                    "
-                    type="number"
-                    class="input"
-                    min="1"
-                    step="0.01"
-                  />
-                </div>
-              </div>
-              <div>
-                <label class="input-label">
-                  {{ t("admin.cacheStrategies.form.finalCacheReadMaxTokens") }}
-                </label>
-                <input
-                  v-model.number="
-                    editing.config.usage.final_cache_read_max_tokens
-                  "
-                  type="number"
-                  class="input"
-                  min="0"
-                />
-              </div>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="input-label">
-                    {{
-                      t(
-                        "admin.cacheStrategies.form.finalCacheReadJitterMinTokens",
-                      )
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.final_cache_read_jitter_min_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="0"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{
-                      t(
-                        "admin.cacheStrategies.form.finalCacheReadJitterMaxTokens",
-                      )
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.final_cache_read_jitter_max_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="0"
-                  />
-                </div>
-              </div>
-              <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">
-                {{ t("admin.cacheStrategies.form.finalCapJitterHint") }}
-              </p>
-              <p class="text-xs leading-5 text-amber-600 dark:text-amber-400">
-                {{
-                  t(
-                    "admin.cacheStrategies.form.finalCapJitterValidationHint",
-                  )
-                }}
-              </p>
-            </div>
-
-            <div
-              class="space-y-3 rounded-lg bg-gray-50/60 p-4 dark:bg-dark-800/40"
-            >
-              <div>
-                <h4 class="text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t("admin.cacheStrategies.form.usageCacheCreation") }}
-                </h4>
-                <p
-                  class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400"
-                >
-                  {{ t("admin.cacheStrategies.form.usageCacheCreationHint") }}
-                </p>
-              </div>
-              <label class="input-label">
-                {{ t("admin.cacheStrategies.form.usageMode") }}
-              </label>
-              <Select
-                v-model="editing.config.usage.cache_creation.mode"
-                :options="usageModeOptions"
-              />
-              <div
-                v-if="editing.config.usage.cache_creation.mode === 'sample_max'"
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageMaxTokens") }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.cache_creation.max_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-              </div>
-              <div
-                v-if="
-                  editing.config.usage.cache_creation.mode === 'sample_target'
-                "
-                class="grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label class="input-label">
-                    {{ t("admin.cacheStrategies.form.usageTargetTokens") }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.cache_creation.target_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="1"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{
-                      t("admin.cacheStrategies.form.usageNormalMaxMultiplier")
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage.cache_creation.normal_max_multiplier
-                    "
-                    type="number"
-                    class="input"
-                    min="1"
-                    step="0.01"
-                  />
-                </div>
-              </div>
-              <div>
-                <label class="input-label">
-                  {{
-                    t("admin.cacheStrategies.form.finalCacheCreationMaxTokens")
-                  }}
-                </label>
-                <input
-                  v-model.number="
-                    editing.config.usage.final_cache_creation_max_tokens
-                  "
-                  type="number"
-                  class="input"
-                  min="0"
-                />
-              </div>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="input-label">
-                    {{
-                      t(
-                        "admin.cacheStrategies.form.finalCacheCreationJitterMinTokens",
-                      )
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage
-                        .final_cache_creation_jitter_min_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="0"
-                  />
-                </div>
-                <div>
-                  <label class="input-label">
-                    {{
-                      t(
-                        "admin.cacheStrategies.form.finalCacheCreationJitterMaxTokens",
-                      )
-                    }}
-                  </label>
-                  <input
-                    v-model.number="
-                      editing.config.usage
-                        .final_cache_creation_jitter_max_tokens
-                    "
-                    type="number"
-                    class="input"
-                    min="0"
-                  />
-                </div>
-              </div>
-              <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">
-                {{ t("admin.cacheStrategies.form.finalCapJitterHint") }}
-              </p>
-              <p class="text-xs leading-5 text-amber-600 dark:text-amber-400">
-                {{
-                  t(
-                    "admin.cacheStrategies.form.finalCapJitterValidationHint",
-                  )
-                }}
-              </p>
-            </div>
+        <section v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_multiplier'" class="space-y-3 border-b border-gray-100 pb-5 dark:border-dark-800">
+          <div>
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.compatibility.ttlSection') }}</h3>
+            <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('admin.cacheStrategies.compatibility.ttlHint') }}</p>
           </div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <label class="block">
+              <span class="input-label">{{ t('admin.cacheStrategies.compatibility.ttl') }}</span>
+              <Select :model-value="editing.config.reported_ttl_mode ?? ''" :options="reportedTtlModeOptions" @update:model-value="setReportedTtlMode" />
+            </label>
+            <label class="block">
+              <span class="input-label">{{ t('admin.cacheStrategies.compatibility.entryTtl') }}</span>
+              <input v-model.number="editing.config.entry_ttl_seconds" type="number" min="0" max="2592000" class="input" />
+            </label>
+          </div>
+          <details class="space-y-3">
+            <summary class="cursor-pointer text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('admin.cacheStrategies.compatibility.legacyTtl') }}</summary>
+            <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('admin.cacheStrategies.compatibility.legacyTtlHint') }}</p>
+            <div class="grid gap-4 md:grid-cols-2">
+<div>
+              <label class="input-label">
+                {{ t("admin.cacheStrategies.form.forcedTtlTier") }}
+              </label>
+              <Select
+                v-model="editing.config.forced_ttl_tier"
+                :options="forcedTtlTierOptions"
+                :disabled="!!editing.config.reported_ttl_mode"
+              />
+              <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">
+                {{ t("admin.cacheStrategies.form.forcedTtlTierHint") }}
+              </p>
+            </div>
+<div>
+              <label class="flex items-center gap-2 text-sm">
+                <input
+                  v-model="editing.config.trust_upstream_ttl_tier"
+                  :disabled="!!editing.config.reported_ttl_mode"
+                  type="checkbox"
+                  class="checkbox"
+                />
+                <span>
+                  {{ t("admin.cacheStrategies.form.trustUpstreamTtlTier") }}
+                </span>
+              </label>
+              <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">
+                {{ t("admin.cacheStrategies.form.trustUpstreamTtlTierHint") }}
+              </p>
+            </div>
+            </div>
           </details>
         </section>
 
-        <section
+        <CacheUsageLimitsFields v-if="editing && editing.config.kind !== 'disabled'" v-model="editing.config" />
+        <details v-if="editing && editing.config.kind !== 'disabled'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+          <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.advanced.compensationControls') }}</summary>
+          <CacheCompensationFields v-model="editing.config" section="compensation" />
+        </details>
+        <details v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'disabled' && editing.config.kind !== 'usage_multiplier'" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+          <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.advanced.strategyControls') }}</summary>
+          <CacheShapingFields v-model="editing.config" />
+        </details>
+        <template v-if="editing && cacheStrategyProtocol(editing.config) === 'anthropic' && editing.config.kind !== 'usage_multiplier' && editing.config.kind !== 'disabled'">
+        <details v-if="editing" class="space-y-4 border-b border-gray-100 pb-5 dark:border-dark-800">
+          <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.cacheStrategies.compatibility.title') }}</summary>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('admin.cacheStrategies.compatibility.hint') }}</p>
+          <button v-if="!editing.config.zero_usage_repair" type="button" class="btn btn-secondary" @click="initializeZeroUsageRepair">{{ t('admin.cacheStrategies.compatibility.configureRepair') }}</button>
+          <div v-if="editing.config.zero_usage_repair" class="grid gap-4 md:grid-cols-2">
+            <div v-for="side in zeroUsageSides" :key="side" class="space-y-3 border-t border-gray-100 pt-3 dark:border-dark-800">
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="editing.config.zero_usage_repair[side].enabled" type="checkbox" class="checkbox" />
+                {{ t(`admin.cacheStrategies.compatibility.${side}`) }}
+              </label>
+              <Select v-model="editing.config.zero_usage_repair[side].fallback" :options="zeroUsageFallbackOptions" />
+              <div class="grid grid-cols-2 gap-3">
+                <label class="input-label">{{ t('admin.cacheStrategies.compatibility.min') }}<input v-model.number="editing.config.zero_usage_repair[side].min_tokens" type="number" min="1" max="1000000" class="input mt-1" /></label>
+                <label class="input-label">{{ t('admin.cacheStrategies.compatibility.max') }}<input v-model.number="editing.config.zero_usage_repair[side].max_tokens" type="number" min="1" max="1000000" class="input mt-1" /></label>
+              </div>
+              <label class="input-label">{{ t('admin.cacheStrategies.compatibility.ratio') }}<input v-model.number="editing.config.zero_usage_repair[side].ratio_percent" type="number" min="0.01" max="10000" step="0.01" class="input mt-1" /></label>
+            </div>
+          </div>
+        </details>
+
+        <details
           v-if="editing"
           class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700"
         >
-          <div>
-            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t("admin.cacheStrategies.form.behavior") }}
-            </h3>
-            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-              {{ t("admin.cacheStrategies.form.behaviorHint") }}
-            </p>
-          </div>
+          <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t("admin.cacheStrategies.form.behavior") }}</summary>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t("admin.cacheStrategies.form.behaviorHint") }}</p>
 
           <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div>
@@ -1145,21 +633,14 @@
               </p>
             </div>
           </div>
-        </section>
+        </details>
 
         <details
           v-if="editing"
           class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700"
         >
           <summary class="cursor-pointer text-sm font-semibold">{{ t("admin.cacheStrategies.form.limits") }}</summary>
-          <div>
-            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t("admin.cacheStrategies.form.limits") }}
-            </h3>
-            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-              {{ t("admin.cacheStrategies.form.limitsHint") }}
-            </p>
-          </div>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t("admin.cacheStrategies.form.limitsHint") }}</p>
 
           <CacheConfigModule :title="t('admin.cacheStrategies.modules.candidate')" :hint="t('admin.cacheStrategies.modules.candidateHint')">
             <div class="grid gap-4 md:grid-cols-2">
@@ -1209,7 +690,7 @@
             </div>
             </div>
           </CacheConfigModule>
-          <CacheConfigModule :title="t('admin.cacheStrategies.modules.lifetime')" :hint="t('admin.cacheStrategies.modules.stateHint')">
+          <CacheConfigModule :title="t('admin.cacheStrategies.modules.stateLifetime')" :hint="t('admin.cacheStrategies.modules.stateHint')">
             <div class="grid gap-4 md:grid-cols-2">
 <div>
               <label class="input-label">
@@ -1239,35 +720,6 @@
               />
               <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">
                 {{ t("admin.cacheStrategies.form.hourTtlSecondsHint") }}
-              </p>
-            </div>
-<div>
-              <label class="input-label">
-                {{ t("admin.cacheStrategies.form.forcedTtlTier") }}
-              </label>
-              <Select
-                v-model="editing.config.forced_ttl_tier"
-                :options="forcedTtlTierOptions"
-                :disabled="!!editing.config.reported_ttl_mode"
-              />
-              <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">
-                {{ t("admin.cacheStrategies.form.forcedTtlTierHint") }}
-              </p>
-            </div>
-<div>
-              <label class="flex items-center gap-2 text-sm">
-                <input
-                  v-model="editing.config.trust_upstream_ttl_tier"
-                  :disabled="!!editing.config.reported_ttl_mode"
-                  type="checkbox"
-                  class="checkbox"
-                />
-                <span>
-                  {{ t("admin.cacheStrategies.form.trustUpstreamTtlTier") }}
-                </span>
-              </label>
-              <p class="mt-1 text-xs leading-4 text-gray-500 dark:text-dark-400">
-                {{ t("admin.cacheStrategies.form.trustUpstreamTtlTierHint") }}
               </p>
             </div>
             </div>
@@ -1410,18 +862,12 @@
           </CacheConfigModule>
         </details>
 
-        <section
+        <details
           v-if="editing"
           class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700"
         >
-          <div>
-            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t("admin.cacheStrategies.form.segments") }}
-            </h3>
-            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-              {{ t("admin.cacheStrategies.form.segmentsHint") }}
-            </p>
-          </div>
+          <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">{{ t("admin.cacheStrategies.form.segments") }}</summary>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t("admin.cacheStrategies.form.segmentsHint") }}</p>
 
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
@@ -1531,21 +977,14 @@
               }}
             </p>
           </div>
-        </section>
+        </details>
 
         <details
           v-if="editing"
           class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700"
         >
           <summary class="cursor-pointer text-sm font-semibold">{{ t("admin.cacheStrategies.form.creationControl") }}</summary>
-          <div>
-            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t("admin.cacheStrategies.form.creationControl") }}
-            </h3>
-            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-              {{ t("admin.cacheStrategies.form.creationControlHint") }}
-            </p>
-          </div>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t("admin.cacheStrategies.form.creationControlHint") }}</p>
 
           <div
             class="flex items-center justify-between gap-4 rounded-lg bg-gray-50/60 px-3 py-2.5 dark:bg-dark-800/40"
@@ -1641,7 +1080,7 @@
                 }}
               </p>
             </div></div></CacheConfigModule>
-            <CacheConfigModule :title="t('admin.cacheStrategies.modules.candidate')" :hint="t('admin.cacheStrategies.modules.writeHint')"><div class="grid gap-4 md:grid-cols-2"><div>
+            <CacheConfigModule :title="t('admin.cacheStrategies.modules.eventBudget')" :hint="t('admin.cacheStrategies.modules.writeHint')"><div class="grid gap-4 md:grid-cols-2"><div>
               <label class="input-label">
                 {{ t("admin.cacheStrategies.form.maxCreationTokensPerEvent") }}
               </label>
@@ -1661,7 +1100,7 @@
                 }}
               </p>
             </div></div></CacheConfigModule>
-            <CacheConfigModule :title="t('admin.cacheStrategies.modules.state')" :hint="t('admin.cacheStrategies.modules.creationHint')"><div class="grid gap-4 md:grid-cols-2"><div>
+            <CacheConfigModule :title="t('admin.cacheStrategies.modules.windowBudget')" :hint="t('admin.cacheStrategies.modules.creationHint')"><div class="grid gap-4 md:grid-cols-2"><div>
               <label class="input-label">
                 {{
                   t("admin.cacheStrategies.form.creationBudgetWindowSeconds")
@@ -1796,6 +1235,7 @@ import UsageMultiplierFields from "@/components/admin/UsageMultiplierFields.vue"
 import CacheCompensationFields from "@/components/admin/CacheCompensationFields.vue";
 import CacheUsageLimitsFields from "@/components/admin/CacheUsageLimitsFields.vue";
 import { cacheStrategyProtocol, configureCacheProtocol, filterCacheStrategyPlatforms, geminiCacheKinds } from "./cacheStrategyProtocols";
+import CacheUsageFields from "@/components/admin/CacheUsageFields.vue";
 import CacheConfigModule from "@/components/admin/CacheConfigModule.vue";
 import CacheShapingFields from "@/components/admin/CacheShapingFields.vue";
 import groupsAPI from "@/api/admin/groups";
@@ -1965,24 +1405,6 @@ const dynamicContentModeOptions = computed(() => [
   },
 ]);
 
-const usageModeOptions = computed(() => [
-  {
-    value: "raw",
-    label: t("admin.cacheStrategies.usageModes.raw"),
-  },
-  {
-    value: "preserve",
-    label: t("admin.cacheStrategies.usageModes.preserve"),
-  },
-  {
-    value: "sample_max",
-    label: t("admin.cacheStrategies.usageModes.sampleMax"),
-  },
-  {
-    value: "sample_target",
-    label: t("admin.cacheStrategies.usageModes.sampleTarget"),
-  },
-]);
 
 const columns = computed<Column[]>(() => [
   {

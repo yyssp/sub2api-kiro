@@ -1,21 +1,21 @@
 export default {
   cacheStrategies: {
     compensation: {
-      "title": "Post-strategy compensation",
-      "hint": "Runs after strategy shaping and respects existing final limits. A multiplier of 1 preserves the value. Truly empty replies remain free.",
+      "title": "Compensation after shaping",
+      "hint": "Strategy shaping runs first, followed by these multipliers and cost top-up, then configured final caps. A multiplier of 1 preserves the value; truly empty replies remain free.",
       "enabled": "Enable independent compensation",
       "applyTo": "Apply to",
       "all": "Streaming and non-streaming",
       "stream": "Streaming only",
       "non_stream": "Non-streaming only",
-      "cache": "Cache compensation · independent buckets",
+      "cache": "Cache read/write multipliers",
       "read": "Cache read multiplier",
       "write": "Cache write multiplier",
-      "output": "Conditional output compensation",
+      "output": "Conditional output uplift",
       "threshold": "Apply at or above this output token count (0 disables)",
       "multiplier": "Additional output multiplier",
       "floor": "Enable catalog cost floor",
-      "floorHint": "Target = repaired original catalog cost × (1 + margin). Only eligible input/cache buckets are adjusted. Plus and stable segments do not top up cached usage when the original usage has cache buckets. Model and final limits take precedence.",
+      "floorHint": "Target cost = repaired upstream usage priced at catalog rates × (1 + margin). Only eligible input or cache fields are adjusted; final caps take precedence.",
       "margin": "Cost floor margin (%)",
       "streamTitle": "Stream failure recovery",
       "streamHint": "message_start and ping are metadata. Retry is allowed before meaningful output; delivered content is never joined to a retry. Applies to native Anthropic passthrough.",
@@ -23,19 +23,25 @@ export default {
       "timeout": "First meaningful output timeout (seconds, 0 disables)"
 },
     modules: {
+      "windowBudget": "Cache write budget over time",
+      "eventBudget": "Cache write allowance per response",
+      "stateLifetime": "Local cache expiry",
+      "directFlowHint": "The current multiplier strategy needs no session or cache hit. Missing-usage repair and optional compensation still apply. Thresholds currently support greater-than only.",
+      "directFlow": "Read upstream usage and repair missing values → Per-field thresholds and multipliers → Optional compensation → Final limits → Reported usage",
+      "flowTitle": "How these settings run",
       "title": "Relationships and execution order",
-      "flow": "Eligibility and content → Prefix state → Candidate usage → Sampling / Plus → Final bounds → Protocol output",
-      "flowHint": "Controls within each module work together. Candidate bounds, sampling and final limits serve different stages. Disabling a module keeps its values.",
+      "flow": "Request scope and content → Base cache usage → Input, output and cache adjustments → Optional compensation → Final limits → Reported usage",
+      "flowHint": "Scope and content determine the starting usage. Ratios, sampling and compensation adjust it; final limits cap the result. Disabling a setting preserves its values.",
       "content": "Cache content and session",
       "contentHint": "Select content eligible for the continuous prefix, then isolate state by scope.",
       "state": "Local state and capacity",
       "stateHint": "State lifetime affects future hits. Entry and memory limits control eviction, independently of the reported 5m / 1h billing tier.",
-      "candidate": "Candidate input and coverage",
+      "candidate": "Cache coverage and starting thresholds",
       "candidateHint": "These controls apply before splitting and shaping. Final total input limits still apply afterwards.",
-      "sampling": "Field sampling",
+      "sampling": "Input, output and cache usage",
       "samplingHint": "Sampling changes the distribution; a final cap truncates it. Sampling runs before final bounds.",
-      "final": "Final field limits and output uplift",
-      "finalHint": "Field limits work with the final total input budget. Disabling output protection also disables its uplift and field cap. Model and strategy budgets follow the shaping mode.",
+      "final": "Output uplift and per-field limits",
+      "finalHint": "Field caps and final strategy limits both participate in processing. Disabling output protection disables the output uplift and output field cap here; independent strategy caps continue to follow their strategy rules.",
       "hit": "Read targets for existing hits",
       "cost": "Cost floor and top-up",
       "costHint": "Top-up respects final caps and creation frequency. Bounded mode may carry unpaid deficit across successful requests.",
@@ -49,17 +55,21 @@ export default {
       "writeDisposition": "Suppressed creation handling",
       "writeHint": "Creation frequency decides whether writing is allowed, then suppressed tokens are moved to input, reads, or dropped.",
       "profileHint": "Multiplier and ratio jitter run before the nonzero floor, cap and cap deduction. Request classes retain independent profiles.",
-      "qualification": "Cache eligibility and cold requests",
+      "qualification": "Streaming, non-streaming and first-request rules",
       "lifetime": "TTL source and billing tier",
-      "scale": "Input scaling and cap deduction",
-      "creation": "Creation frequency and budget",
+      "scale": "Long-input amplification and cap variation",
+      "creation": "Write intervals and starting thresholds",
       "creationHint": "Eligibility, interval and success count decide whether writing is allowed. Event and window budgets constrain a request and a time window separately."
 },
     compatibility: {
-      "title": "Cache lifetime and zero usage protection",
-      "hint": "Reported TTL is independent of local cache lifetime. Actual content is estimated first; fallbacks only apply when estimation is insufficient. Input remains positive and truly empty replies remain free, including when additional fallbacks are off.",
+      "legacyTtlHint": "Only applies when the selector above uses legacy rules. An explicit follow or force mode takes precedence and disables these two controls.",
+      "legacyTtl": "Legacy duration rules (existing configurations)",
+      "ttlHint": "Reported write duration selects the 5-minute or 1-hour write bucket. Local entry lifetime determines whether the next request can hit local state. The upstream controls its actual cache duration independently.",
+      "ttlSection": "Cache duration",
+      "title": "Repair missing upstream usage (advanced)",
+      "hint": "Zero usage is first estimated from request or response content. These settings provide an additional fallback when estimates are insufficient. Input and meaningful output retain nonzero protection; truly empty replies remain free.",
       "ttl": "Reported cache write TTL",
-      "entryTtl": "Cache entry lifetime cap (seconds; 0 uses existing rules)",
+      "entryTtl": "Local entry lifetime (seconds, 0 uses advanced settings)",
       "configureRepair": "Configure zero usage fallbacks",
       "input": "Input fallback",
       "output": "Output fallback (requires actual response content)",
@@ -82,10 +92,10 @@ export default {
 },
     multiplier: {
       "title": "Direct usage multiplier",
-      "hint": "Multiply raw upstream usage fields above their own thresholds, with no session, cache-hit or cold/hot checks. Apply the multiplier to the whole field only when its raw value strictly exceeds the threshold, then round. Model, request and final usage limits still apply.",
+      "hint": "Set a threshold and multiplier for input, output, cache reads and cache writes separately. When a field is strictly greater than its threshold, the entire value is multiplied and rounded; optional compensation and final limits follow.",
       "threshold": "Threshold (tokens, strictly above)",
       "factor": "Multiplier",
-      "help": "1 = unchanged; 1.5 = increase 50%; 0.5 = decrease 50%. Input and meaningful output have a final minimum of 1, even with multiplier 0. Cache reads and writes may be cleared. Zero upstream output is estimated from content; truly empty replies are not billed.",
+      "help": "1 = unchanged; 1.5 = 50% higher; 0.5 = 50% lower. The current implementation repairs missing usage and keeps input and meaningful output at least 1. Cache reads and writes may become zero.",
       "example": "Example: output threshold 1,000 and multiplier 1.5 leaves 1,000 unchanged and turns 1,200 into 1,800.",
       "enabled": "Enable usage multipliers",
       "input": "Uncached input",
@@ -100,14 +110,14 @@ export default {
       partialSave: "Strategy settings were saved, but group bindings failed. Retry to update the same strategy.",
       bindingsLoadFailed: "Could not load group bindings. Saving is paused to preserve existing bindings. Close and reopen the editor.",
     "limits": "Final usage limits",
-    "limitsHint": "0 reads the model catalog; unknown models fall back to 200k context and 64k output. Uncached input, reads and writes share the input budget. The smallest model, request and policy limits take precedence over multipliers, sampling and cost floors. Zero-usage repair and the minimum of 1 for input and meaningful output also apply to disabled, skipped and Plus raw projection.",
-    "inputLimit": "Total input limit (0 = automatic)",
-    "outputLimit": "Output limit (0 = automatic)",
-    "defaultsHint": "Complete defaults are filled in even without a template. Advanced options are optional. The top-level preserve-upstream switch is authoritative."
+    "limitsHint": "0 adds no cap for this setting; internal absolute limits still apply. External cache shaping caps the combined uncached input, cache reads and cache writes proportionally. Native local caching applies the input cap to uncached input only. Output is capped separately. Per-field caps and strategy-specific rules also apply.",
+    "inputLimit": "Total input cap (tokens, 0 adds no limit)",
+    "outputLimit": "Output cap (tokens, 0 adds no limit)",
+    "defaultsHint": "Sampling and multipliers run before these caps. Disabled shaping, skipped shaping and original-value modes retain usage according to their strategy rules."
 },
 
     protocols: {
-      usage_multiplierHint: "Multiply raw upstream usage fields above their own thresholds, with no session, cache-hit or cold/hot checks. Apply the multiplier to the whole field only when its raw value strictly exceeds the threshold, then round. Model, request and final usage limits still apply.",
+      usage_multiplierHint: "Set a threshold and multiplier for input, output, cache reads and cache writes separately. When a field is strictly greater than its threshold, the entire value is multiplied and rounded; optional compensation and final limits follow.",
     "uncached_input_max_tokens": "Uncached input restore upper bound",
     "reported_input_min_tokens": "Minimum total input (subject to final limits)",
     "final_cache_read_jitter_min_tokens": "Minimum read cap deduction",
@@ -127,8 +137,8 @@ export default {
       "all": "All platforms",
       "hint": "Policies match the platform assigned to a group. Only platforms with cache shaping support are listed. Existing policies default to Anthropic.",
       "noCreationShort": "No generation write bucket",
-      "geminiHint": "Gemini: input excludes cached tokens; cache reads use cachedContentTokenCount; output includes candidates and thoughts. promptTokenCount = input + reads. Generation usage has no cache-write tokens. Explicit cache storage retains existing token-hour billing and authoritative reads.",
-      "usage": "Gemini usage controls",
+      "geminiHint": "Gemini input consists of uncached input and cache reads; output includes answers and thoughts. Generated responses have no cache write tokens, so only three fields are configured. The upstream bills explicit cache storage separately.",
+      "usage": "Input, output and cache usage",
       "input": "Uncached input",
       "cache_read": "Cache reads",
       "output": "Output including thoughts",
@@ -175,15 +185,18 @@ export default {
       "outputUplift": "Output uplift (%)"
 },
     advanced: {
-      "title": "Additional cache shaping",
+      "fieldRules": "Detailed field rules",
+      "compensationControls": "Usage compensation and minimum cost (advanced)",
+      "strategyControls": "Hit, multiplier and session rules (advanced)",
+      "title": "Cache shaping methods",
       "stable_segment_cache": "Stable segment cache",
       "stable_segment_cacheHint": "Track stable tools, system and history prefixes with a history window, uncached input range, minimum segment size and incremental writes.",
-      "prefix_tool_plus": "Prefix tracking Plus",
+      "prefix_tool_plus": "Prefix cache + independent multipliers",
       "prefix_tool_plusHint": "Shape four fields independently with stream and small-request profiles; creation frequency uses amplified writes.",
-      "bounded_high_cache": "Bounded high cache",
+      "bounded_high_cache": "High cache with limits first",
       "bounded_high_cacheHint": "Keep final field bounds authoritative and carry uncompensated cost across successful requests.",
-      "strictStream": "Strict cache eligibility for streams",
-      "strictNonStream": "Strict cache eligibility for non-streaming",
+      "strictStream": "Streaming: check client cache markers and minimum input",
+      "strictNonStream": "Non-streaming: check client cache markers and minimum input",
       "coldGuard": "Constrain cold usage to real input",
       "stateTTL": "State lifetime (seconds; 0 keeps legacy behavior)",
       "eligibilityHint": "Strict checks require a client cache marker and the model minimum input. Ineligible requests preserve upstream usage. State lifetime is separate from displayed 5m/1h and is capped at 300 seconds.",
@@ -279,32 +292,36 @@ export default {
     descriptionPlaceholder:
       "Describe the groups or scenarios this policy is for",
     form: {
+      capVariation: "Cap variation on overflow (advanced)",
+      "multiplierScopeHint": "Multipliers apply to streaming and non-streaming responses. Native Anthropic streaming has separate retry and first-output timeout settings.",
+      "requestScopeHint": "Both response types use shaping by default. Non-streaming responses may preserve upstream usage. Stream recovery separately controls retries and first-output timeout.",
+      "requestScope": "Streaming and non-streaming",
       basic: "Basic information",
       basicHint: "The name and status are shown in the strategy list.",
-      usagePolicy: "Usage reporting policy",
+      usagePolicy: "Input, output and cache usage",
       usagePolicyHint:
-        "Controls the four values returned to Claude Code: input, output, cache read, and cache creation. It shapes usage only and does not change the request sent upstream.",
+        "Set input, output, cache reads and cache writes separately. These settings do not change upstream request content.",
       usageFlow:
         "Order: read upstream usage, merge local cache hit/creation evidence, then apply the four policies below. When input is reduced, the delta is assigned to cache read when hit evidence exists or cache creation otherwise.",
       usageExample:
         "Example: total input 10,000 with 7,000 cache-read and 2,000 cache-creation tokens produces Claude input=1,000, cache_read=7,000, cache_creation=2,000; OpenAI reports total input=10,000.",
-      usageInput: "Input tokens (input_tokens)",
+      usageInput: "Input (uncached)",
       usageInputHint:
         "The uncached input portion for Claude. OpenAI-compatible responses add cache read/create back into the total input.",
-      usageOutput: "Output tokens (output_tokens)",
+      usageOutput: "Output",
       usageOutputHint:
         "Controls output tokens returned in the response, with raw, maximum, or target-based reporting plus optional uplift and final cap.",
-      usageCacheRead: "Cache read (cache_read_input_tokens)",
+      usageCacheRead: "Cache read",
       usageCacheReadHint:
         "Tokens served from an already cached stable prefix, based on local evidence or upstream cached-token metadata.",
-      usageCacheCreation: "Cache creation (cache_creation_input_tokens)",
+      usageCacheCreation: "Cache write",
       usageCacheCreationHint:
         "Tokens written into the stable prefix during this request. Creation frequency and budget remain controlled below.",
       usageMode: "Reporting mode",
-      moveInputDelta: "Move reduced input delta into cache usage",
-      usageMaxTokens: "Maximum tokens",
-      usageTargetTokens: "Target tokens",
-      usageNormalMaxMultiplier: "Normal maximum multiplier",
+      moveInputDelta: "Allocate reduced input to cache reads / writes",
+      usageMaxTokens: "Sampling cap (tokens)",
+      usageTargetTokens: "Sampling target (tokens)",
+      usageNormalMaxMultiplier: "Maximum multiple of the target",
       outputUpliftEnabled: "Enable output uplift",
       outputUpliftEnabledHint:
         "When off, neither the threshold nor the percent applies. Values are kept, so re-enabling needs no retyping.",
@@ -328,19 +345,19 @@ export default {
         "Recommended: keep the lower bound meaningfully below the cap and the upper bound below the cap. Otherwise normalization scales the range and narrows the variation at the cap.",
       finalCapJitterValidationError:
         "Invalid cap jitter range: the upper bound must be greater than the lower bound, and the lower bound must be below the final cap. Disable jitter when the final cap is 1.",
-      skipNonStreamUsageProjection: "Skip usage projection for non-streaming",
+      skipNonStreamUsageProjection: "Non-streaming: preserve upstream usage",
       skipNonStreamUsageProjectionHint:
-        "Non-streaming responses carry complete upstream usage. Enable this to pass it through untouched instead of applying cache shaping. Streaming responses are unaffected.",
-      behavior: "Cache hit and creation behavior (advanced)",
+        "Skips cache shaping for non-streaming responses. Existing missing-usage repair still applies. Streaming continues to use this strategy.",
+      behavior: "Cache scope, ratios and sessions (advanced)",
       behaviorHint:
         "These settings control how local cache evidence is produced, not the final usage values. Set input/output/read/create reporting in the Usage reporting policy section above.",
-      limits: "Cache resources and lifecycle (advanced)",
+      limits: "Cache capacity, expiry and input amplification (advanced)",
       limitsHint:
         "Controls cache capacity, token limits, and expiration; it does not replace the four usage policies above.",
-      segments: "Cache content scope (advanced)",
+      segments: "Content included in cache (advanced)",
       segmentsHint:
         "Choose which request content can enter the stable cache prefix.",
-      creationControl: "Creation frequency controls (advanced)",
+      creationControl: "Cache write intervals and budgets (advanced)",
       creationControlHint:
         "Limits when new cache entries may be created; it does not change cache reads.",
       bindings: "Group bindings",
@@ -348,19 +365,19 @@ export default {
         "One strategy can be bound to multiple groups; groups use the shared policy.",
       cacheNamespaceHint:
         'Cache namespaces are isolated by group, session, strategy revision, and protocol by default (scope "group + session"), so switching accounts within a session still hits the existing prefix. Choosing "group + account + session" adds per-account isolation, which starts a new cache on every account switch.',
-      coverageRatio: "Cache-evidence coverage ratio",
+      coverageRatio: "Cacheable content ratio",
       coverageRatioHint:
         "The share of the stable prefix eligible for caching; lowering it reduces both later reads and writes.",
-      usageRatio: "Cache-evidence total ratio",
+      usageRatio: "Shared cache read/write ratio",
       usageRatioHint:
         "Scales reported cache-read/create evidence; it mainly changes usage numbers, not tracker capacity.",
-      ratioMode: "Cache-evidence ratio mode",
+      ratioMode: "Read/write ratio settings",
       ratioModeHint:
         "Uniform applies one ratio to read and creation; independent lets you control them separately.",
-      readRatio: "Read-evidence ratio",
+      readRatio: "Cache read ratio",
       readRatioHint:
         "Only used in independent mode; lowering it reduces reported cache_read without deleting cached prefixes.",
-      creationRatio: "Creation-evidence ratio",
+      creationRatio: "Cache write ratio",
       creationRatioHint:
         "Only used in independent mode; lowering it reduces reported cache_creation, not the hard write limit.",
       breakpointMode: "Breakpoint mode",
@@ -379,10 +396,10 @@ export default {
       maxCreationTokens: "Maximum creation tokens per request",
       maxCreationTokensHint:
         "Hard cap on the real prefix added by one request; distinct from the final usage write cap.",
-      defaultTtlSeconds: "Default TTL (seconds)",
+      defaultTtlSeconds: "Local expiry for regular cache (seconds)",
       defaultTtlSecondsHint:
         "Lifetime of ordinary cache breakpoints; after expiry the next request must create them again.",
-      hourTtlSeconds: "1-hour TTL (seconds)",
+      hourTtlSeconds: "Local expiry for 1-hour cache (seconds)",
       hourTtlSecondsHint:
         "Lifetime for breakpoints marked as one-hour; it must be at least the default TTL and remains system-bounded.",
       forcedTtlTier: "Forced reporting tier",
@@ -436,7 +453,7 @@ export default {
       allowDerivedSession: "Allow derived sessions",
       allowDerivedSessionHint:
         "Creates a derived scope when the request has no session id; this covers more traffic but weakens boundaries.",
-      preserveUpstreamCacheUsage: "Prefer upstream cache usage",
+      preserveUpstreamCacheUsage: "Preserve upstream cache usage first",
       incrementalCreation: "Enable incremental creation",
       incrementalCreationHint:
         "Allows new stable prefixes after a hit; disabling it stops additions without deleting existing reads.",
@@ -452,7 +469,7 @@ export default {
       cacheToolResults: "Cache tool results",
       cacheToolResultsHint:
         "Tool results enter the stable prefix; dynamic IDs, timestamps, and similar fields can cause repeated creation.",
-      creationControlEnabled: "Enable creation throttling",
+      creationControlEnabled: "Limit cache write frequency and budgets",
       creationControlScopeMode: "Creation control scope",
       creationControlConversationModel: "Conversation + model (shared across credentials)",
       creationControlCredentialConversationModel: "Credential + conversation + model",
@@ -461,22 +478,22 @@ export default {
       creationControlExpireAfterIdleSecondsHint: "After this idle time since a successful request, reset creation spacing, pending tokens, window budget and cost deficit. 0 disables idle expiry; maximum 30 days.",
       creationControlEnabledHint:
         "Controls creation frequency, per-event release, and window budget; it does not limit existing cache reads.",
-      minCreationDeltaTokens: "Minimum creation delta tokens",
+      minCreationDeltaTokens: "Tokens accumulated before a write",
       minCreationDeltaTokensHint:
         "Attempts below this delta wait and can accumulate for a later release; larger values usually mean fewer writes.",
-      minSuccessfulRequestsBetween: "Successful requests between creations",
+      minSuccessfulRequestsBetween: "Successful requests required between writes",
       minSuccessfulRequestsBetweenHint:
         "Successful requests required between creation releases; intervening requests may still read cache.",
-      minCreationIntervalSeconds: "Minimum creation interval (seconds)",
+      minCreationIntervalSeconds: "Minimum write interval (seconds)",
       minCreationIntervalSecondsHint:
         "Shortest time between creation releases; rapid requests are more likely to be suppressed.",
-      maxCreationTokensPerEvent: "Maximum creation tokens per event",
+      maxCreationTokensPerEvent: "Reported cache write cap per response",
       maxCreationTokensPerEventHint:
         "Maximum creation value released to usage for one event; use the per-request limit as well to cap real additions.",
-      creationBudgetWindowSeconds: "Creation budget window (seconds)",
+      creationBudgetWindowSeconds: "Write budget window (seconds)",
       creationBudgetWindowSecondsHint:
         "Length of the window used to count creation budget; the budget is recalculated after the window ends.",
-      maxCreationTokensPerWindow: "Maximum creation tokens per window",
+      maxCreationTokensPerWindow: "Cache write token budget per window",
       maxCreationTokensPerWindowHint:
         "Total creation allowed to be released in one window; once exhausted, creation may be zero while reads remain.",
     },

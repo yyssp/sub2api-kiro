@@ -82,7 +82,7 @@ const profiles = computed<Array<{ key: string; value: CacheShapingProfile }>>(()
       </CacheConfigModule>
       <CacheConfigModule v-for="profile in profiles" :key="profile.key" :title="label(profile.key)" :hint="module('profileHint')">
         <div class="grid gap-4 lg:grid-cols-2">
-          <fieldset v-for="field in fields" :key="field" class="min-w-0 rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
+          <fieldset v-for="field in fields" :key="field" class="min-w-0 space-y-2 border-b border-gray-100 pb-4 dark:border-dark-800">
             <legend class="px-1 text-sm font-semibold">{{ label(field) }}</legend>
             <div class="grid gap-3 sm:grid-cols-2"><label v-for="key in shapingKeys" :key="key" class="text-xs leading-5">{{ label(key) }}<input v-model.number="profile.value[field][key]" :data-profile="profile.key" :data-bucket="field" :data-shaping-field="key" type="number" min="0" :step="key === 'multiplier' || key === 'jitter_ratio' ? 0.01 : 1" class="input mt-1 w-full" /></label></div>
           </fieldset>

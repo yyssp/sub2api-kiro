@@ -5,7 +5,7 @@ const config = defineModel<CacheStrategyConfig>({ required: true })
 const { t } = useI18n()
 </script>
 <template>
-  <section v-if="config.limits" class="space-y-3 rounded-lg bg-gray-50 p-4 dark:bg-dark-800">
+  <section v-if="config.limits" class="space-y-3 border-b border-gray-100 pb-5 dark:border-dark-800">
     <h3 class="text-sm font-semibold">{{ t('admin.cacheStrategies.audit.limits') }}</h3>
     <p class="text-xs leading-5 text-gray-500">{{ t('admin.cacheStrategies.audit.limitsHint') }}</p>
     <div class="grid gap-4 md:grid-cols-2">

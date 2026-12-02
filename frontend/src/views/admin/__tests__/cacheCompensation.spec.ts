@@ -34,3 +34,17 @@ describe('post-strategy compensation controls', () => {
   expect(next.stream).toEqual({pre_output_retry_enabled:false,first_output_timeout_seconds:0})
  })
 })
+
+
+it('separates stream controls without hiding Anthropic cache write compensation', () => {
+ const config=createDefaultCacheStrategyConfig('prefix')
+ config.compensation={enabled:true,apply_to:'all',cache_read_multiplier:1.2,cache_creation_multiplier:1.3,output_threshold_tokens:2000,output_multiplier:1.4,cost_floor_enabled:false,cost_floor_margin_percent:0}
+ const compensation=mount(CacheCompensationFields,{props:{modelValue:config,section:'compensation'}})
+ expect(compensation.text()).toContain('admin.cacheStrategies.compensation.write')
+ expect(compensation.text()).not.toContain('admin.cacheStrategies.compensation.streamTitle')
+ const stream=mount(CacheCompensationFields,{props:{modelValue:config,section:'stream'}})
+ expect(stream.text()).toContain('admin.cacheStrategies.compensation.streamTitle')
+ expect(stream.text()).not.toContain('admin.cacheStrategies.compensation.enabled')
+ expect(config.compensation.cache_creation_multiplier).toBe(1.3)
+ compensation.unmount();stream.unmount()
+})
