@@ -2078,6 +2078,9 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 				c.Set(service.OpsSkipPassthroughKey, true)
 			}
 
+			if rule.PassthroughBody && failoverErr.WriteKiroPublicErrorResponse(c, respCode, streamStarted) {
+				return
+			}
 			h.handleStreamingAwareError(c, respCode, "upstream_error", msg, streamStarted)
 			return
 		}

@@ -442,7 +442,7 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 	}
 
 	// 非 failover 错误也支持错误透传规则匹配。
-	if status, errType, errMsg, matched := applyErrorPassthroughRule(
+	if status, errType, errMsg, rule, matched := applyErrorPassthroughRuleWithRule(
 		c,
 		account.Platform,
 		resp.StatusCode,
@@ -451,7 +451,10 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 		"upstream_error",
 		"Upstream request failed",
 	); matched {
-		writeGatewayErrorResponse(c, status, errType, errMsg)
+		if rule == nil || !rule.PassthroughBody ||
+			!writeKiroPublicErrorResponse(c, status, parseKiroPublicError(account, body), false) {
+			writeGatewayErrorResponse(c, status, errType, errMsg)
+		}
 
 		summary := upstreamMsg
 		if summary == "" {
@@ -618,7 +621,7 @@ func (s *GatewayService) handleRetryExhaustedError(ctx context.Context, resp *ht
 		)
 	}
 
-	if status, errType, errMsg, matched := applyErrorPassthroughRule(
+	if status, errType, errMsg, rule, matched := applyErrorPassthroughRuleWithRule(
 		c,
 		account.Platform,
 		resp.StatusCode,
@@ -627,7 +630,10 @@ func (s *GatewayService) handleRetryExhaustedError(ctx context.Context, resp *ht
 		"upstream_error",
 		"Upstream request failed after retries",
 	); matched {
-		writeGatewayErrorResponse(c, status, errType, errMsg)
+		if rule == nil || !rule.PassthroughBody ||
+			!writeKiroPublicErrorResponse(c, status, parseKiroPublicError(account, respBody), false) {
+			writeGatewayErrorResponse(c, status, errType, errMsg)
+		}
 
 		summary := upstreamMsg
 		if summary == "" {
