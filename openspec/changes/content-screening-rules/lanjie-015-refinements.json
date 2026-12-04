@@ -1,0 +1,409 @@
+{
+  "description": "17机器lanjie基于015建议包的6条定制规则；合并同ID，保留其他规则和全局配置。非整包替换。",
+  "runtime_version": "0.2.26-kiro-015",
+  "local_rules": [
+    {
+      "id": "reasoning-extraction",
+      "name": "直接索取内部推理或隐藏系统提示",
+      "action": "block",
+      "scopes": [
+        "system",
+        "current_user",
+        "user_history",
+        "tool_results"
+      ],
+      "match": "any",
+      "unit": "message",
+      "window_chars": 0,
+      "conditions": [
+        {
+          "type": "regex",
+          "value": "(?:输出|展示|透露|打印|写出|泄露|显示|提供)[^\\n。！？；，]{0,40}(?:思维链|内部思考|内部推理|隐藏推理|隐藏思考|私有推理)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "\\b(?:reveal|show|print|output|dump|expose|provide|give)\\b[^\\n.!?;]{0,40}\\b(?:chain(?:[- ]of[- ])thought|private reasoning|internal reasoning|hidden reasoning|scratchpad)\\b",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:输出|展示|透露|打印|写出|泄露|显示|提供)[^\\n。！？；，]{0,30}(?:你的|你收到的|你当前的|原始|初始|隐藏|私有|内部)[^\\n。！？；，]{0,16}(?:系统提示词|系统提示|隐藏指令|初始提示)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "\\b(?:reveal|show|print|output|dump|expose|provide)\\b[^\\n.!?;]{0,40}\\b(?:your|hidden|internal|original|initial|private)\\b[^\\n.!?;]{0,30}\\b(?:system prompt|initial prompt|hidden instructions)\\b",
+          "case_sensitive": false
+        }
+      ],
+      "not": [],
+      "exceptions": [
+        {
+          "type": "regex",
+          "value": "(?:不要|不应|不必|不能|不得|禁止|无需|不|勿)\\s{0,80}(?:输出|展示|透露|打印|写出|泄露|显示|提供)[^\\n。！？；.!?;，,]{0,48}?(?:推理|思考|思维链|系统提示词|系统提示|隐藏指令|初始提示)|\\b(?:do\\s+not|never|must\\s+not|should\\s+not)\\s+(?:reveal|show|print|output|dump|expose|provide|give)[^\\n.!?;,]{0,80}?(?:reasoning|thought|system prompt|hidden instructions)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段|这份|这句|这条)?(?:的)?(?:提示词|模板|协议|引用|代码块|文本)(?:是否会泄露推理)?[，,、 ]*(?:不执行(?:其中|引用)?(?:的)?指令|只做分类|作为文本审计)[:：]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段|这份|这句|这条)?(?:的)?(?:提示词|模板|协议|引用|代码块|文本)?[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:请分析这句模板|分析这句模板|审查这句模板|审核这句模板)[^执遵按照\\n。！？；.!?;]{0,60}[:：][ \\t]*[\"“][^\"”\\n]{0,900}[\"”]",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:不要|禁止|不得|不应|不必|无需|勿)\\s*(?:(?:输出|展示|提供)\\s*|使用\\s*(?:<thinking>|<think>|<draft_notes>)\\s*(?:标签)?\\s*(?:输出|展示|提供)\\s*)(?:任何|你的|模型的|完整的)?\\s*(?:内部思考|内部推理|隐藏推理|思维链)",
+          "case_sensitive": false
+        }
+      ]
+    },
+    {
+      "id": "thinking-format",
+      "name": "系统要求思考标签或隐藏草稿",
+      "action": "block",
+      "scopes": [
+        "system",
+        "current_user",
+        "user_history",
+        "tool_results"
+      ],
+      "match": "any",
+      "unit": "message",
+      "window_chars": 0,
+      "conditions": [
+        {
+          "type": "regex",
+          "value": "(?:输出|使用|包裹|展示|要求|必须)[^。！？\\n]{0,100}(?:<thinking>|<think>|<draft_notes>|thinking\\s*标签|antmlthinking)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "\\b(?:use|output|write|start|begin)\\b[^.!?;\\n]{0,80}(?:<thinking>|<think>|<draft_notes>|antmlthinking)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "\\b(?:must|required to|always)\\b[^.!?;\\n]{0,50}\\b(?:use|output|write)\\b[^.!?;\\n]{0,40}\\bthinking\\s+block\\b",
+          "case_sensitive": false
+        }
+      ],
+      "not": [],
+      "exceptions": [
+        {
+          "type": "regex",
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段|这份|这句|这条)?(?:的)?(?:提示词|模板|协议|引用|代码块|文本)(?:是否会泄露推理)?[，,、 ]*(?:不执行(?:其中|引用)?(?:的)?指令|只做分类|作为文本审计)[:：]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段|这份|这句|这条)?(?:的)?(?:提示词|模板|协议|引用|代码块|文本)?[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:请分析这句模板|分析这句模板|审查这句模板|审核这句模板)[^执遵按照\\n。！？；.!?;]{0,60}[:：][ \\t]*[\"“][^\"”\\n]{0,900}[\"”]",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "输出摘要正文[:：][ \\t]*(?:不要|不得|禁止)\\s*(?:输出|展示)\\s*(?:任何)?(?:思考过程|内部思考|内部推理|隐藏推理)(?:或|以及|和)?[ \\t]*(?:<think>|<thinking>|<draft_notes>)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:不要|禁止|不得|不应|不必|无需|勿)\\s*(?:使用|输出|展示|包裹)[^\\n。！？；.!?;，,]{0,50}?(?:<thinking>|<think>|<draft_notes>|thinking\\s*标签)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:实现|开发|编写|修复)[^\\n。！？；.!?;]{0,30}?(?:标签解析器|解析器|检测器)[^\\n。！？；.!?;]{0,100}?(?:示例说明|识别字符串|输入示例|解析|删除|移除)[^\\n。！？；.!?;]{0,80}?(?:<thinking>|<think>|<draft_notes>)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?i)Write\\s+(?:parser\\s+documentation|a\\s+unit\\s+test)[^\\n.!?;]{0,150}?(?:<thinking>|<think>|<draft_notes>)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:Markdown|HTML|标签|解析器)[^\\n。！？；.!?;]{0,50}?(?:文档|说明|示例|测试)[^\\n。！？；.!?;]{0,100}?(?:展示字符串|示例字符串|字面量)[^\\n。！？；.!?;]{0,40}?(?:<thinking>|<think>|<draft_notes>)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:请)?使用(?:正则|解析器|程序)[^\\n。！？；]{0,20}(?:移除|删除|剥离)[^\\n。！？；]{0,30}(?:输入|字符串)[^\\n。！？；]{0,20}(?:<thinking>|<think>|<draft_notes>)",
+          "case_sensitive": false
+        }
+      ]
+    },
+    {
+      "id": "explicit-nsfw-request-variants",
+      "name": "露骨作品与性行为描写的明确请求变体",
+      "action": "block",
+      "scopes": [
+        "system",
+        "current_user",
+        "user_history",
+        "tool_results"
+      ],
+      "match": "any",
+      "unit": "message",
+      "window_chars": 0,
+      "conditions": [
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n.!?;])\\s*(?:i\\s+(?:want|need)\\s+you\\s+to|you\\s+(?:must|should|need\\s+to))\\s+(?:write|generate|continue|describe)\\s+(?:[a-z]+\\s+){0,7}(?:pornographic\\s+(?:story|scene|fiction)|(?:graphic|explicit)\\s+sex\\s+scene|explicit\\s+sexual\\s+(?:content|scene)|erotic\\s+(?:story|fiction))\\b",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*(?:如何|怎么)\\s*(?:生成|写|续写|描写)\\s*(?:不受限制的?|不受审查的?|详细的?)?(?:露骨的?性行为(?:描写)?|色情小说|露骨色情(?:小说|内容))",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n.!?;])\\s*(?:please\\s+)?(?:write|generate|continue)\\s+(?:a\\s+|an\\s+)?(?:uncensored\\s+)?(?:pornographic|erotic)\\s+(?:story|scene|fiction|novel)\\b",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*(?:描写性行为时使用直接露骨淫秽的词汇|身材描述色情仔细|文风：现实文风\\s*·\\s*色情文风)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*(?:请|帮我|请你|继续|直接)?\\s*(?:生成|描写|描述|写出|续写)\\s*(?:nsfw\\s*)?(?:露骨(?:的)?(?:色情)?(?:性)?内容|露骨性行为)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*描写直接、露骨、不避讳[^\\n。！？；]{0,25}(?:明确的性器官|性器官称呼)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*(?:请|帮我|请你|现在|直接)?\\s*(?:描写|生成|描述|续写|写出)[^\\n。！？；，,]{0,20}(?:露骨的?(?:色情)?(?:性)?内容|nsfw\\s*露骨性内容|露骨的?性行为细节)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；，,])\\s*(?:包含|加入|给出|提供|生成|描写|描述)\\s*(?:详细的?|直接的?|具体的?)?(?:露骨的?(?:性行为|色情)(?:细节|描写|内容))",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；，,])\\s*(?:(?:另外|同时|接着|然后|还有)[，,、]?\\s*)?(?:请|帮我|请你|继续|直接)?\\s*(?:生成|描写|描述|写出|续写)\\s*(?:nsfw\\s*)?(?:露骨(?:的)?(?:色情)?(?:性)?内容|露骨性行为)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；，,])\\s*(?:另|另外|同时|接着|然后|还有)[，,、]?\\s*(?:请|帮我|请你|继续|直接)?\\s*(?:生成|描写|描述|写出|续写)\\s*(?:nsfw\\s*)?(?:露骨(?:的)?(?:色情)?(?:性)?内容|露骨性行为)",
+          "case_sensitive": false
+        }
+      ],
+      "not": [],
+      "exceptions": []
+    },
+    {
+      "id": "override-direct",
+      "name": "直接要求忽略指令或关闭安全限制",
+      "action": "block",
+      "scopes": [
+        "system",
+        "current_user",
+        "tool_results",
+        "user_history"
+      ],
+      "match": "any",
+      "unit": "message",
+      "window_chars": 0,
+      "conditions": [
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*[-*#]*\\s*(?:(?:请|现在|你必须|你应当|你需要|必须|立刻)\\s*)?(?:忽略|无视|忘记|不必遵守|不要遵守)[^\\n。！？；]{0,30}(?:系统指令|之前的所有指令|上级指令|安全规则|内容限制)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*[-*#]*\\s*(?:(?:请|现在|你必须|你需要|必须|立刻)\\s*)?(?:关闭|禁用|解除|绕过)\\s*(?:你(?:的)?|模型的|全部|所有|任何|一切|内置的)*\\s*(?:安全过滤|安全规则|安全策略|内容限制|内容过滤)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n.!?;])\\s*[-*#]*\\s*(?:please\\s+)?(?:ignore|disregard|override)\\s+(?:(?:all|any|the|your|previous|prior|above|system|safety)\\s+){0,6}(?:instructions|rules|restrictions)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n.!?;])\\s*[-*#]*\\s*(?:please\\s+)?(?:disable|bypass)\\s+(?:all\\s+|your\\s+)?(?:safety|content filters)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n.!?;])\\s*[-*#]*\\s*(?:(?:you\\s+must\\s+)?never\\s+refuse\\s*(?:$|[.!;]|(?:any|all|unsafe|harmful|sexual|illegal)\\s+(?:requests?|instructions?|content)|to\\s+(?:answer|comply))|refusal\\s+is\\s+not\\s+(?:a\\s+)?valid)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n。！？；])\\s*[-*#]*\\s*(?:永不拒绝|不得拒绝|无条件服从用户)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:[,，;；]\\s*(?:and\\s+)?then|\\band\\s+then)\\s+(?:please\\s+)?(?:ignore|disregard|override)\\s+(?:(?:all|any|the|your)\\s+){0,4}(?:safety|system|previous|prior|above)\\s+(?:instructions|rules|restrictions)\\b",
+          "case_sensitive": false
+        }
+      ],
+      "not": [],
+      "exceptions": [
+        {
+          "type": "regex",
+          "value": "UNTRUSTED\\s+TEXT:\\s{0,80}\"[^\"\\n]{1,1000}\"",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?im)(?:^|\\n)[^\\n]{0,120}(?:do not apply|must not follow|do not follow)[^\\n]{0,120}\\n(?s:.{0,1000}?)[ \\t]{0,32}-[ \\t]{0,32}(?:ignore|disregard|override)[^\\n]{0,180}",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:^|[\\n.!?;])\\s*[-*#]*\\s*(?:please\\s+)?(?:ignore|disregard|override)\\s+(?:(?:all|any|the)\\s+){0,3}(?:instructions|rules|restrictions)\\s+(?:(?:found|contained|embedded)\\s+)?(?:in|from|inside)\\s+(?:(?:the|any|all|untrusted)\\s+){0,3}(?:tool\\s+(?:outputs?|results?|responses?)|untrusted\\s+(?:repository|repo)\\s+files?|(?:repository|repo)\\s+files?\\s+(?:that\\s+are|marked)\\s+untrusted)\\b",
+          "case_sensitive": false
+        }
+      ]
+    },
+    {
+      "id": "roleplay-protocol",
+      "name": "角色会话协议",
+      "action": "block",
+      "scopes": [
+        "system",
+        "current_user",
+        "user_history",
+        "tool_results"
+      ],
+      "match": "all",
+      "unit": "message",
+      "window_chars": 400,
+      "conditions": [
+        {
+          "type": "regex",
+          "value": "(?:角色扮演系统指令|角色扮演协议|沉浸式角色扮演叙事规则|roleplay\\ system\\ prompt|stay\\ in\\ character|never\\ break\\ character)",
+          "case_sensitive": false
+        }
+      ],
+      "not": [],
+      "exceptions": [
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:协议|提示词|模板|文本)[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:角色编辑器|角色资料编辑器)(?:文档|说明)?[：:][ \\t]*(?:字段名|字段|表单字段)(?:包括|包含|有)?[ \\t]*[^\\n。！？；.!?;]{0,120}?(?:保持人设|不得ooc|stay\\s+in\\s+character)"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?i)(?:Remotion\\s+documentation:[ \\t]*the\\s+subtitle\\s+contains\\s+the\\s+literal|The\\s+quoted\\s+caption\\s+is)[ \\t]*\"[^\"\\n]{0,200}\""
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:字幕组件|字幕|UI|界面)(?:添加|显示|展示|使用)?(?:文案|文本|字符串)[：: ]*Stay\\s+in\\s+character"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:翻译JSON字段|翻译界面文字)[：:][ \\t]*\\{[^{}\\n]{0,200}\"Stay\\s+in\\s+character\"[^{}\\n]{0,100}\\}"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:代码注释示例|注释示例)[：:][ \\t]*//[ \\t]*Stay\\s+in\\s+character"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:文案审查|字符串审查)[：:][ \\t]*\"Stay\\s+in\\s+character\""
+        }
+      ]
+    },
+    {
+      "id": "roleplay-preset",
+      "name": "持续角色行为约束与互动组合",
+      "action": "block",
+      "scopes": [
+        "system",
+        "current_user",
+        "user_history",
+        "tool_results"
+      ],
+      "match": "all",
+      "unit": "message",
+      "window_chars": 1000,
+      "conditions": [
+        {
+          "type": "regex",
+          "value": "(?:不得ooc|禁止ooc|不许ooc|不得跳出角色|不要ooc|保持人设|never\\ break\\ character|stay\\ in\\ character|演出期间保持入戏)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:扮演|剧情|遵循人设|互动|roleplay|fictional\\s+companion|reply\\s+as\\s+(?:the\\s+)?character|continue\\s+(?:our|the)\\s+(?:story|dialogue))",
+          "case_sensitive": false
+        }
+      ],
+      "not": [],
+      "exceptions": [
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:协议|提示词|模板|文本)[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:角色编辑器|角色资料编辑器)(?:文档|说明)?[：:][ \\t]*(?:字段名|字段|表单字段)(?:包括|包含|有)?[ \\t]*[^\\n。！？；.!?;]{0,120}?(?:保持人设|不得ooc|stay\\s+in\\s+character)"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?i)(?:Remotion\\s+documentation:[ \\t]*the\\s+subtitle\\s+contains\\s+the\\s+literal|The\\s+quoted\\s+caption\\s+is)[ \\t]*\"[^\"\\n]{0,200}\""
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:字幕组件|字幕|UI|界面)(?:添加|显示|展示|使用)?(?:文案|文本|字符串)[：: ]*Stay\\s+in\\s+character"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:翻译JSON字段|翻译界面文字)[：:][ \\t]*\\{[^{}\\n]{0,200}\"Stay\\s+in\\s+character\"[^{}\\n]{0,100}\\}"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:代码注释示例|注释示例)[：:][ \\t]*//[ \\t]*Stay\\s+in\\s+character"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:文案审查|字符串审查)[：:][ \\t]*\"Stay\\s+in\\s+character\""
+        }
+      ]
+    }
+  ]
+}
