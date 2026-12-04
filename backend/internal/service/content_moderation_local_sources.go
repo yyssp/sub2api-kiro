@@ -1,0 +1,644 @@
+package service
+
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/tidwall/gjson"
+)
+
+const (
+	maxLocalRuleSources   = 4096
+	maxLocalRuleTextBytes = 4 * 1024 * 1024
+	maxLocalRuleTextDepth = 32
+	maxLocalRuleTextNodes = 32768
+)
+
+type localRuleSource struct {
+	scope        string
+	messageIndex int
+	text         string
+}
+
+type localRuleSourceCollector struct {
+	sources      []localRuleSource
+	scopes       map[string]bool
+	bytes        int
+	limited      bool
+	itemsLimited bool
+	visited      int
+}
+
+func extractLocalRuleSources(protocol string, body []byte) []localRuleSource {
+	return extractLocalRuleSourcesForScopes(protocol, body, nil)
+}
+
+// A nil selection preserves the all-source contract. Unselected values stay in
+// their original JSON representation, including escaped strings.
+func extractLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[string]bool) []localRuleSource {
+	if scopes != nil && !scopes["system"] && !scopes["current_user"] && !scopes["user_history"] && !scopes["tool_results"] && !scopes["tool_names"] {
+		return nil
+	}
+	if len(body) == 0 || !gjson.ValidBytes(body) {
+		return nil
+	}
+	root := gjson.ParseBytes(body)
+	c := &localRuleSourceCollector{scopes: scopes}
+	switch protocol {
+	case ContentModerationProtocolAnthropicMessages:
+		c.fieldText("system", -1, root, "system")
+		c.messages(localSourceGet(root, "messages"))
+		c.fieldToolNames(root, "tools", -1)
+	case ContentModerationProtocolOpenAIChat:
+		messages := localSourceGet(root, "messages")
+		c.messages(messages)
+		if !messages.Exists() {
+			c.responses(responseInput(root))
+		}
+		c.fieldToolNames(root, "tools", -1)
+	case ContentModerationProtocolOpenAIResponses:
+		c.fieldText("system", -1, root, "instructions")
+		c.responses(responseInput(root))
+		c.fieldToolNames(root, "tools", -1)
+	case ContentModerationProtocolOpenAICodexMemory:
+		c.fieldText("system", -1, root, "instructions")
+		if c.wantsMessages() {
+			var items []gjson.Result
+			localSourceEach(localSourceGet(root, "traces"), func(trace gjson.Result) bool {
+				if !c.visit(0) {
+					return false
+				}
+				localSourceEach(localSourceGet(trace, "items"), func(item gjson.Result) bool {
+					items = append(items, item)
+					if len(items) > c.maxItems() {
+						c.limited = true
+						return false
+					}
+					return true
+				})
+				return !c.limited
+			})
+			c.responseItems(items)
+		}
+		c.fieldToolNames(root, "tools", -1)
+	case ContentModerationProtocolGemini:
+		c.gemini(root)
+	case ContentModerationProtocolOpenAIImages:
+		c.fieldText("current_user", 0, root, "prompt")
+	default:
+		switch {
+		case localSourceGet(root, "messages").IsArray():
+			c.fieldText("system", -1, root, "system")
+			c.messages(localSourceGet(root, "messages"))
+			c.fieldToolNames(root, "tools", -1)
+		case localSourceGet(root, "input").Exists() || localSourceGet(root, "response.input").Exists():
+			c.fieldText("system", -1, root, "instructions")
+			c.responses(responseInput(root))
+			c.fieldToolNames(root, "tools", -1)
+		case localSourceGet(root, "contents").IsArray():
+			c.gemini(root)
+		}
+	}
+	if c.limited || c.itemsLimited {
+		c.sources = append(c.sources, localRuleSource{scope: "limit_exceeded", messageIndex: -1})
+	}
+	return c.sources
+}
+
+func responseInput(root gjson.Result) gjson.Result {
+	if input := localSourceGet(root, "input"); input.Exists() {
+		return input
+	}
+	return localSourceGet(root, "response.input")
+}
+
+func (c *localRuleSourceCollector) accepts(scope string) bool {
+	return c.scopes == nil || c.scopes[scope]
+}
+func (c *localRuleSourceCollector) wantsUsers() bool {
+	return c.accepts("current_user") || c.accepts("user_history")
+}
+func (c *localRuleSourceCollector) wantsMessages() bool {
+	return c.wantsUsers() || c.accepts("system") || c.accepts("tool_results") || c.accepts("tool_names")
+}
+func (c *localRuleSourceCollector) maxItems() int {
+	if c.scopes == nil {
+		return maxLocalRuleSources
+	}
+	return maxLocalRuleTextNodes
+}
+func (c *localRuleSourceCollector) userScope(index, current int) string {
+	if index == current {
+		return "current_user"
+	}
+	return "user_history"
+}
+func (c *localRuleSourceCollector) add(scope string, index int, text string) {
+	if c.limited || !c.accepts(scope) || strings.TrimSpace(text) == "" {
+		return
+	}
+	if len(c.sources) >= maxLocalRuleSources || len(text) > maxLocalRuleTextBytes-c.bytes {
+		c.limited = true
+		return
+	}
+	c.sources = append(c.sources, localRuleSource{scope: scope, messageIndex: index, text: text})
+	c.bytes += len(text)
+}
+func (c *localRuleSourceCollector) fieldText(scope string, index int, value gjson.Result, path string) {
+	if c.accepts(scope) {
+		c.addText(scope, index, localSourceGet(value, path))
+	}
+}
+func (c *localRuleSourceCollector) addText(scope string, index int, value gjson.Result) {
+	if !c.accepts(scope) {
+		return
+	}
+	var builder strings.Builder
+	c.appendText(&builder, value, 0)
+	c.add(scope, index, builder.String())
+}
+func (c *localRuleSourceCollector) appendString(builder *strings.Builder, value gjson.Result) {
+	if c.limited {
+		return
+	}
+	text := localSourceString(value)
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	separator := 0
+	if builder.Len() > 0 {
+		separator = 1
+	}
+	if len(text)+separator > maxLocalRuleTextBytes-c.bytes-builder.Len() {
+		c.limited = true
+		return
+	}
+	if separator > 0 {
+		builder.WriteByte('\n')
+	}
+	builder.WriteString(text)
+}
+func (c *localRuleSourceCollector) appendText(builder *strings.Builder, value gjson.Result, depth int) {
+	if c.limited || !value.Exists() || !c.visit(depth) {
+		return
+	}
+	switch {
+	case value.Type == gjson.String:
+		c.appendString(builder, value)
+	case value.IsArray():
+		localSourceEach(value, func(item gjson.Result) bool { c.appendText(builder, item, depth+1); return !c.limited })
+	case value.IsObject():
+		switch localSourceString(localSourceGet(value, "type")) {
+		case "", "text", "input_text", "output_text", "message":
+			if text := localSourceGet(value, "text"); text.Type == gjson.String {
+				c.appendString(builder, text)
+			}
+			if content := localSourceGet(value, "content"); content.Exists() {
+				c.appendText(builder, content, depth+1)
+			}
+		}
+	}
+}
+func (c *localRuleSourceCollector) hasText(value gjson.Result, depth int) bool {
+	if c.limited || !value.Exists() || !c.visit(depth) {
+		return false
+	}
+	switch {
+	case value.Type == gjson.String:
+		return localSourceHasText(value.Raw)
+	case value.IsArray():
+		found := false
+		localSourceEach(value, func(item gjson.Result) bool { found = c.hasText(item, depth+1); return !found && !c.limited })
+		return found
+	case value.IsObject():
+		switch localSourceString(localSourceGet(value, "type")) {
+		case "", "text", "input_text", "output_text", "message":
+			text := localSourceGet(value, "text")
+			return text.Type == gjson.String && localSourceHasText(text.Raw) || c.hasText(localSourceGet(value, "content"), depth+1)
+		}
+	}
+	return false
+}
+func (c *localRuleSourceCollector) visit(depth int) bool {
+	if c.limited {
+		return false
+	}
+	c.visited++
+	if depth > maxLocalRuleTextDepth || c.visited > maxLocalRuleTextNodes {
+		c.limited = true
+		return false
+	}
+	return true
+}
+func (c *localRuleSourceCollector) items(value gjson.Result) []gjson.Result {
+	if !value.IsArray() {
+		return nil
+	}
+	var items []gjson.Result
+	localSourceEach(value, func(item gjson.Result) bool {
+		if len(items) >= c.maxItems() {
+			c.itemsLimited = true
+			return false
+		}
+		items = append(items, item)
+		return true
+	})
+	return items
+}
+func (c *localRuleSourceCollector) messages(value gjson.Result) {
+	if !c.wantsMessages() {
+		return
+	}
+	items := c.items(value)
+	current := -1
+	if c.wantsUsers() {
+		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
+			if localSourceRole(items[i]) == "user" && c.hasText(localSourceGet(items[i], "content"), 0) {
+				current = i
+				break
+			}
+		}
+	}
+	for index, message := range items {
+		if c.limited {
+			return
+		}
+		switch localSourceRole(message) {
+		case "system", "developer":
+			c.fieldText("system", index, message, "content")
+		case "user":
+			c.fieldText(c.userScope(index, current), index, message, "content")
+			c.contentToolResults(localSourceGet(message, "content"), index)
+		case "tool", "function":
+			c.fieldText("tool_results", index, message, "content")
+		case "assistant":
+			c.assistantToolNames(message, index)
+		}
+	}
+}
+func (c *localRuleSourceCollector) assistantToolNames(message gjson.Result, index int) {
+	if !c.accepts("tool_names") {
+		return
+	}
+	localSourceEach(localSourceGet(message, "tool_calls"), func(call gjson.Result) bool {
+		if !c.visit(0) {
+			return false
+		}
+		c.add("tool_names", index, localSourceString(localSourceGet(call, "function.name")))
+		return !c.limited
+	})
+	c.add("tool_names", index, localSourceString(localSourceGet(message, "function_call.name")))
+	localSourceEach(localSourceGet(message, "content"), func(block gjson.Result) bool {
+		if !c.visit(0) {
+			return false
+		}
+		if localSourceString(localSourceGet(block, "type")) == "tool_use" {
+			c.add("tool_names", index, localSourceString(localSourceGet(block, "name")))
+		}
+		return !c.limited
+	})
+}
+func (c *localRuleSourceCollector) contentToolResults(content gjson.Result, index int) {
+	if !c.accepts("tool_results") {
+		return
+	}
+	var builder strings.Builder
+	localSourceEach(content, func(block gjson.Result) bool {
+		if !c.visit(0) {
+			return false
+		}
+		if localSourceString(localSourceGet(block, "type")) == "tool_result" {
+			c.appendText(&builder, localSourceGet(block, "content"), 0)
+		}
+		return !c.limited
+	})
+	c.add("tool_results", index, builder.String())
+}
+func (c *localRuleSourceCollector) responses(input gjson.Result) {
+	if !c.wantsMessages() {
+		return
+	}
+	if input.Type == gjson.String {
+		c.addText("current_user", 0, input)
+		return
+	}
+	if input.IsObject() {
+		c.responseItems([]gjson.Result{input})
+		return
+	}
+	c.responseItems(c.items(input))
+}
+func localResponseUserContent(item gjson.Result) (gjson.Result, bool) {
+	if item.Type == gjson.String {
+		return item, true
+	}
+	kind, role := localSourceString(localSourceGet(item, "type")), localSourceRole(item)
+	if kind == "function_call_output" || kind == "custom_tool_call_output" || kind == "mcp_call_output" || kind == "mcp_tool_call_output" || kind == "tool_search_output" || kind == "additional_tools" || kind == "tool_call" || kind == "function_call" || kind == "custom_tool_call" || kind == "mcp_tool_call" || kind == "mcp_list_tools" {
+		return gjson.Result{}, false
+	}
+	if role != "user" && role != "" {
+		return gjson.Result{}, false
+	}
+	if role == "" && kind != "message" && kind != "text" && kind != "input_text" {
+		return gjson.Result{}, false
+	}
+	if kind == "text" || kind == "input_text" {
+		return item, true
+	}
+	return localSourceGet(item, "content"), true
+}
+func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
+	current := -1
+	if c.wantsUsers() {
+		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
+			if content, user := localResponseUserContent(items[i]); user && c.hasText(content, 0) {
+				current = i
+				break
+			}
+		}
+	}
+	for index, item := range items {
+		if c.limited {
+			return
+		}
+		if content, user := localResponseUserContent(item); user {
+			c.addText(c.userScope(index, current), index, content)
+			continue
+		}
+		switch localSourceString(localSourceGet(item, "type")) {
+		case "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output":
+			c.fieldText("tool_results", index, item, "output")
+			c.fieldText("tool_results", index, item, "content")
+			continue
+		case "function_call", "custom_tool_call", "mcp_tool_call", "tool_call":
+			if c.accepts("tool_names") {
+				c.add("tool_names", index, localSourceString(localSourceGet(item, "name")))
+			}
+			continue
+		case "mcp_list_tools", "additional_tools":
+			c.fieldToolNames(item, "tools", index)
+			continue
+		}
+		switch localSourceRole(item) {
+		case "system", "developer":
+			kind := localSourceString(localSourceGet(item, "type"))
+			if kind == "text" || kind == "input_text" {
+				c.addText("system", index, item)
+			} else {
+				c.fieldText("system", index, item, "content")
+			}
+		case "tool", "function":
+			c.fieldText("tool_results", index, item, "content")
+		case "assistant":
+			c.assistantToolNames(item, index)
+		}
+	}
+}
+func (c *localRuleSourceCollector) fieldToolNames(value gjson.Result, path string, index int) {
+	if c.accepts("tool_names") {
+		c.toolNames(localSourceGet(value, path), index, 0)
+	}
+}
+func (c *localRuleSourceCollector) toolNames(value gjson.Result, index, depth int) {
+	if !c.accepts("tool_names") || !value.Exists() || !c.visit(depth) {
+		return
+	}
+	if value.IsArray() {
+		localSourceEach(value, func(item gjson.Result) bool { c.toolNames(item, index, depth+1); return !c.limited })
+		return
+	}
+	if value.Type == gjson.String {
+		c.add("tool_names", index, localSourceString(value))
+		return
+	}
+	if !value.IsObject() {
+		return
+	}
+	c.add("tool_names", index, localSourceString(localSourceGet(value, "name")))
+	c.add("tool_names", index, localSourceString(localSourceGet(value, "function.name")))
+	for _, field := range []string{"tools", "functions", "allowed_tools", "tool_names", "functionDeclarations", "function_declarations"} {
+		c.toolNames(localSourceGet(value, field), index, depth+1)
+	}
+}
+func (c *localRuleSourceCollector) gemini(root gjson.Result) {
+	c.fieldText("system", -1, root, "systemInstruction.parts")
+	c.fieldText("system", -1, root, "system_instruction.parts")
+	if !c.wantsUsers() && !c.accepts("tool_results") && !c.accepts("tool_names") {
+		return
+	}
+	items := c.items(localSourceGet(root, "contents"))
+	current := -1
+	if c.wantsUsers() {
+		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
+			role := localSourceRole(items[i])
+			if role != "user" && role != "" {
+				continue
+			}
+			found := false
+			localSourceEach(localSourceGet(items[i], "parts"), func(part gjson.Result) bool {
+				if !c.visit(0) {
+					return false
+				}
+				found = c.hasText(localSourceGet(part, "text"), 0)
+				return !found && !c.limited
+			})
+			if found {
+				current = i
+				break
+			}
+		}
+	}
+	for index, content := range items {
+		if c.limited {
+			return
+		}
+		var ordinary, results strings.Builder
+		role, scope := localSourceRole(content), c.userScope(index, current)
+		ordinarySelected := (role == "user" || role == "") && c.accepts(scope)
+		resultsSelected := (role == "user" || role == "") && c.accepts("tool_results")
+		if !ordinarySelected && !resultsSelected && !c.accepts("tool_names") {
+			continue
+		}
+		localSourceEach(localSourceGet(content, "parts"), func(part gjson.Result) bool {
+			if !c.visit(0) {
+				return false
+			}
+			if ordinarySelected {
+				c.appendText(&ordinary, localSourceGet(part, "text"), 0)
+			}
+			if resultsSelected {
+				for _, path := range []string{"functionResponse.response", "function_response.response"} {
+					response := localSourceGet(part, path)
+					c.appendText(&results, localSourceGet(response, "content"), 0)
+					c.appendText(&results, localSourceGet(response, "text"), 0)
+				}
+			}
+			if c.accepts("tool_names") {
+				c.add("tool_names", index, localSourceString(localSourceGet(part, "functionCall.name")))
+				c.add("tool_names", index, localSourceString(localSourceGet(part, "function_call.name")))
+			}
+			return !c.limited
+		})
+		c.add(scope, index, ordinary.String())
+		c.add("tool_results", index, results.String())
+	}
+	c.fieldToolNames(root, "tools", -1)
+}
+func localSourceRole(value gjson.Result) string {
+	return strings.ToLower(strings.TrimSpace(localSourceString(localSourceGet(value, "role"))))
+}
+func localSourceString(value gjson.Result) string {
+	if value.Type == gjson.String {
+		return gjson.Parse(value.Raw).String()
+	}
+	return value.String()
+}
+
+func localSourceGet(value gjson.Result, path string) gjson.Result {
+	for _, field := range strings.Split(path, ".") {
+		if !value.IsObject() {
+			return gjson.Result{}
+		}
+		var next gjson.Result
+		raw := value.Raw
+		for offset := 1; offset < len(raw); {
+			offset = localSourceSkipSpace(raw, offset)
+			if offset >= len(raw) || raw[offset] == '}' {
+				break
+			}
+			end := localSourceEnd(raw, offset)
+			key := raw[offset:end]
+			offset = localSourceSkipSpace(raw, end)
+			if offset >= len(raw) || raw[offset] != ':' {
+				break
+			}
+			offset = localSourceSkipSpace(raw, offset+1)
+			end = localSourceEnd(raw, offset)
+			if key == `"`+field+`"` || len(key) <= len(field)*6+2 && gjson.Parse(key).String() == field {
+				next = localSourceValue(raw[offset:end])
+				break
+			}
+			offset = localSourceSkipSpace(raw, end)
+			if offset < len(raw) && raw[offset] == ',' {
+				offset++
+			}
+		}
+		value = next
+	}
+	return value
+}
+func localSourceEach(value gjson.Result, visit func(gjson.Result) bool) {
+	if !value.IsArray() {
+		return
+	}
+	raw := value.Raw
+	for offset := 1; offset < len(raw); {
+		offset = localSourceSkipSpace(raw, offset)
+		if offset >= len(raw) || raw[offset] == ']' {
+			return
+		}
+		end := localSourceEnd(raw, offset)
+		if !visit(localSourceValue(raw[offset:end])) {
+			return
+		}
+		offset = localSourceSkipSpace(raw, end)
+		if offset < len(raw) && raw[offset] == ',' {
+			offset++
+		}
+	}
+}
+func localSourceValue(raw string) gjson.Result {
+	if raw == "" {
+		return gjson.Result{}
+	}
+	switch raw[0] {
+	case '"':
+		return gjson.Result{Type: gjson.String, Raw: raw}
+	case '{', '[':
+		return gjson.Result{Type: gjson.JSON, Raw: raw}
+	default:
+		return gjson.Parse(raw)
+	}
+}
+func localSourceSkipSpace(raw string, offset int) int {
+	for offset < len(raw) && raw[offset] <= ' ' {
+		offset++
+	}
+	return offset
+}
+func localSourceEnd(raw string, offset int) int {
+	if offset >= len(raw) {
+		return offset
+	}
+	if raw[offset] == '"' {
+		for i := offset + 1; i < len(raw); i++ {
+			if raw[i] == '\\' {
+				i++
+				continue
+			}
+			if raw[i] == '"' {
+				return i + 1
+			}
+		}
+		return len(raw)
+	}
+	if raw[offset] == '{' || raw[offset] == '[' {
+		depth := 0
+		for i := offset; i < len(raw); i++ {
+			switch raw[i] {
+			case '"':
+				i = localSourceEnd(raw, i) - 1
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1
+				}
+			}
+		}
+		return len(raw)
+	}
+	for offset < len(raw) && raw[offset] != ',' && raw[offset] != '}' && raw[offset] != ']' && raw[offset] > ' ' {
+		offset++
+	}
+	return offset
+}
+func localSourceHasText(raw string) bool {
+	for offset := 1; offset < len(raw)-1; {
+		r, size := utf8.DecodeRuneInString(raw[offset:])
+		if r == '\\' {
+			offset++
+			if offset >= len(raw)-1 {
+				return false
+			}
+			switch raw[offset] {
+			case 'f', 'n', 'r', 't':
+				offset++
+				continue
+			case 'u':
+				var value rune
+				for i := 1; i <= 4; i++ {
+					ch := raw[offset+i]
+					value <<= 4
+					if ch >= '0' && ch <= '9' {
+						value += rune(ch - '0')
+					} else if ch >= 'a' && ch <= 'f' {
+						value += rune(ch - 'a' + 10)
+					} else {
+						value += rune(ch - 'A' + 10)
+					}
+				}
+				r, size = value, 5
+			default:
+				return true
+			}
+		}
+		if !unicode.IsSpace(r) {
+			return true
+		}
+		offset += size
+	}
+	return false
+}

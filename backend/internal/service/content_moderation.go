@@ -146,12 +146,14 @@ func ContentModerationCategories() []string {
 }
 
 type ContentModerationConfig struct {
-	Engine   string                         `json:"engine,omitempty"`
-	TypeSafe *ContentModerationEngineConfig `json:"typesafe,omitempty"`
-	Enabled  bool                           `json:"enabled"`
-	Mode     string                         `json:"mode"`
-	BaseURL  string                         `json:"base_url"`
-	Model    string                         `json:"model"`
+	LocalRules        []LocalContentRule             `json:"local_rules,omitempty"`
+	KeywordExceptions []KeywordException             `json:"keyword_exceptions,omitempty"`
+	Engine            string                         `json:"engine,omitempty"`
+	TypeSafe          *ContentModerationEngineConfig `json:"typesafe,omitempty"`
+	Enabled           bool                           `json:"enabled"`
+	Mode              string                         `json:"mode"`
+	BaseURL           string                         `json:"base_url"`
+	Model             string                         `json:"model"`
 	// ProxyID 指定审计请求使用的代理服务器（IP管理-代理服务器），nil 表示直连。
 	ProxyID              *int64                       `json:"proxy_id,omitempty"`
 	APIKey               string                       `json:"api_key,omitempty"`
@@ -199,13 +201,17 @@ type ContentModerationKeywordSessionPolicy struct {
 // runtime snapshot for the same provider/protocol; the scan always travels next
 // to the body it was computed from, so a result can never outlive its body.
 type ContentModerationKeywordScan struct {
-	Version string
-	Text    string
-	Keyword string
-	Hit     bool
+	Version     string
+	Text        string
+	Keyword     string
+	Hit         bool // Only a legacy keyword match; local rules remain in LocalResult.
+	LocalResult *LocalRuleResult
+	ScanError   string
 }
 
 type ContentModerationConfigView struct {
+	LocalRules                     []LocalContentRule                      `json:"local_rules"`
+	KeywordExceptions              []KeywordException                      `json:"keyword_exceptions"`
 	Engine                         string                                  `json:"engine"`
 	EngineConfigs                  map[string]*ContentModerationConfigView `json:"engine_configs,omitempty"`
 	Enabled                        bool                                    `json:"enabled"`
@@ -303,12 +309,14 @@ type ContentModerationTestAuditResult struct {
 }
 
 type UpdateContentModerationConfigInput struct {
-	Engine        *string                                       `json:"engine"`
-	EngineConfigs map[string]UpdateContentModerationEngineInput `json:"engine_configs"`
-	Enabled       *bool                                         `json:"enabled"`
-	Mode          *string                                       `json:"mode"`
-	BaseURL       *string                                       `json:"base_url"`
-	Model         *string                                       `json:"model"`
+	LocalRules        *[]LocalContentRule                           `json:"local_rules"`
+	KeywordExceptions *[]KeywordException                           `json:"keyword_exceptions"`
+	Engine            *string                                       `json:"engine"`
+	EngineConfigs     map[string]UpdateContentModerationEngineInput `json:"engine_configs"`
+	Enabled           *bool                                         `json:"enabled"`
+	Mode              *string                                       `json:"mode"`
+	BaseURL           *string                                       `json:"base_url"`
+	Model             *string                                       `json:"model"`
 	// ProxyID nil 表示不修改；<=0 表示清除代理（恢复直连）；>0 表示指定代理。
 	ProxyID                        *int64                        `json:"proxy_id"`
 	APIKey                         *string                       `json:"api_key"`
@@ -669,6 +677,7 @@ type contentModerationRuntimeSnapshot struct {
 	riskControlEnabled bool
 	config             *ContentModerationConfig
 	keywordMatcher     *contentModerationKeywordMatcher
+	localRules         *localRuleEngine
 	configDigest       [sha256.Size]byte
 	loadedAt           time.Time
 }
@@ -799,6 +808,12 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	}
 	if input.PreHashCheckEnabled != nil {
 		cfg.PreHashCheckEnabled = *input.PreHashCheckEnabled
+	}
+	if input.LocalRules != nil {
+		cfg.LocalRules = cloneLocalRules(*input.LocalRules)
+	}
+	if input.KeywordExceptions != nil {
+		cfg.KeywordExceptions = append([]KeywordException(nil), (*input.KeywordExceptions)...)
 	}
 	if input.BlockedKeywords != nil {
 		cfg.BlockedKeywords = normalizeBlockedKeywords(*input.BlockedKeywords)
@@ -1054,6 +1069,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	if reusedScan != nil && reusedScan.Version != runtimeSnapshot.keywordScanVersion(input.Provider, input.Protocol) {
 		reusedScan = nil
 	}
+	input.KeywordScan = reusedScan
 	content := ExtractContentModerationInput(input.Protocol, input.Body)
 	keywordText := extractContentModerationKeywordText(input.Protocol, input.Body)
 	if strings.EqualFold(strings.TrimSpace(input.Provider), PlatformOpenAI) && usesExtendedOpenAIKeywordText(input.Protocol) {
@@ -1062,6 +1078,30 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		} else {
 			keywordText = extractOpenAIKeywordText(input.Protocol, input.Body)
 		}
+	}
+	var legacyKeyword string
+	var legacyHit bool
+	if cfg.Mode == ContentModerationModePreBlock && cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
+		var scanError string
+		if reusedScan != nil {
+			legacyKeyword, legacyHit, scanError = reusedScan.Keyword, reusedScan.Hit, reusedScan.ScanError
+		} else {
+			var scanErr error
+			legacyKeyword, legacyHit, scanErr = runtimeSnapshot.scanBlockedKeyword(keywordText)
+			if scanErr != nil {
+				scanError = scanErr.Error()
+			}
+		}
+		if scanError != "" {
+			slog.Warn("content_moderation.local_keyword_scan_limit", "user_id", input.UserID, "error", scanError)
+			if !input.riskControlLogOnly {
+				s.recordPreBlockSyncMetric(0, ContentModerationActionError)
+				return &ContentModerationDecision{Blocked: true, Allowed: false, Action: ContentModerationActionError, StatusCode: 503, ErrorCode: "LOCAL_RULE_SCAN_LIMIT", Message: "本地规则检查达到处理上限，请缩小输入后重试"}, nil
+			}
+		}
+	}
+	if decision := s.checkLocalRules(input, runtimeSnapshot, keywordText); decision != nil {
+		return decision, nil
 	}
 	if content.IsEmpty() && strings.TrimSpace(keywordText) == "" {
 		slog.Debug("content_moderation.skip_empty_input",
@@ -1085,13 +1125,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	hashText := content.Hash()
 	if cfg.Mode == ContentModerationModePreBlock {
 		if cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
-			var keyword string
-			var hit bool
-			if reusedScan != nil {
-				keyword, hit = reusedScan.Keyword, reusedScan.Hit
-			} else {
-				keyword, hit = runtimeSnapshot.matchBlockedKeyword(keywordText)
-			}
+			keyword, hit := legacyKeyword, legacyHit
 			if hit {
 				metricAction := ContentModerationActionKeywordBlock
 				if input.riskControlLogOnly {
@@ -1855,6 +1889,9 @@ func parseContentModerationConfig(raw string) (*ContentModerationConfig, error) 
 		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CONFIG", "内容审计配置不是有效 JSON")
 	}
 	cfg.normalize()
+	if _, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions); err != nil {
+		return nil, infraerrors.BadRequest("INVALID_LOCAL_RULES", err.Error())
+	}
 	if !validModerationEngine(cfg.Engine) {
 		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
@@ -1936,6 +1973,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 			riskControlEnabled: values[SettingKeyRiskControlEnabled] == "true",
 			config:             current.config,
 			keywordMatcher:     current.keywordMatcher,
+			localRules:         current.localRules,
 			configDigest:       configDigest,
 			loadedAt:           time.Now(),
 		}
@@ -1948,11 +1986,17 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 		return nil, err
 	}
 	cfg = cfg.effectiveEngine(cfg.Engine)
+	localRules, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions)
+	if err != nil {
+		return nil, err
+	}
+	localRules.prepareLegacy(cfg.BlockedKeywords)
 	snapshot := &contentModerationRuntimeSnapshot{
 		allowlistedUsers:   allowlistedUsers,
 		riskControlEnabled: values[SettingKeyRiskControlEnabled] == "true",
 		config:             cfg,
 		keywordMatcher:     newContentModerationKeywordMatcher(cfg.BlockedKeywords),
+		localRules:         localRules,
 		configDigest:       configDigest,
 		loadedAt:           time.Now(),
 	}
@@ -1973,6 +2017,11 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 	}
 	config := cfg.effectiveEngine(cfg.Engine)
 	keywordMatcher := newContentModerationKeywordMatcher(cfg.BlockedKeywords)
+	localRules, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions)
+	if err != nil {
+		return
+	}
+	localRules.prepareLegacy(cfg.BlockedKeywords)
 	configDigest := sha256.Sum256(raw)
 
 	s.runtimeRefreshMu.Lock()
@@ -1986,19 +2035,34 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 		riskControlEnabled: current.riskControlEnabled,
 		config:             config,
 		keywordMatcher:     keywordMatcher,
+		localRules:         localRules,
 		configDigest:       configDigest,
 		loadedAt:           time.Now(),
 	})
 }
 
 func (s *contentModerationRuntimeSnapshot) matchBlockedKeyword(text string) (string, bool) {
+	keyword, hit, _ := s.scanBlockedKeyword(text)
+	return keyword, hit
+}
+
+func (s *contentModerationRuntimeSnapshot) scanBlockedKeyword(text string) (string, bool, error) {
 	if s == nil || s.config == nil {
-		return "", false
+		return "", false, nil
+	}
+	if s.localRules != nil && len(s.localRules.exceptions) > 0 {
+		keyword, _, err := s.localRules.legacy(text, s.config.BlockedKeywords)
+		if err != nil {
+			return "", false, err
+		}
+		return keyword, keyword != "", nil
 	}
 	if s.keywordMatcher != nil {
-		return s.keywordMatcher.Match(text)
+		keyword, hit := s.keywordMatcher.Match(text)
+		return keyword, hit, nil
 	}
-	return matchBlockedKeyword(text, s.config.BlockedKeywords)
+	keyword, hit := matchBlockedKeyword(text, s.config.BlockedKeywords)
+	return keyword, hit, nil
 }
 
 func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, input ContentModerationCheckInput) ContentModerationKeywordSessionPolicy {
@@ -2014,7 +2078,7 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 		return ContentModerationKeywordSessionPolicy{}
 	}
 	if !snapshot.riskControlEnabled || !cfg.Enabled || cfg.Mode != ContentModerationModePreBlock ||
-		cfg.KeywordBlockingMode == ContentModerationKeywordModeAPIOnly || len(cfg.BlockedKeywords) == 0 ||
+		cfg.KeywordBlockingMode == ContentModerationKeywordModeAPIOnly || (len(cfg.BlockedKeywords) == 0 && !snapshot.localRules.enabled()) ||
 		!cfg.includesGroup(input.GroupID) || !cfg.includesModel(input.Model) {
 		return ContentModerationKeywordSessionPolicy{}
 	}
@@ -2025,18 +2089,27 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 	} else {
 		keywordText = extractContentModerationKeywordText(input.Protocol, input.Body)
 	}
-	keyword, wouldBlock := snapshot.matchBlockedKeyword(keywordText)
+	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText)
+	scan := &ContentModerationKeywordScan{Version: version, Text: keywordText, Keyword: keyword, Hit: hit}
+	if scanErr != nil {
+		scan.ScanError = scanErr.Error()
+	}
+	wouldBlock := hit
+	if snapshot.localRules.enabled() {
+		result := snapshot.localRules.evaluateInput(input.Protocol, input.Body)
+		scan.LocalResult = &result
+		wouldBlock = wouldBlock || result.Blocked
+	}
+	// A processing limit is not a content violation and must never poison a session.
+	if scan.ScanError != "" || scan.LocalResult != nil && scan.LocalResult.Error != "" {
+		wouldBlock = false
+	}
 	return ContentModerationKeywordSessionPolicy{
 		Version:    version,
 		Active:     true,
 		WouldBlock: wouldBlock,
 		ErrorCode:  cfg.BlockErrorCode,
-		Scan: &ContentModerationKeywordScan{
-			Version: version,
-			Text:    keywordText,
-			Keyword: keyword,
-			Hit:     wouldBlock,
-		},
+		Scan:       scan,
 	}
 }
 
@@ -2068,6 +2141,9 @@ func (s *ContentModerationService) validateConfig(ctx context.Context, cfg *Cont
 		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CONFIG", "内容审计配置不能为空")
 	}
 	cfg.normalize()
+	if _, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions); err != nil {
+		return infraerrors.BadRequest("INVALID_LOCAL_RULES", err.Error())
+	}
 	if !validModerationEngine(cfg.Engine) {
 		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
@@ -2568,6 +2644,8 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 	clone.APIKeys = append([]string(nil), cfg.APIKeys...)
 	clone.GroupIDs = append([]int64(nil), cfg.GroupIDs...)
 	clone.BlockedKeywords = append([]string(nil), cfg.BlockedKeywords...)
+	clone.LocalRules = cloneLocalRules(cfg.LocalRules)
+	clone.KeywordExceptions = append([]KeywordException(nil), cfg.KeywordExceptions...)
 	clone.Thresholds = cloneFloatMap(cfg.Thresholds)
 	clone.ModelFilter = ContentModerationModelFilter{
 		Type:   cfg.ModelFilter.Type,
@@ -2660,6 +2738,9 @@ func (cfg *ContentModerationConfig) normalize() {
 	cfg.GroupIDs = normalizeInt64IDs(cfg.GroupIDs)
 	cfg.Thresholds = mergeContentModerationThresholds(ContentModerationDefaultThresholds(), cfg.Thresholds)
 	cfg.BlockedKeywords = normalizeBlockedKeywords(cfg.BlockedKeywords)
+	for i := range cfg.KeywordExceptions {
+		cfg.KeywordExceptions[i].Keyword = strings.TrimSpace(cfg.KeywordExceptions[i].Keyword)
+	}
 	cfg.KeywordBlockingMode = normalizeKeywordBlockingMode(cfg.KeywordBlockingMode)
 	cfg.ModelFilter = normalizeContentModerationModelFilter(cfg.ModelFilter)
 }
@@ -2892,6 +2973,8 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		NonHitRetentionDays:            cfg.NonHitRetentionDays,
 		PreHashCheckEnabled:            cfg.PreHashCheckEnabled,
 		BlockedKeywords:                append([]string(nil), cfg.BlockedKeywords...),
+		LocalRules:                     cloneLocalRules(cfg.LocalRules),
+		KeywordExceptions:              append([]KeywordException(nil), cfg.KeywordExceptions...),
 		KeywordBlockingMode:            cfg.KeywordBlockingMode,
 		ModelFilter:                    cloneContentModerationModelFilter(cfg.ModelFilter),
 		CyberPolicyExcludeFromBanCount: cfg.CyberPolicyExcludeFromBanCount,

@@ -14,6 +14,7 @@ const {
   getGroups,
   getProxies,
   testAPIKeys,
+  getRecommendedLocalRules,
   showError,
   showSuccess,
 } = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const {
   getGroups: vi.fn(),
   getProxies: vi.fn(),
   testAPIKeys: vi.fn(),
+  getRecommendedLocalRules: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -36,6 +38,7 @@ vi.mock('@/api/admin', () => ({
       getStatus,
       listLogs,
       testAPIKeys,
+      getRecommendedLocalRules,
       deleteFlaggedHash: vi.fn(),
       clearFlaggedHashes: vi.fn(),
       unbanUser: vi.fn(),
@@ -105,6 +108,7 @@ const baseConfig = (): ContentModerationConfig => ({
   pre_hash_check_enabled: false,
   blocked_keywords: [],
   keyword_blocking_mode: 'keyword_and_api',
+  cyber_policy_exclude_from_ban_count: false,
   thresholds: {
     harassment: 0.98,
     sexual: 0.65,
@@ -202,6 +206,7 @@ describe('admin RiskControlView', () => {
     showError.mockReset()
     showSuccess.mockReset()
     testAPIKeys.mockReset()
+    getRecommendedLocalRules.mockReset()
 
     getConfig.mockResolvedValue(baseConfig())
     getStatus.mockResolvedValue(runtimeStatus())
@@ -293,6 +298,32 @@ describe('admin RiskControlView', () => {
     wrapper.unmount();
   });
 
+  it('explains local rule sources, positions and exceptions in log details', async () => {
+    const row = {
+      id: 88, action: 'keyword_block', flagged: true, highest_category: 'local_rule', highest_score: 1,
+      category_scores: {}, threshold_snapshot: {}, input_excerpt: 'rule audit excerpt',
+      created_at: '2026-12-04T00:00:00Z',
+      engine_meta: { engine: 'local_rules', model: '', rules_version: '', skipped_images: 0, local_rules_truncated: true, local_rule_hits: [
+        { rule_id: 'local-1', name: 'Review request', action: 'block', source: 'current_user', message_index: 2, start: 3, end: 10, matched: 'request hit', exempted: false },
+        { rule_id: 'legacy-keywords', name: 'keyword', action: 'block', source: 'legacy', message_index: -1, start: 12, end: 20, matched: 'normal phrase', exempted: true },
+      ] },
+    }
+    listLogs.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await wrapper.get('button[title="rule audit excerpt"]').trigger('click')
+    expect(wrapper.get('[data-test="audit-engine-meta"]').text()).toContain('admin.riskControl.localRules.engine')
+    const details = wrapper.get('[data-test="audit-local-rule-hits"]')
+    expect(details.findAll('[data-test="local-rule-hit"]')).toHaveLength(2)
+    expect(details.text()).toContain('Review request')
+    expect(details.text()).toContain('local-1')
+    expect(details.text()).toContain('admin.riskControl.localRules.scopes.current_user')
+    expect(details.text()).toContain('admin.riskControl.localRules.position')
+    expect(details.text()).toContain('admin.riskControl.localRules.exempted')
+    expect(details.get('[data-test="local-hits-truncated"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows an empty key panel for an unconfigured draft engine', async () => {
     getStatus.mockResolvedValue({ ...runtimeStatus(), api_key_statuses: [{ masked: '********oa01', configured: true, status: 'ok' }] })
     const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
@@ -303,6 +334,59 @@ describe('admin RiskControlView', () => {
     expect(wrapper.get('[data-test="audit-key-statuses"]').text()).toContain('admin.riskControl.apiKeyHealthEmpty')
     expect(wrapper.get('[data-test="audit-key-statuses"]').text()).not.toContain('********oa01')
     expect(updateConfig).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('loads local rule drafts and submits rules with targeted exceptions', async () => {
+    const localRules = [{ id: 'local-1', name: 'Local rule', action: 'observe' as const, scopes: ['system' as const, 'current_user' as const], match: 'all' as const, unit: 'sentence' as const, window_chars: 80, conditions: [{ type: 'regex' as const, value: '生成.*色情', case_sensitive: false }], not: [], exceptions: [] }]
+    const exceptions = [{ keyword: '洗钱', condition: { type: 'contains' as const, value: '反洗钱', case_sensitive: false } }]
+    getConfig.mockResolvedValue({ ...baseConfig(), blocked_keywords: ['洗钱'], local_rules: localRules, keyword_exceptions: exceptions })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.keywords').trigger('click')
+    expect(wrapper.find('[data-test="local-rules-editor"]').exists()).toBe(true)
+    await wrapper.get('[data-rule-id="local-1"] input[placeholder="admin.riskControl.localRules.name"]').setValue('Edited rule')
+    expect(localRules[0]?.name).toBe('Local rule')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ local_rules: [{ ...localRules[0], name: 'Edited rule' }], keyword_exceptions: exceptions, blocked_keywords: ['洗钱'] }))
+    wrapper.unmount()
+  })
+
+  it('loads, edits and saves legacy null arrays and can reopen a null save response', async () => {
+    const rawRule = { id: 'old-rule', name: 'Old rule', action: 'block' as const, scopes: ['current_user' as const], match: 'any' as const, unit: 'message' as const, window_chars: 0, conditions: [{ type: 'contains' as const, value: 'blocked', case_sensitive: false }], not: null, exceptions: null }
+    getConfig.mockResolvedValue({ ...baseConfig(), local_rules: [rawRule], keyword_exceptions: null })
+    updateConfig.mockImplementation(async (payload: UpdateContentModerationConfig) => ({ ...baseConfig(), ...payload, local_rules: payload.local_rules?.map(rule => ({ ...rule, not: null, exceptions: null })), keyword_exceptions: null }))
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.keywords').trigger('click')
+    await wrapper.get('[data-rule-id="old-rule"] input[placeholder="admin.riskControl.localRules.name"]').setValue('Updated old rule')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ local_rules: [{ ...rawRule, name: 'Updated old rule', not: [], exceptions: [] }], keyword_exceptions: [] }))
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.keywords').trigger('click')
+    expect(wrapper.get('[data-rule-id="old-rule"] input[placeholder="admin.riskControl.localRules.name"]').element).toHaveProperty('value', 'Updated old rule')
+    expect(rawRule.not).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('loads suggested rules as a draft and applies them only through save config', async () => {
+    const suggested = { id: 'project-rule', name: 'Project rule', action: 'observe' as const, scopes: ['current_user' as const], match: 'any' as const, unit: 'sentence' as const, window_chars: 0, conditions: [{ type: 'contains' as const, value: 'project phrase', case_sensitive: false }], not: [], exceptions: [] }
+    getRecommendedLocalRules.mockResolvedValue({ version: 'project-v1', description: 'Project policy', local_rules: [suggested], keyword_exceptions: [] })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.keywords').trigger('click')
+    await wrapper.get('[data-test="load-recommended-rules"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-rule-id="project-rule"]').exists()).toBe(true)
+    expect(updateConfig).not.toHaveBeenCalled()
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ local_rules: [suggested] }))
     wrapper.unmount()
   })
 

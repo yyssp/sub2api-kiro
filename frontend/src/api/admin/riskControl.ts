@@ -1,12 +1,15 @@
 import { apiClient } from '../client'
+import { normalizeKeywordExceptions, normalizeLocalRuleConfig, normalizeLocalRules } from '@/utils/localModerationRules'
 
 export type ModerationMode = 'off' | 'observe' | 'pre_block'
 export type ModerationEngine = 'openai' | 'typesafe'
 export interface ModerationEngineMeta {
-  engine: ModerationEngine
+  engine: ModerationEngine | 'local_rules'
   model: string
   rules_version: string
   skipped_images: number
+  local_rule_hits?: LocalRuleHit[]
+  local_rules_truncated?: boolean
 }
 export type KeywordBlockingMode = 'keyword_only' | 'keyword_and_api' | 'api_only'
 export type ContentModerationAction = 'allow' | 'block' | 'hash_block' | 'keyword_block' | 'error' | 'cyber_policy' | 'image_safety' | 'security_policy_block' | 'security_policy_session_block'
@@ -15,6 +18,62 @@ export type ContentModerationModelFilterType = 'all' | 'include' | 'exclude'
 export interface ContentModerationModelFilter {
   type: ContentModerationModelFilterType
   models: string[]
+}
+
+export type LocalRuleScope = 'system' | 'current_user' | 'user_history' | 'tool_results' | 'tool_names'
+export interface LocalTextCondition {
+  type: 'contains' | 'word' | 'exact' | 'regex'
+  value: string
+  case_sensitive: boolean
+}
+export interface LocalContentRule {
+  id: string
+  name: string
+  action: 'off' | 'observe' | 'block'
+  scopes: LocalRuleScope[]
+  match: 'all' | 'any'
+  unit: 'sentence' | 'paragraph' | 'message'
+  window_chars: number
+  conditions: LocalTextCondition[]
+  not: LocalTextCondition[]
+  exceptions: LocalTextCondition[]
+}
+export interface KeywordException {
+  keyword: string
+  condition: LocalTextCondition
+}
+export interface LocalRuleHit {
+  rule_id: string
+  name: string
+  action: LocalContentRule['action']
+  source: string
+  message_index: number
+  start: number
+  end: number
+  matched: string
+  exempted: boolean
+}
+export interface LocalRulesPreviewRequest {
+  local_rules: LocalContentRule[]
+  keyword_exceptions: KeywordException[]
+  blocked_keywords: string[]
+  protocol: string
+  provider: string
+  body?: Record<string, unknown>
+  text?: string
+}
+export interface LocalRulesPreviewResult {
+  blocked: boolean
+  hits: LocalRuleHit[]
+  truncated: boolean
+  note: string
+  error?: string
+}
+export interface RecommendedLocalRules {
+  version: string
+  description: string
+  local_rules: LocalContentRule[]
+  keyword_exceptions: KeywordException[]
 }
 
 export interface ContentModerationConfig {
@@ -49,6 +108,8 @@ export interface ContentModerationConfig {
   non_hit_retention_days: number
   pre_hash_check_enabled: boolean
   blocked_keywords: string[]
+  local_rules?: LocalContentRule[]
+  keyword_exceptions?: KeywordException[]
   keyword_blocking_mode: KeywordBlockingMode
   model_filter: ContentModerationModelFilter
   cyber_policy_exclude_from_ban_count: boolean
@@ -134,6 +195,8 @@ export interface UpdateContentModerationConfig {
   non_hit_retention_days?: number
   pre_hash_check_enabled?: boolean
   blocked_keywords?: string[]
+  local_rules?: LocalContentRule[]
+  keyword_exceptions?: KeywordException[]
   keyword_blocking_mode?: KeywordBlockingMode
   model_filter?: ContentModerationModelFilter
   cyber_policy_exclude_from_ban_count?: boolean
@@ -320,19 +383,29 @@ export interface ClearFlaggedHashesResponse {
 
 export async function getConfig(): Promise<ContentModerationConfig> {
   const { data } = await apiClient.get<ContentModerationConfig>('/admin/risk-control/config')
-  return data
+  return normalizeLocalRuleConfig(data)
 }
 
 export async function updateConfig(
   payload: UpdateContentModerationConfig
 ): Promise<ContentModerationConfig> {
   const { data } = await apiClient.put<ContentModerationConfig>('/admin/risk-control/config', payload)
-  return data
+  return normalizeLocalRuleConfig(data)
 }
 
 export async function getStatus(): Promise<ContentModerationRuntimeStatus> {
   const { data } = await apiClient.get<ContentModerationRuntimeStatus>('/admin/risk-control/status')
   return data
+}
+
+export async function previewLocalRules(payload: LocalRulesPreviewRequest): Promise<LocalRulesPreviewResult> {
+  const { data } = await apiClient.post<LocalRulesPreviewResult>('/admin/risk-control/rules/preview', payload)
+  return data
+}
+
+export async function getRecommendedLocalRules(): Promise<RecommendedLocalRules> {
+  const { data } = await apiClient.get<RecommendedLocalRules>('/admin/risk-control/rules/recommended')
+  return { ...data, local_rules: normalizeLocalRules(data.local_rules), keyword_exceptions: normalizeKeywordExceptions(data.keyword_exceptions) }
 }
 
 export async function testAPIKeys(
@@ -392,6 +465,8 @@ export const riskControlAPI = {
   updateConfig,
   getStatus,
   testAPIKeys,
+  previewLocalRules,
+  getRecommendedLocalRules,
   listLogs,
   getKeywordHitStats,
   getCyberPolicyRequestAudit,

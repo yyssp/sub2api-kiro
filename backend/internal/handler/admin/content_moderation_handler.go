@@ -1,11 +1,16 @@
 package admin
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	httputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -21,12 +26,14 @@ func NewContentModerationHandler(svc *service.ContentModerationService) *Content
 }
 
 type contentModerationConfigRequest struct {
-	Engine        *string                                               `json:"engine"`
-	EngineConfigs map[string]service.UpdateContentModerationEngineInput `json:"engine_configs"`
-	Enabled       *bool                                                 `json:"enabled"`
-	Mode          *string                                               `json:"mode"`
-	BaseURL       *string                                               `json:"base_url"`
-	Model         *string                                               `json:"model"`
+	LocalRules        *[]service.LocalContentRule                           `json:"local_rules"`
+	KeywordExceptions *[]service.KeywordException                           `json:"keyword_exceptions"`
+	Engine            *string                                               `json:"engine"`
+	EngineConfigs     map[string]service.UpdateContentModerationEngineInput `json:"engine_configs"`
+	Enabled           *bool                                                 `json:"enabled"`
+	Mode              *string                                               `json:"mode"`
+	BaseURL           *string                                               `json:"base_url"`
+	Model             *string                                               `json:"model"`
 	// 审计请求使用的代理服务器：null 不修改；0 清除（直连）；>0 指定代理。
 	ProxyID              *int64              `json:"proxy_id"`
 	APIKey               *string             `json:"api_key"`
@@ -94,6 +101,7 @@ func (h *ContentModerationHandler) UpdateConfig(c *gin.Context) {
 	}
 	cfg, err := h.service.UpdateConfig(c.Request.Context(), service.UpdateContentModerationConfigInput{
 		Engine: req.Engine, EngineConfigs: req.EngineConfigs,
+		LocalRules: req.LocalRules, KeywordExceptions: req.KeywordExceptions,
 		Enabled:                        req.Enabled,
 		Mode:                           req.Mode,
 		BaseURL:                        req.BaseURL,
@@ -367,4 +375,54 @@ func parseContentModerationDate(raw string) (time.Time, bool, error) {
 	}
 	t, err := time.Parse("2006-01-02", raw)
 	return t, err == nil, err
+}
+
+var localRulesPreviewMemoryBudget = httputil.NewBodyMemoryBudget(64 << 20)
+
+func (h *ContentModerationHandler) PreviewLocalRules(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<20)
+	ctx, release := httputil.WithRequestBodyMemoryBudget(c.Request.Context(), localRulesPreviewMemoryBudget)
+	defer release()
+	c.Request = c.Request.WithContext(ctx)
+	body, err := httputil.ReadRequestBodyWithPrealloc(c.Request)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			response.Error(c, http.StatusRequestEntityTooLarge, "试测请求过大")
+			return
+		}
+		if errors.Is(err, httputil.ErrRequestBodyMemoryBudget) {
+			response.Error(c, http.StatusServiceUnavailable, "试测服务繁忙，请重试")
+			return
+		}
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	var req service.LocalRulesPreviewInput
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		response.BadRequest(c, "试测请求只允许一个JSON对象")
+		return
+	}
+	result, err := service.PreviewLocalRules(req)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, result)
+}
+
+func (h *ContentModerationHandler) RecommendedLocalRules(c *gin.Context) {
+	rules, err := service.GetRecommendedLocalRules()
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	response.Success(c, rules)
 }

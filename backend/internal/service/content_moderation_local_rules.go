@@ -1,0 +1,1272 @@
+package service
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"regexp"
+	"regexp/syntax"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const maxLocalRuleMatches = 4096
+const maxLocalRuleHits = 128
+const maxLocalRuleScanBytes = 256 * 1024 * 1024
+
+var localRuleIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+type LocalTextCondition struct {
+	Type          string `json:"type"`
+	Value         string `json:"value"`
+	CaseSensitive bool   `json:"case_sensitive"`
+}
+type LocalContentRule struct {
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Action      string               `json:"action"`
+	Scopes      []string             `json:"scopes"`
+	Match       string               `json:"match"`
+	Unit        string               `json:"unit"`
+	WindowChars int                  `json:"window_chars"`
+	Conditions  []LocalTextCondition `json:"conditions"`
+	Not         []LocalTextCondition `json:"not"`
+	Exceptions  []LocalTextCondition `json:"exceptions"`
+}
+
+func decodeLocalRuleJSON(data []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return fmt.Errorf("规则JSON只允许一个对象")
+	}
+	return nil
+}
+func (c *LocalTextCondition) UnmarshalJSON(data []byte) error {
+	type plain LocalTextCondition
+	var value plain
+	if err := decodeLocalRuleJSON(data, &value); err != nil {
+		return err
+	}
+	*c = LocalTextCondition(value)
+	return nil
+}
+func (r *LocalContentRule) UnmarshalJSON(data []byte) error {
+	type plain LocalContentRule
+	var value plain
+	if err := decodeLocalRuleJSON(data, &value); err != nil {
+		return err
+	}
+	*r = LocalContentRule(value)
+	return nil
+}
+
+type KeywordException struct {
+	Keyword   string             `json:"keyword"`
+	Condition LocalTextCondition `json:"condition"`
+}
+
+func (e *KeywordException) UnmarshalJSON(data []byte) error {
+	type plain KeywordException
+	var value plain
+	if err := decodeLocalRuleJSON(data, &value); err != nil {
+		return err
+	}
+	*e = KeywordException(value)
+	return nil
+}
+
+type LocalRuleHit struct {
+	RuleID       string `json:"rule_id"`
+	Name         string `json:"name"`
+	Action       string `json:"action"`
+	Source       string `json:"source"`
+	MessageIndex int    `json:"message_index"`
+	Start        int    `json:"start"`
+	End          int    `json:"end"`
+	Matched      string `json:"matched"`
+	Exempted     bool   `json:"exempted"`
+}
+type LocalRuleResult struct {
+	Blocked     bool           `json:"blocked"`
+	Hits        []LocalRuleHit `json:"hits"`
+	Truncated   bool           `json:"truncated"`
+	Note        string         `json:"note"`
+	Error       string         `json:"error,omitempty"`
+	ScanLimited bool           `json:"-"`
+}
+type LocalRulesPreviewInput struct {
+	LocalRules        []LocalContentRule `json:"local_rules"`
+	KeywordExceptions []KeywordException `json:"keyword_exceptions"`
+	BlockedKeywords   []string           `json:"blocked_keywords"`
+	Protocol          string             `json:"protocol"`
+	Provider          string             `json:"provider"`
+	Body              json.RawMessage    `json:"body"`
+	Text              *string            `json:"text"`
+}
+type localCondition struct {
+	definition LocalTextCondition
+	regex      *regexp.Regexp
+	overlap    *regexp.Regexp
+	maxBytes   int
+	required   []string
+}
+type compiledLocalRule struct {
+	definition                  LocalContentRule
+	conditions, not, exceptions []localCondition
+	anyRegex                    *regexp.Regexp
+}
+type localKeywordException struct {
+	keyword   string
+	condition localCondition
+}
+type localRuleEngine struct {
+	rules            []compiledLocalRule
+	exceptions       []localKeywordException
+	legacyConditions map[string]localCondition
+	legacyPlain      *contentModerationKeywordMatcher
+	legacyAll        *contentModerationKeywordMatcher
+}
+type localSpan struct{ start, end int }
+type localEvent struct {
+	localSpan
+	group int
+}
+
+func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
+	if strings.TrimSpace(c.Value) == "" || len(c.Value) > 4096 {
+		return localCondition{}, fmt.Errorf("匹配内容须为1至4096字节")
+	}
+	pattern := c.Value
+	switch c.Type {
+	case "contains", "word", "exact":
+		pattern = regexp.QuoteMeta(pattern)
+	case "regex":
+	default:
+		return localCondition{}, fmt.Errorf("未知匹配方式 %q", c.Type)
+	}
+	if !c.CaseSensitive {
+		pattern = "(?i)" + pattern
+	}
+	tree, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return localCondition{}, fmt.Errorf("正则无效: %w", err)
+	}
+	program, err := syntax.Compile(tree.Simplify())
+	if err != nil || len(program.Inst) > 8192 {
+		return localCondition{}, fmt.Errorf("正则编译复杂度超过上限")
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return localCondition{}, err
+	}
+	if localRegexNullable(tree) {
+		return localCondition{}, fmt.Errorf("匹配条件不能命中空文本")
+	}
+	overlap, err := regexp.Compile(`\A(?s:.)` + "(?:" + pattern + ")")
+	if err != nil {
+		return localCondition{}, err
+	}
+	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: localRequiredLiterals(tree)}, nil
+}
+func localFoldText(text string) string {
+	return strings.Map(func(r rune) rune {
+		best := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			if next < best {
+				best = next
+			}
+		}
+		return unicode.ToLower(best)
+	}, text)
+}
+func localRequiredLiterals(tree *syntax.Regexp) []string {
+	switch tree.Op {
+	case syntax.OpLiteral:
+		if len(tree.Rune) > 0 {
+			return []string{localFoldText(string(tree.Rune))}
+		}
+	case syntax.OpCapture, syntax.OpPlus:
+		return localRequiredLiterals(tree.Sub[0])
+	case syntax.OpRepeat:
+		if tree.Min > 0 {
+			return localRequiredLiterals(tree.Sub[0])
+		}
+	case syntax.OpConcat:
+		var best []string
+		score := 0
+		for _, child := range tree.Sub {
+			values := localRequiredLiterals(child)
+			if len(values) == 0 {
+				continue
+			}
+			length := len(values[0])
+			for _, v := range values {
+				length = min(length, len(v))
+			}
+			if length > score {
+				best = values
+				score = length
+			}
+		}
+		return best
+	case syntax.OpAlternate:
+		values := []string{}
+		for _, child := range tree.Sub {
+			part := localRequiredLiterals(child)
+			if len(part) == 0 || len(values)+len(part) > 128 {
+				return nil
+			}
+			values = append(values, part...)
+		}
+		return values
+	}
+	return nil
+}
+func (c localCondition) possible(lower string) bool {
+	if len(c.required) == 0 {
+		return true
+	}
+	for _, literal := range c.required {
+		if strings.Contains(lower, literal) {
+			return true
+		}
+	}
+	return false
+}
+func localRegexpMaxBytes(tree *syntax.Regexp) int {
+	switch tree.Op {
+	case syntax.OpLiteral:
+		return min(maxLocalRuleTextBytes, len(tree.Rune)*utf8.UTFMax)
+	case syntax.OpCharClass, syntax.OpAnyChar, syntax.OpAnyCharNotNL:
+		return utf8.UTFMax
+	case syntax.OpCapture, syntax.OpQuest:
+		return localRegexpMaxBytes(tree.Sub[0])
+	case syntax.OpStar, syntax.OpPlus:
+		return maxLocalRuleTextBytes
+	case syntax.OpRepeat:
+		if tree.Max < 0 {
+			return maxLocalRuleTextBytes
+		}
+		return min(maxLocalRuleTextBytes, tree.Max*localRegexpMaxBytes(tree.Sub[0]))
+	case syntax.OpConcat:
+		width := 0
+		for _, child := range tree.Sub {
+			width = min(maxLocalRuleTextBytes, width+localRegexpMaxBytes(child))
+		}
+		return width
+	case syntax.OpAlternate:
+		width := 0
+		for _, child := range tree.Sub {
+			width = max(width, localRegexpMaxBytes(child))
+		}
+		return width
+	}
+	return 0
+}
+func localRegexNullable(tree *syntax.Regexp) bool {
+	switch tree.Op {
+	case syntax.OpNoMatch, syntax.OpLiteral, syntax.OpCharClass, syntax.OpAnyCharNotNL, syntax.OpAnyChar:
+		return false
+	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText, syntax.OpWordBoundary, syntax.OpNoWordBoundary, syntax.OpStar, syntax.OpQuest:
+		return true
+	case syntax.OpCapture, syntax.OpPlus:
+		return localRegexNullable(tree.Sub[0])
+	case syntax.OpRepeat:
+		return tree.Min == 0 || localRegexNullable(tree.Sub[0])
+	case syntax.OpConcat:
+		for _, child := range tree.Sub {
+			if !localRegexNullable(child) {
+				return false
+			}
+		}
+		return true
+	case syntax.OpAlternate:
+		for _, child := range tree.Sub {
+			if localRegexNullable(child) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) (*localRuleEngine, error) {
+	if len(rules) > 64 || len(exceptions) > 256 {
+		return nil, fmt.Errorf("最多64条规则和256条例外")
+	}
+	encoded, _ := json.Marshal(struct {
+		R []LocalContentRule
+		E []KeywordException
+	}{rules, exceptions})
+	if len(encoded) > 128*1024 {
+		return nil, fmt.Errorf("本地规则总量超过128KiB")
+	}
+	engine := &localRuleEngine{}
+	ids := map[string]bool{}
+	count := 0
+	compileList := func(cs []LocalTextCondition) ([]localCondition, error) {
+		out := make([]localCondition, 0, len(cs))
+		for _, c := range cs {
+			count++
+			if count > 512 {
+				return nil, fmt.Errorf("匹配条件总数超过512")
+			}
+			cc, err := compileLocalCondition(c)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, cc)
+		}
+		return out, nil
+	}
+	for _, r := range cloneLocalRules(rules) {
+		if !localRuleIDPattern.MatchString(r.ID) || r.ID == "legacy-keywords" || ids[r.ID] {
+			return nil, fmt.Errorf("规则ID须唯一且为1至64位字母数字、横线或下划线")
+		}
+		ids[r.ID] = true
+		if strings.TrimSpace(r.Name) == "" || len(r.Name) > 240 {
+			return nil, fmt.Errorf("规则 %s 名称无效", r.ID)
+		}
+		if r.Action != "off" && r.Action != "observe" && r.Action != "block" {
+			return nil, fmt.Errorf("规则 %s 动作无效", r.ID)
+		}
+		if r.Match != "all" && r.Match != "any" {
+			return nil, fmt.Errorf("规则 %s 组合方式无效", r.ID)
+		}
+		if r.Unit != "sentence" && r.Unit != "paragraph" && r.Unit != "message" {
+			return nil, fmt.Errorf("规则 %s 匹配范围无效", r.ID)
+		}
+		if r.WindowChars < 0 || r.WindowChars > 4096 || len(r.Conditions) == 0 || len(r.Conditions) > 16 || len(r.Not) > 16 || len(r.Exceptions) > 16 || len(r.Scopes) == 0 || len(r.Scopes) > 5 {
+			return nil, fmt.Errorf("规则 %s 条件/范围/窗口超出上限", r.ID)
+		}
+		seen := map[string]bool{}
+		for _, scope := range r.Scopes {
+			if scope != "system" && scope != "current_user" && scope != "user_history" && scope != "tool_results" && scope != "tool_names" || seen[scope] {
+				return nil, fmt.Errorf("规则 %s 检测来源无效或重复", r.ID)
+			}
+			seen[scope] = true
+		}
+		cr := compiledLocalRule{definition: r}
+		var err error
+		cr.conditions, err = compileList(r.Conditions)
+		if err != nil {
+			return nil, fmt.Errorf("规则 %s: %w", r.ID, err)
+		}
+		cr.not, err = compileList(r.Not)
+		if err != nil {
+			return nil, fmt.Errorf("规则 %s 排除条件: %w", r.ID, err)
+		}
+		cr.exceptions, err = compileList(r.Exceptions)
+		if err != nil {
+			return nil, fmt.Errorf("规则 %s 局部例外: %w", r.ID, err)
+		}
+		if r.Match == "any" && r.WindowChars == 0 && len(cr.not) == 0 && len(cr.exceptions) == 0 {
+			patterns := []string{}
+			for _, c := range cr.conditions {
+				if c.definition.Type == "word" {
+					patterns = nil
+					break
+				}
+				pattern := c.regex.String()
+				if c.definition.Type == "exact" {
+					pattern = `\A(?:` + pattern + `)\z`
+				}
+				patterns = append(patterns, "(?:"+pattern+")")
+			}
+			if len(patterns) > 0 {
+				cr.anyRegex, _ = regexp.Compile(strings.Join(patterns, "|"))
+			}
+		}
+		engine.rules = append(engine.rules, cr)
+	}
+	for _, e := range exceptions {
+		e.Keyword = strings.TrimSpace(e.Keyword)
+		if strings.TrimSpace(e.Keyword) == "" || utf8.RuneCountInString(e.Keyword) > 200 {
+			return nil, fmt.Errorf("关键词例外的目标词无效")
+		}
+		cs, err := compileList([]LocalTextCondition{e.Condition})
+		if err != nil {
+			return nil, fmt.Errorf("关键词 %s 的例外: %w", e.Keyword, err)
+		}
+		engine.exceptions = append(engine.exceptions, localKeywordException{e.Keyword, cs[0]})
+	}
+	return engine, nil
+}
+func cloneLocalRules(rules []LocalContentRule) []LocalContentRule {
+	out := append([]LocalContentRule{}, rules...)
+	for i := range out {
+		out[i].Scopes = append([]string{}, out[i].Scopes...)
+		out[i].Conditions = append([]LocalTextCondition{}, out[i].Conditions...)
+		out[i].Not = append([]LocalTextCondition{}, out[i].Not...)
+		out[i].Exceptions = append([]LocalTextCondition{}, out[i].Exceptions...)
+	}
+	return out
+}
+func (e *localRuleEngine) enabled() bool {
+	if e == nil {
+		return false
+	}
+	for _, r := range e.rules {
+		if r.definition.Action != "off" {
+			return true
+		}
+	}
+	return false
+}
+func localWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
+func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error) {
+	remaining := maxLocalRuleScanBytes
+	if len(budgets) > 0 && budgets[0] != nil {
+		remaining = *budgets[0]
+		defer func() { *budgets[0] = remaining }()
+	}
+	if c.definition.Type == "exact" {
+		loc := c.regex.FindStringIndex(text)
+		if loc == nil || loc[0] != 0 || loc[1] != len(text) {
+			return nil, nil
+		}
+		return []localSpan{{0, len(text)}}, nil
+	}
+	if c.definition.Type == "contains" || c.definition.Type == "word" {
+		matches := []localSpan{}
+		attempts := 0
+		for offset := 0; offset < len(text); {
+			location := c.regex.FindStringIndex(text[offset:])
+			if location == nil {
+				break
+			}
+			attempts++
+			if attempts > maxLocalRuleMatches {
+				return nil, fmt.Errorf("单个条件的候选命中超过%d处", maxLocalRuleMatches)
+			}
+			span := localSpan{offset + location[0], offset + location[1]}
+			valid := true
+			if c.definition.Type == "word" {
+				left, _ := utf8.DecodeLastRuneInString(text[:span.start])
+				right, _ := utf8.DecodeRuneInString(text[span.end:])
+				valid = !(span.start > 0 && localWordRune(left) || span.end < len(text) && localWordRune(right))
+			}
+			if valid {
+				matches = append(matches, span)
+				if len(matches) > maxLocalRuleMatches {
+					return nil, fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches)
+				}
+			}
+			_, size := utf8.DecodeRuneInString(text[span.start:])
+			offset = span.start + size
+		}
+		return matches, nil
+	}
+	matches := c.regex.FindAllStringIndex(text, maxLocalRuleMatches+1)
+	if len(matches) > maxLocalRuleMatches {
+		return nil, fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches)
+	}
+	out := make([]localSpan, 0, len(matches))
+	lastStart := -1
+	for _, match := range matches {
+		if match[0] == match[1] || match[0] <= lastStart {
+			continue
+		}
+		out = append(out, localSpan{match[0], match[1]})
+		lastStart = match[0]
+		scanEnd := match[1]
+		_, size := utf8.DecodeRuneInString(text[match[0]:])
+		for start := match[0] + size; start < scanEnd; {
+			if len(out) >= maxLocalRuleMatches {
+				return nil, fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
+			}
+			_, previousSize := utf8.DecodeLastRuneInString(text[:start])
+			previous := start - previousSize
+			cost := min(len(text)-previous, c.maxBytes+utf8.UTFMax)
+			if cost > remaining {
+				return nil, fmt.Errorf("正则重叠检查超过256MiB处理预算")
+			}
+			remaining -= cost
+			// One consumed prefix rune preserves ^, \A and word-boundary context at the original position.
+			found := c.overlap.FindStringIndex(text[previous:])
+			if found != nil && previous+found[1] > start {
+				end := previous + found[1]
+				out = append(out, localSpan{start, end})
+				lastStart = start
+				if end > scanEnd {
+					scanEnd = end
+				}
+			}
+			_, width := utf8.DecodeRuneInString(text[start:])
+			start += width
+		}
+	}
+	return out, nil
+}
+func sortLocalSpans(spans []localSpan) []localSpan {
+	sort.Slice(spans, func(i, j int) bool {
+		if spans[i].start == spans[j].start {
+			return spans[i].end < spans[j].end
+		}
+		return spans[i].start < spans[j].start
+	})
+	return spans
+}
+func indexLocalCoverage(spans []localSpan) []localSpan {
+	sortLocalSpans(spans)
+	for i := 1; i < len(spans); i++ {
+		if spans[i].end < spans[i-1].end {
+			spans[i].end = spans[i-1].end
+		}
+	}
+	return spans
+}
+func localCovered(span localSpan, exceptions []localSpan) bool {
+	index := sort.Search(len(exceptions), func(i int) bool { return exceptions[i].start > span.start }) - 1
+	return index >= 0 && exceptions[index].end >= span.end
+}
+
+const localIndexStride = 64
+
+type localTextIndex struct {
+	text    string
+	offsets []int
+	runes   int
+}
+
+func indexLocalText(text string) localTextIndex {
+	offsets := make([]int, 0, len(text)/localIndexStride+1)
+	count := 0
+	for offset := range text {
+		if count%localIndexStride == 0 {
+			offsets = append(offsets, offset)
+		}
+		count++
+	}
+	if len(offsets) == 0 {
+		offsets = append(offsets, 0)
+	}
+	return localTextIndex{text: text, offsets: offsets, runes: count}
+}
+func (index localTextIndex) runeAt(offset int) int {
+	block := sort.Search(len(index.offsets), func(i int) bool { return index.offsets[i] > offset }) - 1
+	if block < 0 {
+		return 0
+	}
+	return block*localIndexStride + utf8.RuneCountInString(index.text[index.offsets[block]:offset])
+}
+func (index localTextIndex) byteAt(position int) int {
+	if position <= 0 {
+		return 0
+	}
+	if position >= index.runes {
+		return len(index.text)
+	}
+	block := position / localIndexStride
+	offset := index.offsets[block]
+	for count := block * localIndexStride; count < position; count++ {
+		_, size := utf8.DecodeRuneInString(index.text[offset:])
+		offset += size
+	}
+	return offset
+}
+func localUnits(text, unit string) []localSpan {
+	if unit == "message" {
+		return []localSpan{{0, len(text)}}
+	}
+	out := make([]localSpan, 0)
+	start := 0
+	for i, r := range text {
+		split := r == '\n' || r == '\r'
+		if unit == "sentence" {
+			split = split || strings.ContainsRune("。！？；.!?;", r)
+		}
+		if split {
+			if i > start {
+				if len(out) >= maxLocalRuleMatches {
+					return nil
+				}
+				out = append(out, localSpan{start, i})
+			}
+			start = i + utf8.RuneLen(r)
+		}
+	}
+	if start < len(text) {
+		if len(out) >= maxLocalRuleMatches {
+			return nil
+		}
+		out = append(out, localSpan{start, len(text)})
+	}
+	return out
+}
+func (r *LocalRuleResult) add(hit LocalRuleHit) {
+	if !hit.Exempted && hit.Action == "block" {
+		r.Blocked = true
+	}
+	if len(r.Hits) < maxLocalRuleHits {
+		r.Hits = append(r.Hits, hit)
+	} else {
+		r.Truncated = true
+		if !hit.Exempted && hit.Action == "block" {
+			found := false
+			for _, retained := range r.Hits {
+				if !retained.Exempted && retained.Action == "block" && retained.RuleID == hit.RuleID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				r.Hits[len(r.Hits)-1] = hit
+			}
+		}
+	}
+}
+func (r *LocalRuleResult) fail(err error) {
+	r.Error = err.Error()
+	r.Blocked = true
+	r.Truncated = true
+}
+func localHit(ruleID, name, action string, source localRuleSource, span localSpan, index localTextIndex) LocalRuleHit {
+	return LocalRuleHit{RuleID: ruleID, Name: name, Action: action, Source: source.scope, MessageIndex: source.messageIndex, Start: index.runeAt(span.start), End: index.runeAt(span.end), Matched: trimRunes(source.text[span.start:span.end], 120)}
+}
+func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleResult) {
+	result = LocalRuleResult{Hits: []LocalRuleHit{}}
+	remaining := map[string]int{"observe": maxLocalRuleScanBytes, "block": maxLocalRuleScanBytes}
+	if !e.enabled() {
+		return result
+	}
+	for _, src := range sources {
+		if src.scope == "limit_exceeded" {
+			result.fail(fmt.Errorf("本地规则输入超过4MiB、4096个来源或结构遍历上限"))
+			result.Blocked = e.hasBlocking()
+			result.ScanLimited = e.hasBlocking()
+			return result
+		}
+		index := indexLocalText(src.text)
+		lower := localFoldText(src.text)
+		for _, cr := range e.rules {
+			if cr.definition.Action == "off" {
+				continue
+			}
+			selected := false
+			for _, scope := range cr.definition.Scopes {
+				if scope == src.scope {
+					selected = true
+					break
+				}
+			}
+			if !selected {
+				continue
+			}
+			possible := cr.definition.Match == "all"
+			for _, condition := range cr.conditions {
+				available := condition.possible(lower)
+				if cr.definition.Match == "all" && !available {
+					possible = false
+					break
+				}
+				if cr.definition.Match == "any" && available {
+					possible = true
+					break
+				}
+			}
+			if !possible {
+				continue
+			}
+			conditions := len(cr.conditions) + len(cr.not) + len(cr.exceptions)
+			if cr.anyRegex != nil {
+				conditions = 1
+			}
+			cost := len(src.text) * conditions
+			if cost > remaining[cr.definition.Action] {
+				result.Error = "本地规则累计扫描超过256MiB处理预算"
+				result.Truncated = true
+				if cr.definition.Action == "block" {
+					result.Blocked = true
+					result.ScanLimited = true
+					return result
+				}
+				continue
+			}
+			budget := remaining[cr.definition.Action] - cost
+			partial := evaluateLocalRule(cr, src, index, &budget)
+			remaining[cr.definition.Action] = budget
+			for _, hit := range partial.Hits {
+				result.add(hit)
+			}
+			result.Blocked = result.Blocked || partial.Blocked && (partial.Error == "" || cr.definition.Action == "block")
+			result.Truncated = result.Truncated || partial.Truncated
+			if partial.Error != "" {
+				result.Error = fmt.Sprintf("规则 %s: %s", cr.definition.ID, partial.Error)
+				// An observation rule reaching its budget cannot turn another rule into a block.
+				if cr.definition.Action == "block" {
+					result.Blocked = true
+					result.ScanLimited = true
+					return result
+				}
+			}
+		}
+	}
+	return result
+}
+func (e *localRuleEngine) evaluateInput(protocol string, body []byte) LocalRuleResult {
+	result := LocalRuleResult{Hits: []LocalRuleHit{}}
+	for _, action := range []string{"block", "observe"} {
+		scopes := map[string]bool{}
+		selected := &localRuleEngine{}
+		for _, rule := range e.rules {
+			if rule.definition.Action == action {
+				selected.rules = append(selected.rules, rule)
+				for _, scope := range rule.definition.Scopes {
+					scopes[scope] = true
+				}
+			}
+		}
+		if len(selected.rules) == 0 {
+			continue
+		}
+		partial := selected.evaluate(extractLocalRuleSourcesForScopes(protocol, body, scopes))
+		for _, hit := range partial.Hits {
+			result.add(hit)
+		}
+		result.Blocked = result.Blocked || partial.Blocked
+		result.Truncated = result.Truncated || partial.Truncated
+		if partial.Error != "" {
+			result.Error = partial.Error
+		}
+		if partial.ScanLimited {
+			result.ScanLimited = true
+			return result
+		}
+	}
+	return result
+}
+func (c localCondition) firstSpan(text string) ([]localSpan, error) {
+	if c.definition.Type == "word" {
+		return c.spans(text)
+	}
+	match := c.regex.FindStringIndex(text)
+	if match == nil {
+		return nil, nil
+	}
+	if c.definition.Type == "exact" && (match[0] != 0 || match[1] != len(text)) {
+		return nil, nil
+	}
+	return []localSpan{{match[0], match[1]}}, nil
+}
+func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTextIndex, budget *int) (result LocalRuleResult) {
+	rule := cr.definition
+	units := localUnits(src.text, rule.Unit)
+	if units == nil && src.text != "" {
+		result.fail(fmt.Errorf("单个来源的语句或段落超过%d个", maxLocalRuleMatches))
+		return
+	}
+	for _, unit := range units {
+		text := src.text[unit.start:unit.end]
+		if rule.Match == "any" && rule.WindowChars == 0 && len(cr.not) == 0 && len(cr.exceptions) == 0 {
+			if cr.anyRegex != nil {
+				if match := cr.anyRegex.FindStringIndex(text); match != nil {
+					result.add(localHit(rule.ID, rule.Name, rule.Action, src, localSpan{unit.start + match[0], unit.start + match[1]}, index))
+				}
+				continue
+			}
+			for _, condition := range cr.conditions {
+				spans, err := condition.firstSpan(text)
+				if err != nil {
+					result.fail(err)
+					return
+				}
+				if len(spans) > 0 {
+					span := spans[0]
+					result.add(localHit(rule.ID, rule.Name, rule.Action, src, localSpan{unit.start + span.start, unit.start + span.end}, index))
+				}
+			}
+			continue
+		}
+		exceptions, negative := []localSpan{}, []localSpan{}
+		for _, c := range cr.exceptions {
+			spans, err := c.spans(text, budget)
+			if err != nil {
+				result.fail(err)
+				return
+			}
+			exceptions = append(exceptions, spans...)
+		}
+		exceptions = indexLocalCoverage(exceptions)
+		for _, c := range cr.not {
+			spans, err := c.spans(text, budget)
+			if err != nil {
+				result.fail(err)
+				return
+			}
+			negative = append(negative, spans...)
+		}
+		negative = sortLocalSpans(negative)
+		negativeEnd := make([]int, len(negative))
+		for i := len(negative) - 1; i >= 0; i-- {
+			negativeEnd[i] = negative[i].end
+			if i+1 < len(negative) && negativeEnd[i+1] < negativeEnd[i] {
+				negativeEnd[i] = negativeEnd[i+1]
+			}
+		}
+		events := []localEvent{}
+		for group, c := range cr.conditions {
+			spans, err := c.spans(text, budget)
+			if err != nil {
+				result.fail(err)
+				return
+			}
+			for _, span := range spans {
+				if localCovered(span, exceptions) {
+					if len(result.Hits) < maxLocalRuleHits {
+						hit := localHit(rule.ID, rule.Name, rule.Action, src, localSpan{unit.start + span.start, unit.start + span.end}, index)
+						hit.Exempted = true
+						result.add(hit)
+					} else {
+						result.Truncated = true
+					}
+					continue
+				}
+				events = append(events, localEvent{span, group})
+			}
+			if len(events) > maxLocalRuleMatches {
+				result.fail(fmt.Errorf("单条规则的命中超过%d处", maxLocalRuleMatches))
+				return
+			}
+		}
+		sort.Slice(events, func(i, j int) bool {
+			if events[i].end == events[j].end {
+				return events[i].start < events[j].start
+			}
+			return events[i].end < events[j].end
+		})
+		latest := make([]localSpan, len(cr.conditions))
+		seen := make([]bool, len(cr.conditions))
+		covered := 0
+		for _, event := range events {
+			firstForGroup := !seen[event.group]
+			if firstForGroup {
+				seen[event.group] = true
+				covered++
+			}
+			if firstForGroup || event.start > latest[event.group].start {
+				latest[event.group] = event.localSpan
+			}
+			if rule.Match == "all" && covered < len(latest) {
+				continue
+			}
+			span := event.localSpan
+			if rule.Match == "all" {
+				for group, candidate := range latest {
+					if group == event.group {
+						continue
+					}
+					if candidate.start < span.start {
+						span.start = candidate.start
+					}
+					if candidate.end > span.end {
+						span.end = candidate.end
+					}
+				}
+			}
+			startRune, endRune := index.runeAt(unit.start+span.start), index.runeAt(unit.start+span.end)
+			if rule.WindowChars > 0 && endRune-startRune > rule.WindowChars {
+				continue
+			}
+			contextSpan := localSpan{0, len(text)}
+			if rule.WindowChars > 0 {
+				contextStart := max(index.runeAt(unit.start), endRune-rule.WindowChars)
+				contextEnd := min(index.runeAt(unit.end), contextStart+rule.WindowChars)
+				contextSpan = localSpan{index.byteAt(contextStart) - unit.start, index.byteAt(contextEnd) - unit.start}
+			}
+			excluded := false
+			position := sort.Search(len(negative), func(i int) bool { return negative[i].start >= contextSpan.start })
+			if position < len(negative) && negativeEnd[position] <= contextSpan.end {
+				excluded = true
+			}
+			if !excluded && rule.Action == "block" {
+				result.Blocked = true
+			}
+			if len(result.Hits) < maxLocalRuleHits || !excluded && rule.Action == "block" {
+				hit := localHit(rule.ID, rule.Name, rule.Action, src, localSpan{unit.start + span.start, unit.start + span.end}, index)
+				hit.Exempted = excluded
+				result.add(hit)
+			} else {
+				result.Truncated = true
+			}
+		}
+	}
+	return
+}
+func (e *localRuleEngine) legacy(text string, keywords []string) (string, []LocalRuleHit, error) {
+	if e == nil || len(e.exceptions) == 0 {
+		kw, _ := matchBlockedKeyword(text, keywords)
+		return kw, nil, nil
+	}
+	if len(text) > maxLocalRuleTextBytes {
+		return "", nil, fmt.Errorf("关键词例外检查输入超过4MiB")
+	}
+	if e.legacyAll != nil {
+		if _, found := e.legacyAll.Match(text); !found {
+			return "", nil, nil
+		}
+	}
+	hits := []LocalRuleHit{}
+	plainFirst, _ := e.legacyPlain.Match(text)
+	first := ""
+	source := localRuleSource{scope: "legacy", messageIndex: -1, text: text}
+	index := indexLocalText(text)
+	scanned := 0
+	lowered := strings.ToLower(text)
+	loweredIndex := indexLocalText(lowered)
+	for _, keyword := range keywords {
+		if keyword == plainFirst {
+			return keyword, hits, nil
+		}
+		c, ok := e.legacyConditions[keyword]
+		if !ok {
+			continue
+		}
+		if len(text) > maxLocalRuleScanBytes-scanned {
+			return "", hits, fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
+		}
+		scanned += len(text)
+		spans, err := c.spans(lowered)
+		if err != nil {
+			return "", hits, err
+		}
+		for i, span := range spans {
+			spans[i] = localSpan{index.byteAt(loweredIndex.runeAt(span.start)), index.byteAt(loweredIndex.runeAt(span.end))}
+		}
+		if len(spans) == 0 {
+			continue
+		}
+		exceptions := []localSpan{}
+		for _, x := range e.exceptions {
+			if !strings.EqualFold(x.keyword, keyword) {
+				continue
+			}
+			if len(text) > maxLocalRuleScanBytes-scanned {
+				return "", hits, fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
+			}
+			scanned += len(text)
+			matches, err := x.condition.spans(text)
+			if err != nil {
+				return "", hits, err
+			}
+			exceptions = append(exceptions, matches...)
+		}
+		exceptions = indexLocalCoverage(exceptions)
+		for _, span := range spans {
+			exempted := localCovered(span, exceptions)
+			if !exempted && first == "" {
+				first = keyword
+			}
+			if len(hits) < maxLocalRuleHits {
+				hit := localHit("legacy-keywords", keyword, "block", source, span, index)
+				hit.Exempted = exempted
+				hits = append(hits, hit)
+			}
+		}
+		if first == keyword {
+			return first, hits, nil
+		}
+	}
+	return first, hits, nil
+}
+func previewLegacyRules(engine *localRuleEngine, text string, keywords []string) LocalRuleResult {
+	result := LocalRuleResult{Hits: []LocalRuleHit{}}
+	if text == "" || len(keywords) == 0 {
+		return result
+	}
+	if engine.legacyAll != nil {
+		if _, found := engine.legacyAll.Match(text); !found {
+			return result
+		}
+	}
+	// The old blacklist uses unicode.ToLower, rather than Unicode simple folding.
+	lowered := strings.ToLower(text)
+	originalIndex, loweredIndex := indexLocalText(text), indexLocalText(lowered)
+	source := localRuleSource{scope: "legacy", messageIndex: -1, text: text}
+	scanned := 0
+	for _, keyword := range keywords {
+		cost := len(text)
+		for _, x := range engine.exceptions {
+			if strings.EqualFold(x.keyword, keyword) {
+				cost += len(text)
+			}
+		}
+		if cost > maxLocalRuleScanBytes-scanned {
+			result.fail(fmt.Errorf("关键词试测累计扫描超过256MiB处理预算"))
+			return result
+		}
+		scanned += cost
+		target := strings.ToLower(keyword)
+		exceptions := []localSpan{}
+		for _, x := range engine.exceptions {
+			if !strings.EqualFold(x.keyword, keyword) {
+				continue
+			}
+			matches, err := x.condition.spans(text)
+			if err != nil {
+				result.fail(err)
+				return result
+			}
+			exceptions = append(exceptions, matches...)
+		}
+		exceptions = indexLocalCoverage(exceptions)
+		matches := 0
+		for offset := 0; offset <= len(lowered)-len(target); {
+			found := strings.Index(lowered[offset:], target)
+			if found < 0 {
+				break
+			}
+			start := offset + found
+			end := start + len(target)
+			span := localSpan{originalIndex.byteAt(loweredIndex.runeAt(start)), originalIndex.byteAt(loweredIndex.runeAt(end))}
+			matches++
+			if matches > maxLocalRuleMatches {
+				result.fail(fmt.Errorf("单个关键词命中超过%d处", maxLocalRuleMatches))
+				return result
+			}
+			exempted := localCovered(span, exceptions)
+			if !exempted {
+				result.Blocked = true
+			}
+			if len(result.Hits) < maxLocalRuleHits {
+				hit := localHit("legacy-keywords", keyword, "block", source, span, originalIndex)
+				hit.Exempted = exempted
+				result.add(hit)
+			} else {
+				result.Truncated = true
+			}
+			_, size := utf8.DecodeRuneInString(lowered[start:])
+			offset = start + size
+		}
+	}
+	return result
+}
+
+//go:embed content_moderation_recommended_rules.json
+var recommendedLocalRulesJSON []byte
+
+type RecommendedLocalRules struct {
+	Version           string             `json:"version"`
+	Description       string             `json:"description"`
+	LocalRules        []LocalContentRule `json:"local_rules"`
+	KeywordExceptions []KeywordException `json:"keyword_exceptions"`
+}
+
+func GetRecommendedLocalRules() (*RecommendedLocalRules, error) {
+	var rules RecommendedLocalRules
+	if err := json.Unmarshal(recommendedLocalRulesJSON, &rules); err != nil {
+		return nil, err
+	}
+	if _, err := compileLocalRules(rules.LocalRules, rules.KeywordExceptions); err != nil {
+		return nil, err
+	}
+	return &rules, nil
+}
+
+func PreviewLocalRules(input LocalRulesPreviewInput) (*LocalRuleResult, error) {
+	if len(input.BlockedKeywords) > maxContentModerationBlockedKeywords {
+		return nil, fmt.Errorf("关键词数量超出上限")
+	}
+	for _, keyword := range input.BlockedKeywords {
+		if strings.TrimSpace(keyword) == "" || utf8.RuneCountInString(keyword) > maxContentModerationBlockedKeywordRunes {
+			return nil, fmt.Errorf("关键词须为1至%d个字符", maxContentModerationBlockedKeywordRunes)
+		}
+	}
+	input.BlockedKeywords = normalizeBlockedKeywords(input.BlockedKeywords)
+	engine, err := compileLocalRules(input.LocalRules, input.KeywordExceptions)
+	if err != nil {
+		return nil, err
+	}
+	if len(input.Body) > maxLocalRuleTextBytes || input.Text != nil && len(*input.Text) > maxLocalRuleTextBytes {
+		return nil, fmt.Errorf("试测正文最多4MiB")
+	}
+	if input.Text != nil && len(input.Body) > 0 && string(input.Body) != "null" {
+		return nil, fmt.Errorf("请只提交文本或请求JSON之一")
+	}
+	body := []byte(input.Body)
+	if input.Text != nil {
+		body, _ = json.Marshal(map[string]any{"messages": []any{map[string]any{"role": "user", "content": *input.Text}}})
+		input.Protocol = ContentModerationProtocolAnthropicMessages
+	}
+	if !json.Valid(body) || len(strings.TrimSpace(string(body))) == 0 || strings.TrimSpace(string(body))[0] != '{' {
+		return nil, fmt.Errorf("试测请求必须是JSON对象或文本")
+	}
+	switch input.Protocol {
+	case ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIChat, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory, ContentModerationProtocolGemini, ContentModerationProtocolOpenAIImages:
+	default:
+		return nil, fmt.Errorf("请选择受支持的请求协议")
+	}
+	engine.prepareLegacy(input.BlockedKeywords)
+	result := engine.evaluateInput(input.Protocol, body)
+	legacyText := extractContentModerationKeywordText(input.Protocol, body)
+	if strings.EqualFold(input.Provider, PlatformOpenAI) && usesExtendedOpenAIKeywordText(input.Protocol) {
+		legacyText = extractOpenAIKeywordText(input.Protocol, body)
+	}
+	keyword, _, legacyErr := engine.legacy(legacyText, input.BlockedKeywords)
+	legacy := previewLegacyRules(engine, legacyText, input.BlockedKeywords)
+	legacy.Blocked = keyword != ""
+	if legacyErr != nil {
+		legacy.Error = legacyErr.Error()
+		legacy.Blocked = true
+		legacy.ScanLimited = true
+		legacy.Truncated = true
+	} else if legacy.Error != "" {
+		legacy.Error = "命中详情未完整列出：" + legacy.Error
+		legacy.Truncated = true
+	}
+	if keyword != "" {
+		retained := false
+		for _, hit := range legacy.Hits {
+			if hit.Name == keyword && !hit.Exempted {
+				retained = true
+				break
+			}
+		}
+		if !retained {
+			idx := indexLocalText(legacyText)
+			lower := strings.ToLower(legacyText)
+			lowerIdx := indexLocalText(lower)
+			start := strings.Index(lower, strings.ToLower(keyword))
+			if start >= 0 {
+				span := localSpan{idx.byteAt(lowerIdx.runeAt(start)), idx.byteAt(lowerIdx.runeAt(start + len(strings.ToLower(keyword))))}
+				legacy.add(localHit("legacy-keywords", keyword, "block", localRuleSource{scope: "legacy", messageIndex: -1, text: legacyText}, span, idx))
+			}
+		}
+	}
+	for _, hit := range legacy.Hits {
+		result.add(hit)
+	}
+	result.Blocked = result.Blocked || legacy.Blocked
+	result.Truncated = result.Truncated || legacy.Truncated
+	if legacy.Error != "" {
+		result.Error = legacy.Error
+	}
+	result.Note = "仅本地规则试测；不调用上游、不保存正文、不增加违规或封禁。局部例外不豁免审核API、历史哈希、既有会话封禁或下游规则。旧关键词的位置对应规范化文本。"
+	return &result, nil
+}
+
+func (e *localRuleEngine) prepareLegacy(keywords []string) {
+	if e == nil || len(e.exceptions) == 0 {
+		return
+	}
+	e.legacyConditions = make(map[string]localCondition)
+	plain := []string{}
+	for _, keyword := range keywords {
+		hasException := false
+		for _, exception := range e.exceptions {
+			if strings.EqualFold(exception.keyword, keyword) {
+				hasException = true
+				break
+			}
+		}
+		if !hasException {
+			plain = append(plain, keyword)
+			continue
+		}
+		// Legacy matching keeps its original lowercase semantics, including Unicode edge cases.
+		c, err := compileLocalCondition(LocalTextCondition{Type: "contains", Value: strings.ToLower(keyword), CaseSensitive: true})
+		if err == nil {
+			e.legacyConditions[keyword] = c
+		}
+	}
+	e.legacyPlain = newContentModerationKeywordMatcher(plain)
+	e.legacyAll = newContentModerationKeywordMatcher(keywords)
+}
+func (e *localRuleEngine) hasBlocking() bool {
+	if e == nil {
+		return false
+	}
+	for _, r := range e.rules {
+		if r.definition.Action == "block" {
+			return true
+		}
+	}
+	return false
+}
+func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckInput, snapshot *contentModerationRuntimeSnapshot, keywordText string) *ContentModerationDecision {
+	cfg := snapshot.config
+	engine := snapshot.localRules
+	if cfg.KeywordBlockingMode == ContentModerationKeywordModeAPIOnly || !engine.enabled() {
+		return nil
+	}
+	var result LocalRuleResult
+	if input.KeywordScan != nil && input.KeywordScan.Version == snapshot.keywordScanVersion(input.Provider, input.Protocol) && input.KeywordScan.LocalResult != nil {
+		result = *input.KeywordScan.LocalResult
+	} else {
+		result = engine.evaluateInput(input.Protocol, input.Body)
+	}
+	if len(result.Hits) == 0 && result.Error == "" {
+		return nil
+	}
+	blocked := result.Blocked && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly
+	if result.Error != "" {
+		errorLog := s.buildLog(input, cfg, ContentModerationActionError, false, "local_rule", 0, nil, trimRunes(keywordText, maxModerationExcerptRunes), nil, nil, result.Error)
+		errorLog.EngineMeta = &ContentModerationEngineMeta{Engine: "local_rules", LocalRulesTruncated: true}
+		errorInput := input
+		errorInput.Body = nil
+		errorInput.KeywordScan = nil
+		s.enqueueRecord(errorInput, cfg, errorLog, "", false, false)
+		if blocked && result.ScanLimited {
+			return &ContentModerationDecision{Blocked: true, Allowed: false, Action: ContentModerationActionError, StatusCode: 503, ErrorCode: "LOCAL_RULE_SCAN_LIMIT", Message: "本地规则检查达到处理上限，请缩小输入后重试"}
+		}
+		if result.ScanLimited || len(result.Hits) == 0 {
+			return nil
+		}
+	}
+	hits := append([]LocalRuleHit(nil), result.Hits...)
+	for i := range hits {
+		hits[i].Matched = redactContentModerationSecrets(hits[i].Matched)
+		hits[i].Name = redactContentModerationSecrets(hits[i].Name)
+	}
+	if len(hits) > 16 {
+		for _, hit := range hits[16:] {
+			if !hit.Exempted && hit.Action == "block" {
+				hits[15] = hit
+				break
+			}
+		}
+		hits = hits[:16]
+		result.Truncated = true
+	}
+	action := ContentModerationActionAllow
+	category := "local_rule"
+	keyword := ""
+	flagged := false
+	for _, hit := range result.Hits {
+		if !hit.Exempted {
+			flagged = hit.Action == "block"
+			if keyword == "" {
+				keyword = hit.RuleID
+			}
+			if hit.Action == "block" {
+				keyword = hit.RuleID
+				break
+			}
+		}
+	}
+	if blocked {
+		action = ContentModerationActionKeywordBlock
+	}
+	log := s.buildLog(input, cfg, action, flagged && blocked, category, 1, map[string]float64{category: 1}, trimRunes(keywordText, maxModerationExcerptRunes), nil, nil, "")
+	log.MatchedKeyword = keyword
+	log.EngineMeta = &ContentModerationEngineMeta{Engine: "local_rules", LocalRuleHits: hits, LocalRulesTruncated: result.Truncated}
+	// Observation and exceptions preserve evidence without affecting user penalties or risk hashes.
+	recordInput := input
+	recordInput.Body = nil
+	recordInput.KeywordScan = nil
+	s.enqueueRecord(recordInput, cfg, log, "", false, blocked)
+	if !blocked {
+		return nil
+	}
+	s.recordPreBlockSyncMetric(0, action)
+	return &ContentModerationDecision{Allowed: false, Blocked: true, Flagged: true, Action: action, StatusCode: cfg.BlockStatus, ErrorCode: cfg.BlockErrorCode, Message: cfg.BlockMessage, HighestCategory: category, HighestScore: 1}
+}

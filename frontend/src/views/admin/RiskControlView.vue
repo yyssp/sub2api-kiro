@@ -1050,6 +1050,12 @@
                 {{ t('admin.riskControl.blockedKeywordsLimit', { max: blockedKeywordMax }) }}
               </p>
             </div>
+            <LocalRulesEditor
+              v-model:rules="configForm.local_rules"
+              v-model:keyword-exceptions="configForm.keyword_exceptions"
+              :blocked-keywords="blockedKeywordList"
+              :disabled="saving || configForm.keyword_blocking_mode === 'api_only'"
+            />
           </div>
 
           <div v-else class="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -1187,7 +1193,7 @@
           <div class="text-sm break-words" data-test="audit-engine-meta">
             <span class="font-medium">{{ t('admin.riskControl.auditSource') }}: </span>
             <template v-if="inputDetailRow.engine_meta">
-              {{ engineLabel(inputDetailRow.engine_meta.engine) }} · {{ inputDetailRow.engine_meta.model || '-' }} · {{ inputDetailRow.engine_meta.rules_version || '-' }}
+              {{ engineLabel(inputDetailRow.engine_meta.engine) }}<template v-if="inputDetailRow.engine_meta.engine !== 'local_rules'"> · {{ inputDetailRow.engine_meta.model || '-' }} · {{ inputDetailRow.engine_meta.rules_version || '-' }}</template>
               <span v-if="inputDetailRow.engine_meta.skipped_images"> · {{ t('admin.riskControl.skippedImages', { count: inputDetailRow.engine_meta.skipped_images }) }}</span>
             </template>
             <template v-else>{{ ['cyber_policy', 'image_safety', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? '-' : t('admin.riskControl.legacyAuditSource') }}</template>
@@ -1217,6 +1223,11 @@
               <p class="text-xs font-medium text-red-500 dark:text-red-300">{{ t('admin.riskControl.matchedKeyword') }}</p>
               <p class="mt-1 truncate text-sm font-semibold text-red-700 dark:text-red-200" :title="inputDetailRow.matched_keyword">{{ inputDetailRow.matched_keyword }}</p>
             </div>
+          </div>
+
+          <div v-if="inputDetailRow.engine_meta?.local_rule_hits?.length || inputDetailRow.engine_meta?.local_rules_truncated" class="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-700" data-test="audit-local-rule-hits">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.localRules.loggedHits') }}</h3>
+            <LocalRuleHitList :hits="inputDetailRow.engine_meta?.local_rule_hits ?? []" :truncated="inputDetailRow.engine_meta?.local_rules_truncated" />
           </div>
 
           <div class="rounded-lg border border-gray-100 bg-white p-4 dark:border-dark-700 dark:bg-dark-800">
@@ -1300,6 +1311,9 @@ import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
+import LocalRulesEditor from '@/components/admin/LocalRulesEditor.vue'
+import LocalRuleHitList from '@/components/admin/LocalRuleHitList.vue'
+import { normalizeKeywordExceptions, normalizeLocalRules } from '@/utils/localModerationRules'
 import { adminAPI } from '@/api/admin'
 import type {
   ContentModerationAction,
@@ -1313,6 +1327,8 @@ import type {
   ContentModerationTestAuditResult,
   CyberPolicyRequestAudit,
   KeywordBlockingMode,
+  KeywordException,
+  LocalContentRule,
   ModerationMode,
   ModerationEngine,
   UpdateModerationEngineConfig,
@@ -1404,7 +1420,7 @@ const cyberAuditError = ref('')
 let cyberAuditRequestSequence = 0
 const savedEngine = ref<ModerationEngine>('openai')
 const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
-const engineLabel = (engine: ModerationEngine) => engine === 'typesafe' ? 'TypeSafe AI' : 'OpenAI'
+const engineLabel = (engine: ModerationEngine | 'local_rules') => engine === 'local_rules' ? t('admin.riskControl.localRules.engine') : engine === 'typesafe' ? 'TypeSafe AI' : 'OpenAI'
 let statusTimer: number | null = null
 
 const configForm = reactive({
@@ -1442,6 +1458,8 @@ const configForm = reactive({
   pre_hash_check_enabled: false,
   thresholds: { ...riskThresholdDefaults } as Record<string, number>,
   blocked_keywords_text: '',
+  local_rules: [] as LocalContentRule[],
+  keyword_exceptions: [] as KeywordException[],
   keyword_blocking_mode: 'keyword_and_api' as KeywordBlockingMode,
   model_filter_type: 'all' as ContentModerationModelFilterType,
   model_filter_models: [] as string[],
@@ -2005,6 +2023,8 @@ function applyConfig(config: ContentModerationConfig) {
   configForm.pre_hash_check_enabled = config.pre_hash_check_enabled ?? false
   configForm.thresholds = riskThresholdsFromConfig(config.thresholds)
   configForm.blocked_keywords_text = Array.isArray(config.blocked_keywords) ? config.blocked_keywords.join('\n') : ''
+  configForm.local_rules = normalizeLocalRules(config.local_rules)
+  configForm.keyword_exceptions = normalizeKeywordExceptions(config.keyword_exceptions)
   configForm.keyword_blocking_mode = normalizeKeywordBlockingMode(config.keyword_blocking_mode)
   const modelFilter = normalizeModelFilter(config.model_filter)
   configForm.model_filter_type = modelFilter.type
@@ -2099,6 +2119,8 @@ async function saveConfig() {
       pre_hash_check_enabled: configForm.pre_hash_check_enabled,
       thresholds: buildRiskThresholdPayload(),
       blocked_keywords: blockedKeywordList.value,
+      local_rules: JSON.parse(JSON.stringify(configForm.local_rules)),
+      keyword_exceptions: JSON.parse(JSON.stringify(configForm.keyword_exceptions)),
       keyword_blocking_mode: configForm.keyword_blocking_mode,
       model_filter: modelFilterPayload,
     }

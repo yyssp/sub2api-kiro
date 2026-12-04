@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -36,11 +38,32 @@ type UpdateContentModerationEngineInput struct {
 	Thresholds         *map[string]float64 `json:"thresholds"`
 }
 
+func (input *UpdateContentModerationEngineInput) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for _, field := range []string{"local_rules", "keyword_exceptions"} {
+		if _, exists := fields[field]; exists {
+			return fmt.Errorf("%s为全局规则，请在顶层配置", field)
+		}
+	}
+	type plain UpdateContentModerationEngineInput
+	var value plain
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*input = UpdateContentModerationEngineInput(value)
+	return nil
+}
+
 type ContentModerationEngineMeta struct {
-	Engine        string `json:"engine"`
-	Model         string `json:"model"`
-	RulesVersion  string `json:"rules_version"`
-	SkippedImages int    `json:"skipped_images"`
+	LocalRuleHits       []LocalRuleHit `json:"local_rule_hits,omitempty"`
+	LocalRulesTruncated bool           `json:"local_rules_truncated,omitempty"`
+	Engine              string         `json:"engine"`
+	Model               string         `json:"model"`
+	RulesVersion        string         `json:"rules_version"`
+	SkippedImages       int            `json:"skipped_images"`
 }
 
 func moderationEngine(engine string) string {

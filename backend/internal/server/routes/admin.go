@@ -215,6 +215,8 @@ func registerContentModerationRoutes(admin *gin.RouterGroup, h *handler.Handlers
 		risk.GET("/config", h.Admin.ContentModeration.GetConfig)
 		risk.PUT("/config", h.Admin.ContentModeration.UpdateConfig)
 		risk.POST("/api-keys/test", h.Admin.ContentModeration.TestAPIKeys)
+		risk.POST("/rules/preview", h.Admin.ContentModeration.PreviewLocalRules)
+		risk.GET("/rules/recommended", h.Admin.ContentModeration.RecommendedLocalRules)
 		risk.GET("/status", h.Admin.ContentModeration.GetStatus)
 		risk.GET("/logs", h.Admin.ContentModeration.ListLogs)
 		risk.GET("/keyword-stats", h.Admin.ContentModeration.GetKeywordHitStats)

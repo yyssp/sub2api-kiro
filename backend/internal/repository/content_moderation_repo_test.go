@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql/driver"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestContentModerationRepositoryEngineMetaInsert(t *testing.T) {
-	for _, meta := range []*service.ContentModerationEngineMeta{nil, {Engine: "typesafe", Model: "jev-fixed", RulesVersion: "rules-v1", SkippedImages: 1}} {
+	for _, meta := range []*service.ContentModerationEngineMeta{nil, {Engine: "typesafe", Model: "jev-fixed", RulesVersion: "rules-v1", SkippedImages: 1}, {Engine: "local_rules", LocalRuleHits: []service.LocalRuleHit{{RuleID: "mixed", Action: "block", Source: "current_user", Start: 2, End: 4, Matched: "text", Exempted: true}}, LocalRulesTruncated: true}} {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
 		args := make([]driver.Value, 32)
@@ -24,7 +25,9 @@ func TestContentModerationRepositoryEngineMetaInsert(t *testing.T) {
 		if meta == nil {
 			args[31] = nil
 		} else {
-			args[31] = `{"engine":"typesafe","model":"jev-fixed","rules_version":"rules-v1","skipped_images":1}`
+			encoded, err := json.Marshal(meta)
+			require.NoError(t, err)
+			args[31] = string(encoded)
 		}
 		mock.ExpectQuery("INSERT INTO content_moderation_logs").WithArgs(args...).WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(1, time.Now()))
 		err = NewContentModerationRepository(db).CreateLog(context.Background(), &service.ContentModerationLog{EngineMeta: meta})
@@ -36,7 +39,7 @@ func TestContentModerationRepositoryEngineMetaInsert(t *testing.T) {
 }
 
 func TestContentModerationRepositoryEngineMetaRead(t *testing.T) {
-	for _, meta := range []any{nil, `{"engine":"typesafe","model":"jev-fixed","rules_version":"rules-v1","skipped_images":1}`} {
+	for _, meta := range []any{nil, `{"engine":"typesafe","model":"jev-fixed","rules_version":"rules-v1","skipped_images":1}`, `{"engine":"local_rules","local_rule_hits":[{"rule_id":"mixed","name":"name","action":"block","source":"current_user","message_index":2,"start":4,"end":8,"matched":"text","exempted":true}],"local_rules_truncated":true}`} {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
 		mock.ExpectQuery("SELECT COUNT").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
@@ -48,6 +51,11 @@ func TestContentModerationRepositoryEngineMetaRead(t *testing.T) {
 		require.Equal(t, "gpt-model", logs[0].Model)
 		if meta == nil {
 			require.Nil(t, logs[0].EngineMeta)
+		} else if logs[0].EngineMeta.Engine == "local_rules" {
+			require.True(t, logs[0].EngineMeta.LocalRulesTruncated)
+			require.Len(t, logs[0].EngineMeta.LocalRuleHits, 1)
+			require.True(t, logs[0].EngineMeta.LocalRuleHits[0].Exempted)
+			require.Equal(t, 4, logs[0].EngineMeta.LocalRuleHits[0].Start)
 		} else {
 			require.Equal(t, "jev-fixed", logs[0].EngineMeta.Model)
 			require.Equal(t, 1, logs[0].EngineMeta.SkippedImages)
