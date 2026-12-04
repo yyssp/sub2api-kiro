@@ -2041,11 +2041,6 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 	})
 }
 
-func (s *contentModerationRuntimeSnapshot) matchBlockedKeyword(text string) (string, bool) {
-	keyword, hit, _ := s.scanBlockedKeyword(text)
-	return keyword, hit
-}
-
 func (s *contentModerationRuntimeSnapshot) scanBlockedKeyword(text string) (string, bool, error) {
 	if s == nil || s.config == nil {
 		return "", false, nil

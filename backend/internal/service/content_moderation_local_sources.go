@@ -175,9 +175,9 @@ func (c *localRuleSourceCollector) appendString(builder *strings.Builder, value 
 		return
 	}
 	if separator > 0 {
-		builder.WriteByte('\n')
+		_ = builder.WriteByte('\n')
 	}
-	builder.WriteString(text)
+	_, _ = builder.WriteString(text)
 }
 func (c *localRuleSourceCollector) appendText(builder *strings.Builder, value gjson.Result, depth int) {
 	if c.limited || !value.Exists() || !c.visit(depth) {

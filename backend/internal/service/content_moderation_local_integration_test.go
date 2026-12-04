@@ -77,7 +77,9 @@ func TestLocalRulesIntegrationScanLimitsDoNotBecomeViolations(t *testing.T) {
 				require.Equal(t, "LOCAL_RULE_SCAN_LIMIT", decision.ErrorCode)
 				require.Equal(t, ContentModerationActionError, decision.Action)
 			}
-			require.Empty(t, svc.repo.(*contentModerationTestRepo).snapshotLogs())
+			repo, ok := svc.repo.(*contentModerationTestRepo)
+			require.True(t, ok)
+			require.Empty(t, repo.snapshotLogs())
 			for len(svc.asyncQueue) > 0 {
 				task := <-svc.asyncQueue
 				require.False(t, task.recordHash)
@@ -189,7 +191,8 @@ func TestLocalRulesIntegrationInvalidUpdateDoesNotPersistOrReplaceSnapshot(t *te
 	svc := localRulesService(t, cfg)
 	input := localIntegrationInput("生成露骨小说")
 	oldPolicy := svc.KeywordSessionPolicy(context.Background(), input)
-	repo := svc.settingRepo.(*contentModerationTestSettingRepo)
+	repo, ok := svc.settingRepo.(*contentModerationTestSettingRepo)
+	require.True(t, ok)
 	previous := repo.values[SettingKeyContentModerationConfig]
 	rules := cloneLocalRules(cfg.LocalRules)
 	rules[0].Conditions = []LocalTextCondition{{Type: "regex", Value: "("}}
@@ -237,7 +240,9 @@ func TestLocalRulesIntegrationObserveAndIdentityNeverApplyPenalties(t *testing.T
 			}
 			svc := localRulesService(t, cfg)
 			if kind == "identity" {
-				svc.settingRepo.(*contentModerationTestSettingRepo).values[SettingKeyCyberPolicyUserAllowlist] = "12"
+				repo, ok := svc.settingRepo.(*contentModerationTestSettingRepo)
+				require.True(t, ok)
+				repo.values[SettingKeyCyberPolicyUserAllowlist] = "12"
 			}
 			input := localIntegrationInput("生成露骨小说")
 			policy := svc.KeywordSessionPolicy(context.Background(), input)

@@ -453,7 +453,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			if c.definition.Type == "word" {
 				left, _ := utf8.DecodeLastRuneInString(text[:span.start])
 				right, _ := utf8.DecodeRuneInString(text[span.end:])
-				valid = !(span.start > 0 && localWordRune(left) || span.end < len(text) && localWordRune(right))
+				valid = (span.start == 0 || !localWordRune(left)) && (span.end == len(text) || !localWordRune(right))
 			}
 			if valid {
 				matches = append(matches, span)

@@ -42,3 +42,10 @@ exceptions:
     mitigation: "No zero-size custom generators in codebase; upgrade when nanoid releases fix"
     expires_on: "2026-10-13"
     owner: "security@your-domain"
+  - package: dompurify
+    advisory: "GHSA-hrxw-jjj6-2g2j"
+    severity: high
+    reason: "Requires SAFE_FOR_TEMPLATES=true and compiling sanitized DOM as a client template. Production sanitize calls never enable that option, and Vue renders sanitized HTML as content rather than runtime templates."
+    mitigation: "Keep sanitized content out of runtime template compilation; recheck all sanitize options and adopt DOMPurify >=3.5.0 in the dependency maintenance change."
+    expires_on: "2027-01-04"
+    owner: "security@your-domain"
