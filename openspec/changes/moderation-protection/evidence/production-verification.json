@@ -1,0 +1,32 @@
+{
+  "atUTC": "2026-12-05T18:22:55.126568+00:00",
+  "image": "ghcr.io/yyssp/sub2api@sha256:05f19e70bb83a26431bb1633e0ba6859798be3da9cc342bcbf0fd652becbe841",
+  "checks": [
+    {
+      "label": "oversize",
+      "status": 400,
+      "seconds": 0.042,
+      "received_bytes": 154
+    },
+    {
+      "label": "document",
+      "status": 400,
+      "seconds": 0.004,
+      "received_bytes": 154
+    },
+    {
+      "label": "safe-json",
+      "status": 200,
+      "seconds": 1.854,
+      "received_bytes": 1144
+    },
+    {
+      "label": "safe-sse",
+      "status": 200,
+      "seconds": 1.74,
+      "received_bytes": 2258
+    }
+  ],
+  "protection_readback": true,
+  "dangerous_official_upstream_calls": 0
+}

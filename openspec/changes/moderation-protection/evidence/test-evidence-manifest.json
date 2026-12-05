@@ -1,0 +1,50 @@
+{
+  "evidence_directory": "/root/ops/lanjie-jev-adoption-20261205",
+  "evidence": [
+    {
+      "name": "backend-unit-final-gate.jsonl",
+      "sha256": "b47a6912e8e9f5a6ba921025f5d683207be15e95d6592d6ab3289467ddcc6970",
+      "bytes": 48596276
+    },
+    {
+      "name": "backend-integration-json-logging-gate.jsonl",
+      "sha256": "fabc34c2ac2d84f5e69d7e4d13b326b358a0c362205168e4a74a034fa253f7d1",
+      "bytes": 26071191
+    },
+    {
+      "name": "backend-race-gate.log",
+      "sha256": "655c694236654535460b7b6b73b4c3f030cef5afbd17e55e6401ebf817f2bbf5",
+      "bytes": 57
+    },
+    {
+      "name": "backend-lint-release-gate.log",
+      "sha256": "e92606b0bf483111dff0a120c315ea165821348f31365020e2468a0059095c47",
+      "bytes": 10
+    },
+    {
+      "name": "frontend-full-verified.log",
+      "sha256": "3ddb777d8ae8d61f8c328e2d330f3b3b410164f3fa263d0221957ab665424698",
+      "bytes": 582118
+    },
+    {
+      "name": "docker-build-gate.log",
+      "sha256": "1763887c6205fd9cad7afebff601e0e11107ffcf20b8171ba36d4d49b69529c4",
+      "bytes": 6143
+    },
+    {
+      "name": "release-sandbox-verified.log",
+      "sha256": "26b2c8cc82f03b59a11e40154a3c97d7c6931edb03c8b1f231c368c1fe3b667b",
+      "bytes": 88
+    },
+    {
+      "name": "release-chain-verified.log",
+      "sha256": "68b359a460f7ed4ab79dc1280c2d99f63c4e09bd36946e45bb1146f3b0a5a471",
+      "bytes": 108
+    },
+    {
+      "name": "production-verify.log",
+      "sha256": "054f24ad873cba8091a607f37ba98f8ff6db4c157cb0e7d9f7923ef615f894aa",
+      "bytes": 551
+    }
+  ]
+}

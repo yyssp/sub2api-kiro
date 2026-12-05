@@ -12,35 +12,35 @@
       "status": 200,
       "audit_calls": 1,
       "business_upstream_calls": 1,
-      "seconds": 0.036
+      "seconds": 0.017
     },
     {
       "label": "chain-policy-json",
       "status": 400,
       "audit_calls": 1,
       "business_upstream_calls": 0,
-      "seconds": 0.008
+      "seconds": 0.014
     },
     {
       "label": "chain-policy-sse",
       "status": 400,
       "audit_calls": 1,
       "business_upstream_calls": 0,
-      "seconds": 0.009
+      "seconds": 0.014
     },
     {
       "label": "chain-audit-unavailable",
       "status": 400,
       "audit_calls": 1,
       "business_upstream_calls": 0,
-      "seconds": 0.013
+      "seconds": 0.015
     },
     {
       "label": "chain-invalid-result",
       "status": 400,
       "audit_calls": 1,
       "business_upstream_calls": 0,
-      "seconds": 0.015
+      "seconds": 0.014
     }
   ],
   "both_front_accounts_active": true,

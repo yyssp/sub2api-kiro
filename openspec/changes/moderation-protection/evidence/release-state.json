@@ -1,0 +1,10 @@
+{
+  "tag": "v0.2.26-kiro-020",
+  "commit": "463c04bb250dcf265095dd988a49dc14639d2fe1",
+  "tag_pushUTC": "2026-12-05T18:13:17.277260+00:00",
+  "validation_summary": "validation-gates.json",
+  "workflow_run": "https://github.com/yyssp/sub2api-kiro/actions/runs/47552366246",
+  "binaries_build_confirmedUTC": "2026-12-05T18:20:02.911228+00:00",
+  "release_url": "https://github.com/yyssp/sub2api-kiro/releases/tag/v0.2.26-kiro-020",
+  "release_jobs_successful": true
+}

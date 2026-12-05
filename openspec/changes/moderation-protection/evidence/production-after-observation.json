@@ -1,0 +1,25 @@
+{
+  "observed_at": "2026-12-06T02:24:28.960343+08:00",
+  "usage_requests": 5,
+  "moderation": [
+    {
+      "action": "error",
+      "count": 2
+    }
+  ],
+  "error_reasons": [
+    {
+      "error": "input_inspection_limit",
+      "flagged": false,
+      "count": 1
+    },
+    {
+      "error": "unsupported_media_input",
+      "flagged": false,
+      "count": 1
+    }
+  ],
+  "protection_metadata_rows": 2,
+  "existing_moderation_policy_preserved": true,
+  "started_atUTC": "2026-12-05T18:22:37.541357+00:00"
+}

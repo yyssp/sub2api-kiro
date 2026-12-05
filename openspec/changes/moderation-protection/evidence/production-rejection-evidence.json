@@ -1,0 +1,14 @@
+[
+  {
+    "action": "error",
+    "flagged": false,
+    "error": "unsupported_media_input",
+    "input_scope": "user_context"
+  },
+  {
+    "action": "error",
+    "flagged": false,
+    "error": "input_inspection_limit",
+    "input_scope": "user_context"
+  }
+]

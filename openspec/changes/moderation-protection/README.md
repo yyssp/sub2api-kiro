@@ -59,3 +59,42 @@ docker compose -p lanjie-protection-validation -f compose.json down
 改造不提供“账号不再掉 Claude 模型”的保证。确定性桩证明检查与阻断机制；没有证明语义模型的误杀率、漏检率或官方撤权规则，也没有恢复已被移除的官方权限。原链路继续使用现有审核后端；开启更宽范围会增加审核量和长上下文延迟，故障拒绝会在审核服务不可用时降低业务可用性。
 
 本机生产编排为 `/root/docker-compose/sub2api-lanjie/compose.json`，应用为 `sub2api-lanjie`，数据库为 `lanjie-postgres`。更新前备份旧镜像摘要、编排和审核配置，只重建应用；回退保留原数据库，恢复旧镜像与保护配置即可。
+
+## 2026-12-05 发布与生产验收
+
+已发布 [v0.2.26-kiro-020](https://github.com/yyssp/sub2api-kiro/releases/tag/v0.2.26-kiro-020)，代码提交为 `463c04bb250dcf265095dd988a49dc14639d2fe1`。代码实现提交为 `dafdbeec8`，随后提交修正测试类型检查。发布流水线 [47552366246](https://github.com/yyssp/sub2api-kiro/actions/runs/47552366246) 全部成功。发布前 [CI](https://github.com/yyssp/sub2api-kiro/actions/runs/47550853591) 和 [依赖安全扫描](https://github.com/yyssp/sub2api-kiro/actions/runs/47550853604) 均已完成并成功，之后才推送发布标签。
+
+| 检查 | 结果 |
+|---|---|
+| 后端完整单元测试 | 35,469 个测试/子测试通过，49 项按项目条件跳过，67 个测试包通过 |
+| 后端完整集成测试 | 20,003 个测试/子测试通过，20 项按项目条件跳过，61 个测试包通过；真实 PostgreSQL/Redis、迁移、仓储、中间件和路由均运行 |
+| `TestModerationProtection` 完整竞态检查 | 通过，包括配置更新、缓存并发、取消和失败路径 |
+| 前端完整测试 | 438 个文件、3,693 项通过 |
+| 类型、lint、构建与发布辅助 | 前端类型/lint、后端 golangci-lint、完整 Docker 构建、部署脚本检查和 10 项发布矩阵测试通过；macOS 脚本由远端 macOS 作业验证 |
+| 隔离 lanjie / 完整链路 | 21 项 / 6 项通过；正式发布镜像上再次全部通过 |
+| 当前审核服务预检 | 3 个现有审核 Key 逐一用温和文本验证，返回完整 13 类有效分数 |
+
+计数包含子测试，不能作为独立业务场景数量。跳过项没有计为通过。完整检查汇总见 [validation-summary.json](evidence/validation-summary.json)，正式镜像复验见 [release-artifact-validation.json](evidence/release-artifact-validation.json)。保留失败阶段日志：首次集成环境缺少 Docker CLI，后续遇到本机自动网段耗尽和 journald 丢弃启动日志；最终以独立测试网段和仅对本次标记测试容器使用 json-file 日志的适配器完成整套集成检查，没有修改 Docker 全局日志或网络设置。测试夹具的 map 并发读写、配置 API 漏传、空规则返回 null 和 Gemini 错误码丢失均已修正并重新验证。
+
+正式镜像为：
+
+```text
+ghcr.io/yyssp/sub2api:0.2.26-kiro-020
+ghcr.io/yyssp/sub2api@sha256:05f19e70bb83a26431bb1633e0ba6859798be3da9cc342bcbf0fd652becbe841
+```
+
+镜像 OCI revision 和 `--version` 均核对到上述源码提交。2026-12-05 **18:22:37 UTC** 更新本机 `sub2api-lanjie` 并回读配置，容器健康检查及 `https://lanjie.autoxmata.com/health` 通过。更新前后账号凭据与分组绑定路由指纹一致。
+
+实际生效值：`enabled=true`、`failure_policy=block`、`non_retryable=true`、`input_scope=user_context`、`decode_base64=true`；文本上限 128,000 字符、分片 12,000 字符、总截止 10 秒；缓存开启，TTL 60 秒、最多 2,048 项。现有审核引擎继续为 OpenAI moderation；附加 JEV 业务规则为空。
+
+生产验证使用既有启用入口和温和文本：正常 JSON、SSE 都返回 200；超限文本和不支持文档返回 400 / `moderation_input_incomplete`。落库记录分别为 `input_inspection_limit`、`unsupported_media_input`，`flagged=false`，未把检查失败记为违规。见 [production-verification.json](evidence/production-verification.json) 和 [production-rejection-evidence.json](evidence/production-rejection-evidence.json)。这些检查没有向官方业务上游提交危险测试内容。
+
+本机 `lanjie-availability-monitor.service` 与 `lanjie-cooldown-reset.service` 继续运行。前者只读观察，后者仅处理既有空流冷却，不覆盖本次镜像或审核保护配置。本次没有更新 F1–F5 或其恢复调度服务。
+
+立即更新前的私有备份为 `/root/ops/lanjie-jev-adoption-20261205/deployment-backup.private.json`，仅 root 可读，不提交到仓库。回退命令：
+
+```bash
+python3 /root/ops/lanjie-jev-adoption-20261205/deploy_lanjie.py rollback
+```
+
+回退恢复切换前的审核配置与编排后，只重建 lanjie 应用。完整本机日志与脚本位于 `/root/ops/lanjie-jev-adoption-20261205/`，公开证据的哈希索引见 [test-evidence-manifest.json](evidence/test-evidence-manifest.json)。

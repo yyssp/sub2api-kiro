@@ -1,0 +1,12 @@
+{
+  "atUTC": "2026-12-05T18:21:37.373872+00:00",
+  "image": "ghcr.io/yyssp/sub2api@sha256:05f19e70bb83a26431bb1633e0ba6859798be3da9cc342bcbf0fd652becbe841",
+  "image_id": "sha256:05f19e70bb83a26431bb1633e0ba6859798be3da9cc342bcbf0fd652becbe841",
+  "labels": {
+    "description": "Sub2API - AI API Gateway Platform",
+    "maintainer": "Wei-Shaw <github.com/Wei-Shaw>",
+    "org.opencontainers.image.revision": "463c04bb250dcf265095dd988a49dc14639d2fe1",
+    "org.opencontainers.image.source": "https://github.com/yyssp/sub2api-kiro",
+    "org.opencontainers.image.version": "0.2.26-kiro-020"
+  }
+}

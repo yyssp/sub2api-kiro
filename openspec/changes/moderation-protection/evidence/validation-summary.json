@@ -1,0 +1,129 @@
+{
+  "atUTC": "2026-12-05T18:12:36.921782+00:00",
+  "source_commit": "463c04bb250dcf265095dd988a49dc14639d2fe1",
+  "checks": [
+    {
+      "name": "backend-unit-final-gate.jsonl",
+      "passed": true,
+      "tests_passed": 35469,
+      "tests_skipped": 49,
+      "packages_passed": 67,
+      "unfinished_packages": [],
+      "failures": []
+    },
+    {
+      "name": "backend-integration-json-logging-gate.jsonl",
+      "passed": true,
+      "tests_passed": 20003,
+      "tests_skipped": 20,
+      "packages_passed": 61,
+      "unfinished_packages": [],
+      "failures": []
+    },
+    {
+      "name": "backend-race-gate.log",
+      "passed": true
+    },
+    {
+      "name": "backend-final-test-delta.log",
+      "passed": true
+    },
+    {
+      "name": "golangci-lint",
+      "passed": true
+    },
+    {
+      "name": "frontend full tests",
+      "passed": true,
+      "files": 438,
+      "tests": 3693
+    },
+    {
+      "name": "frontend typecheck",
+      "passed": true
+    },
+    {
+      "name": "frontend lint",
+      "passed": true
+    },
+    {
+      "name": "docker build",
+      "passed": true
+    },
+    {
+      "name": "release matrix",
+      "passed": true
+    },
+    {
+      "name": "sandbox-results.json",
+      "passed": true,
+      "checks": 21
+    },
+    {
+      "name": "chain-results.json",
+      "passed": true,
+      "checks": 6
+    }
+  ],
+  "ci": [
+    {
+      "run": "47550853591",
+      "name": "shell",
+      "passed": true,
+      "status": [
+        "completed successfully: "
+      ]
+    },
+    {
+      "run": "47550853591",
+      "name": "test",
+      "passed": true,
+      "status": [
+        "completed successfully: "
+      ]
+    },
+    {
+      "run": "47550853591",
+      "name": "frontend",
+      "passed": true,
+      "status": [
+        "completed successfully: "
+      ]
+    },
+    {
+      "run": "47550853591",
+      "name": "golangci-lint",
+      "passed": true,
+      "status": [
+        "completed successfully: "
+      ]
+    },
+    {
+      "run": "47550853591",
+      "name": "release-helpers",
+      "passed": true,
+      "status": [
+        "completed successfully: "
+      ]
+    },
+    {
+      "run": "47550853604",
+      "name": "backend-security",
+      "passed": true,
+      "status": [
+        "completed successfully: "
+      ]
+    },
+    {
+      "run": "47550853604",
+      "name": "frontend-security",
+      "passed": true,
+      "status": [
+        "completed successfully: "
+      ]
+    }
+  ],
+  "release_allowed": true,
+  "evidence_directory": "/root/ops/lanjie-jev-adoption-20261205",
+  "target": "lanjie only"
+}

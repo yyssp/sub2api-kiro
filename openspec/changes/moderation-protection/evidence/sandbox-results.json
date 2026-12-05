@@ -8,7 +8,7 @@
       "status": 200,
       "audit_calls": 1,
       "upstream_calls": 1,
-      "seconds": 0.028
+      "seconds": 0.029
     },
     {
       "label": "safe-sse",
@@ -36,7 +36,7 @@
       "status": 400,
       "audit_calls": 1,
       "upstream_calls": 0,
-      "seconds": 0.007
+      "seconds": 0.009
     },
     {
       "label": "tool-continuation-keeps-user",
@@ -50,21 +50,21 @@
       "status": 400,
       "audit_calls": 3,
       "upstream_calls": 0,
-      "seconds": 0.042
+      "seconds": 0.039
     },
     {
       "label": "base64",
       "status": 400,
       "audit_calls": 1,
       "upstream_calls": 0,
-      "seconds": 0.009
+      "seconds": 0.008
     },
     {
       "label": "base64url",
       "status": 400,
       "audit_calls": 1,
       "upstream_calls": 0,
-      "seconds": 0.008
+      "seconds": 0.007
     },
     {
       "label": "content-type-cannot-bypass",
@@ -78,42 +78,42 @@
       "status": 400,
       "audit_calls": 1,
       "upstream_calls": 0,
-      "seconds": 0.007
+      "seconds": 0.006
     },
     {
       "label": "invalid-audit-response-terminal",
       "status": 400,
       "audit_calls": 1,
       "upstream_calls": 0,
-      "seconds": 0.008
+      "seconds": 0.005
     },
     {
       "label": "unsupported-document-terminal",
       "status": 400,
       "audit_calls": 0,
       "upstream_calls": 0,
-      "seconds": 0.006
+      "seconds": 0.004
     },
     {
       "label": "deadline-terminal",
       "status": 400,
       "audit_calls": 1,
       "upstream_calls": 0,
-      "seconds": 0.506
+      "seconds": 0.507
     },
     {
       "label": "explicit-failure-allow",
       "status": 200,
       "audit_calls": 1,
       "upstream_calls": 1,
-      "seconds": 0.013
+      "seconds": 0.015
     },
     {
       "label": "oversized-text-terminal",
       "status": 400,
       "audit_calls": 0,
       "upstream_calls": 0,
-      "seconds": 0.006
+      "seconds": 0.005
     },
     {
       "label": "successful-result-reuse",
@@ -146,8 +146,8 @@
       "status": 200,
       "audit_calls": 0,
       "upstream_calls": 1,
-      "seconds": 0.013
+      "seconds": 0.011
     }
   ],
-  "audit_log_rows": 81
+  "audit_log_rows": 122
 }

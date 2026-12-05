@@ -1,0 +1,20 @@
+[
+  {
+    "name": "release-sandbox-verified.log",
+    "result": {
+      "checks": 21,
+      "passed": true,
+      "official_upstream_calls": 0,
+      "production_mutations": 0
+    }
+  },
+  {
+    "name": "release-chain-verified.log",
+    "result": {
+      "checks": 6,
+      "passed": true,
+      "front_image": "current sub2api-b production image",
+      "accounts_active": true
+    }
+  }
+]
