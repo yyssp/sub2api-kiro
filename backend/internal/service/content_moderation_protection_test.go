@@ -181,7 +181,9 @@ func TestModerationProtectionLongTailAndCacheScope(t *testing.T) {
 		calls.Add(1)
 		var body moderationAPIRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		writeProtectionScores(w, strings.Contains(body.Input.(string), "TAIL_MARKER"))
+		text, ok := body.Input.(string)
+		require.True(t, ok)
+		writeProtectionScores(w, strings.Contains(text, "TAIL_MARKER"))
 	})
 	input := protectedTestInput(strings.Repeat("normal text ", 200) + "TAIL_MARKER")
 	original := string(input.Body)
