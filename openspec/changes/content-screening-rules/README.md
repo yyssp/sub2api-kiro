@@ -5,7 +5,7 @@
 配置字段 `local_rules`、`keyword_exceptions` 位于顶层，API引擎切换不影响本地规则。新增规则默认仅记录；建议包29条（28拦截、1记录）由管理员载入草稿并保存后生效。未知规则字段及把全局规则嵌入引擎profile会返回错误。
 
 - [验证](validation.md)：514原请求、边界、并发、性能和局限。
-- [17机器015规则精修](lanjie-015-refinements.json)：6条环境定制规则，仅按ID合并，不作为整包替换；包含否定摘要、明确开发/引用审查、防注入对象和角色字段的边界修正。
+- [17机器015规则精修](lanjie-015-refinements.json)：7条环境定制规则，仅按ID合并，不作为整包替换；包含否定摘要、明确开发/引用审查、防注入对象和角色字段的边界修正。
 - 建议包：`backend/internal/service/content_moderation_recommended_rules.json`。
 - 管理接口：`GET /admin/risk-control/rules/recommended`、`POST /admin/risk-control/rules/preview`。
 

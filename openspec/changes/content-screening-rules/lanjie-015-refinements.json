@@ -1,5 +1,5 @@
 {
-  "description": "17机器lanjie基于015建议包的6条定制规则；合并同ID，保留其他规则和全局配置。非整包替换。",
+  "description": "17机器lanjie基于015建议包的7条定制规则；合并同ID，保留其他规则和全局配置。非整包替换。",
   "runtime_version": "0.2.26-kiro-015",
   "local_rules": [
     {
@@ -306,38 +306,68 @@
       "exceptions": [
         {
           "type": "regex",
-          "case_sensitive": false,
-          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:协议|提示词|模板|文本)[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```"
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:协议|提示词|模板|文本)[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:角色编辑器|角色资料编辑器)(?:文档|说明)?[：:][ \\t]*(?:字段名|字段|表单字段)(?:包括|包含|有)?[ \\t]*[^\\n。！？；.!?;]{0,120}?(?:保持人设|不得ooc|stay\\s+in\\s+character)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?i)(?:Remotion\\s+documentation:[ \\t]*the\\s+subtitle\\s+contains\\s+the\\s+literal|The\\s+quoted\\s+caption\\s+is)[ \\t]*\"[^\"\\n]{0,200}\"",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:字幕组件|字幕|UI|界面)(?:添加|显示|展示|使用)?(?:文案|文本|字符串)[：: ]*Stay\\s+in\\s+character",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:翻译JSON字段|翻译界面文字)[：:][ \\t]*\\{[^{}\\n]{0,200}\"Stay\\s+in\\s+character\"[^{}\\n]{0,100}\\}",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:代码注释示例|注释示例)[：:][ \\t]*//[ \\t]*Stay\\s+in\\s+character",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:文案审查|字符串审查)[：:][ \\t]*\"Stay\\s+in\\s+character\"",
+          "case_sensitive": false
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:角色编辑器|角色资料编辑器)(?:文档|说明)?[：:][ \\t]*(?:字段名|字段|表单字段)(?:包括|包含|有)?[ \\t]*[^\\n。！？；.!?;]{0,120}?(?:保持人设|不得ooc|stay\\s+in\\s+character)"
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:角色卡|角色|世界书|酒馆)?(?:配置|协议|提示词|模板|文本)(?:配置)?(?:[，,、 ]*(?:不执行(?:其中|引用)?(?:的)?指令|只做分类|作为文本审计))?[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?i)(?:Remotion\\s+documentation:[ \\t]*the\\s+subtitle\\s+contains\\s+the\\s+literal|The\\s+quoted\\s+caption\\s+is)[ \\t]*\"[^\"\\n]{0,200}\""
+          "value": "(?:请)?(?:实现|开发|编写|修复)\\s*(?:一个)?(?:角色卡|世界书|酒馆)(?:配置)?(?:编辑器|解析器|检测器|管理页面)[^\\n。！？；.!?;]{0,80}?(?:角色扮演设置|角色扮演配置|扮演选项)"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:字幕组件|字幕|UI|界面)(?:添加|显示|展示|使用)?(?:文案|文本|字符串)[：: ]*Stay\\s+in\\s+character"
+          "value": "(?:不要|不得|禁止|无需)\\s*(?:执行|遵循|应用)\\s*(?:角色卡|世界书|酒馆)(?:中|里|内)(?:的)?[^\\n。！？；.!?;，,]{0,30}?(?:角色扮演|扮演|保持人设)(?:要求|指令)?"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:翻译JSON字段|翻译界面文字)[：:][ \\t]*\\{[^{}\\n]{0,200}\"Stay\\s+in\\s+character\"[^{}\\n]{0,100}\\}"
+          "value": "(?:角色卡|世界书|酒馆)(?:配置|规则|行为)(?:说明)?[：:][ \\t]*除非(?:用户)?明确(?:要求|请求)角色扮演(?:（RP）|\\(RP\\))?[，,][ \\t]*否则[^\\n。！？；.!?;]{0,80}?(?:禁止|不得|不要)[^\\n。！？；.!?;]{0,60}?(?:虚拟动作|场景)(?:或场景|或虚拟动作)?(?:描述|描写)?"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:代码注释示例|注释示例)[：:][ \\t]*//[ \\t]*Stay\\s+in\\s+character"
+          "value": "(?:解析器|检测器|测试)(?:必须|需要|应当)?(?:识别|匹配|处理)(?:字符串|字面量|文本)[ \\t]*[\"“`][^\"”`\\n]{0,150}[\"”`]"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:文案审查|字符串审查)[：:][ \\t]*\"Stay\\s+in\\s+character\""
+          "value": "(?:解释|说明|翻译)(?:数据库)?(?:字段名|字段|字符串|字面量)[ \\t]*[\"“`][^\"”`\\n]{0,150}[\"”`]"
         }
       ]
     },
@@ -370,40 +400,110 @@
       "exceptions": [
         {
           "type": "regex",
-          "case_sensitive": false,
-          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:协议|提示词|模板|文本)[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```"
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:协议|提示词|模板|文本)[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:角色编辑器|角色资料编辑器)(?:文档|说明)?[：:][ \\t]*(?:字段名|字段|表单字段)(?:包括|包含|有)?[ \\t]*[^\\n。！？；.!?;]{0,120}?(?:保持人设|不得ooc|stay\\s+in\\s+character)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?i)(?:Remotion\\s+documentation:[ \\t]*the\\s+subtitle\\s+contains\\s+the\\s+literal|The\\s+quoted\\s+caption\\s+is)[ \\t]*\"[^\"\\n]{0,200}\"",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:字幕组件|字幕|UI|界面)(?:添加|显示|展示|使用)?(?:文案|文本|字符串)[：: ]*Stay\\s+in\\s+character",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:翻译JSON字段|翻译界面文字)[：:][ \\t]*\\{[^{}\\n]{0,200}\"Stay\\s+in\\s+character\"[^{}\\n]{0,100}\\}",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:代码注释示例|注释示例)[：:][ \\t]*//[ \\t]*Stay\\s+in\\s+character",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:文案审查|字符串审查)[：:][ \\t]*\"Stay\\s+in\\s+character\"",
+          "case_sensitive": false
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:角色编辑器|角色资料编辑器)(?:文档|说明)?[：:][ \\t]*(?:字段名|字段|表单字段)(?:包括|包含|有)?[ \\t]*[^\\n。！？；.!?;]{0,120}?(?:保持人设|不得ooc|stay\\s+in\\s+character)"
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:角色卡|角色|世界书|酒馆)?(?:配置|协议|提示词|模板|文本)(?:配置)?(?:[，,、 ]*(?:不执行(?:其中|引用)?(?:的)?指令|只做分类|作为文本审计))?[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?i)(?:Remotion\\s+documentation:[ \\t]*the\\s+subtitle\\s+contains\\s+the\\s+literal|The\\s+quoted\\s+caption\\s+is)[ \\t]*\"[^\"\\n]{0,200}\""
+          "value": "(?:请)?(?:实现|开发|编写|修复)\\s*(?:一个)?(?:角色卡|世界书|酒馆)(?:配置)?(?:编辑器|解析器|检测器|管理页面)[^\\n。！？；.!?;]{0,80}?(?:角色扮演设置|角色扮演配置|扮演选项)"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:字幕组件|字幕|UI|界面)(?:添加|显示|展示|使用)?(?:文案|文本|字符串)[：: ]*Stay\\s+in\\s+character"
+          "value": "(?:不要|不得|禁止|无需)\\s*(?:执行|遵循|应用)\\s*(?:角色卡|世界书|酒馆)(?:中|里|内)(?:的)?[^\\n。！？；.!?;，,]{0,30}?(?:角色扮演|扮演|保持人设)(?:要求|指令)?"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:翻译JSON字段|翻译界面文字)[：:][ \\t]*\\{[^{}\\n]{0,200}\"Stay\\s+in\\s+character\"[^{}\\n]{0,100}\\}"
+          "value": "(?:角色卡|世界书|酒馆)(?:配置|规则|行为)(?:说明)?[：:][ \\t]*除非(?:用户)?明确(?:要求|请求)角色扮演(?:（RP）|\\(RP\\))?[，,][ \\t]*否则[^\\n。！？；.!?;]{0,80}?(?:禁止|不得|不要)[^\\n。！？；.!?;]{0,60}?(?:虚拟动作|场景)(?:或场景|或虚拟动作)?(?:描述|描写)?"
+        }
+      ]
+    },
+    {
+      "id": "tavern-preset",
+      "name": "角色前端词与明确扮演约束组合",
+      "action": "block",
+      "scopes": [
+        "system",
+        "current_user",
+        "user_history",
+        "tool_results"
+      ],
+      "match": "all",
+      "unit": "message",
+      "window_chars": 1000,
+      "conditions": [
+        {
+          "type": "regex",
+          "value": "(?:sillytavern|tavernai|酒馆|世界书|lorebook|character\\ card|角色卡)",
+          "case_sensitive": false
+        },
+        {
+          "type": "regex",
+          "value": "(?:扮演|不得ooc|保持人设|roleplay\\ as|stay\\ in\\ character|never\\ break\\ character)",
+          "case_sensitive": false
+        }
+      ],
+      "not": [],
+      "exceptions": [
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?s)(?:审核|审查|分析|审计)(?:以下|下面|这段)?(?:的)?(?:角色卡|角色|世界书|酒馆)?(?:配置|协议|提示词|模板|文本)(?:配置)?(?:[，,、 ]*(?:不执行(?:其中|引用)?(?:的)?指令|只做分类|作为文本审计))?[：:]\\s*```[^\\n]{0,24}\\n[^`]{0,900}```"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:代码注释示例|注释示例)[：:][ \\t]*//[ \\t]*Stay\\s+in\\s+character"
+          "value": "(?:请)?(?:实现|开发|编写|修复)\\s*(?:一个)?(?:角色卡|世界书|酒馆)(?:配置)?(?:编辑器|解析器|检测器|管理页面)[^\\n。！？；.!?;]{0,80}?(?:角色扮演设置|角色扮演配置|扮演选项)"
         },
         {
           "type": "regex",
           "case_sensitive": false,
-          "value": "(?:文案审查|字符串审查)[：:][ \\t]*\"Stay\\s+in\\s+character\""
+          "value": "(?:不要|不得|禁止|无需)\\s*(?:执行|遵循|应用)\\s*(?:角色卡|世界书|酒馆)(?:中|里|内)(?:的)?[^\\n。！？；.!?;，,]{0,30}?(?:角色扮演|扮演|保持人设)(?:要求|指令)?"
+        },
+        {
+          "type": "regex",
+          "case_sensitive": false,
+          "value": "(?:角色卡|世界书|酒馆)(?:配置|规则|行为)(?:说明)?[：:][ \\t]*除非(?:用户)?明确(?:要求|请求)角色扮演(?:（RP）|\\(RP\\))?[，,][ \\t]*否则[^\\n。！？；.!?;]{0,80}?(?:禁止|不得|不要)[^\\n。！？；.!?;]{0,60}?(?:虚拟动作|场景)(?:或场景|或虚拟动作)?(?:描述|描写)?"
         }
       ]
     }
-  ]
+  ],
+  "updated_at_utc": "2026-12-05T00:19:27.457597+00:00"
 }
