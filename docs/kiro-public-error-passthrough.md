@@ -12,6 +12,12 @@ Use the existing admin account update API. Read and merge the complete original 
 
 The existing error passthrough rule must also match and have `passthrough_body=true`. Custom messages and unmatched rules retain their old behavior. The current path scope is exactly `/v1/messages`.
 
+## Explicit Kiro session identity
+
+From 018, the same trusted account option also preserves an explicitly supplied `x-kiro-session-id` on `/v1/messages`, through both the ordinary Anthropic builder and API-key passthrough builder. Without this header, a downstream request can lose the session identity that Kiro uses to reject later requests from a previously blocked conversation.
+
+All original header values are forwarded separately and unchanged. This includes empty, invalid, zero, repeated and conflicting UUID values: the relay must not silently drop them, normalize them into a valid value, join them or substitute `metadata.user_id`. Kiro retains responsibility for UUID, duplicate and header/metadata disagreement validation. The explicit inbound values win over a configured account override for this particular header, so an override cannot hide a caller conflict. A missing inbound header does not invent an identity or rewrite metadata. Other paths, platforms and accounts without boolean opt-in preserve their existing behavior.
+
 ## Public projection
 
 The output remains an Anthropic error envelope with `error.type=permission_error` and its sanitized message. Only `code`, `source`, `tags` and optional `rule_ids` are added. Raw JSON and arbitrary extensions are never copied.

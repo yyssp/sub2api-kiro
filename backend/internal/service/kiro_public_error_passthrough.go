@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,6 +16,8 @@ import (
 // KiroPublicErrorPassthroughExtraKey is an administrator trust decision for one
 // Anthropic API-key relay account, not a request-controlled passthrough switch.
 const KiroPublicErrorPassthroughExtraKey = "kiro_public_error_passthrough"
+
+const kiroExplicitSessionHeader = "X-Kiro-Session-Id"
 
 const (
 	kiroPublicErrorMaxBodyBytes = 64 * 1024
@@ -29,6 +32,35 @@ const (
 func (a *Account) IsKiroPublicErrorPassthroughEnabled() bool {
 	return a != nil && a.Platform == PlatformAnthropic && a.Type == AccountTypeAPIKey &&
 		a.getExtraBool(KiroPublicErrorPassthroughExtraKey)
+}
+
+// Preserve the caller's explicit identity for the same trusted Kiro relay that
+// opts into public errors. Do not parse, join, filter or invent IDs here: Kiro
+// rejects repeated/invalid values and header/metadata disagreement itself.
+// Run after account header overrides so an explicit caller value cannot be
+// replaced by a configured value that would hide those conflicts.
+func preserveKiroExplicitSessionHeader(c *gin.Context, account *Account, destination http.Header) {
+	if !account.IsKiroPublicErrorPassthroughEnabled() || destination == nil ||
+		c == nil || c.Request == nil || c.Request.URL == nil || c.Request.URL.Path != "/v1/messages" {
+		return
+	}
+	var values []string
+	found := false
+	for key, incoming := range c.Request.Header {
+		if strings.EqualFold(key, kiroExplicitSessionHeader) {
+			found = true
+			values = append(values, incoming...)
+		}
+	}
+	if !found {
+		return
+	}
+	for key := range destination {
+		if strings.EqualFold(key, kiroExplicitSessionHeader) {
+			delete(destination, key)
+		}
+	}
+	destination[kiroExplicitSessionHeader] = values
 }
 
 // Only this validated public projection is retained across failover. It never
