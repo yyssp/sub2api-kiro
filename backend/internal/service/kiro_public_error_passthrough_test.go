@@ -120,7 +120,9 @@ func TestKiroPublicErrorPassthrough_RejectsMalformedAndUntrustedFields(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			var root map[string]any
 			require.NoError(t, json.Unmarshal([]byte(kiroLocalPublicErrorFixture), &root))
-			tc.edit(root, root["error"].(map[string]any))
+			fields, ok := root["error"].(map[string]any)
+			require.True(t, ok)
+			tc.edit(root, fields)
 			body, err := json.Marshal(root)
 			require.NoError(t, err)
 			require.Nil(t, parseKiroPublicError(kiroPublicErrorTestAccount(true), body))
@@ -141,7 +143,8 @@ func TestKiroPublicErrorPassthrough_DropsPrivateExtensionsAndSanitizesMessage(t 
 	gin.SetMode(gin.TestMode)
 	var root map[string]any
 	require.NoError(t, json.Unmarshal([]byte(kiroLocalPublicErrorFixture), &root))
-	fields := root["error"].(map[string]any)
+	fields, ok := root["error"].(map[string]any)
+	require.True(t, ok)
 	fields["message"] = "Denied by private.upstream.test: synthetic-api-key and synthetic-refresh-token; https://example.test/?access_token=synthetic-query-token"
 	fields["errorMetadata"] = gin.H{"upstreamPolicyFee": 99, "credentialId": 3813, "token": "synthetic-private-secret"}
 	fields["fee"] = 99
@@ -167,7 +170,9 @@ func TestKiroPublicErrorPassthrough_DropsPrivateExtensionsAndSanitizesMessage(t 
 	var payload map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
 	require.Len(t, payload, 2)
-	require.Len(t, payload["error"].(map[string]any), 6)
+	publicFields, ok := payload["error"].(map[string]any)
+	require.True(t, ok)
+	require.Len(t, publicFields, 6)
 }
 
 func TestKiroPublicErrorPassthrough_ExistingResponseDecisions(t *testing.T) {
