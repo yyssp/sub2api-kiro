@@ -1,9 +1,7 @@
 <template>
   <div class="space-y-2">
     <div v-for="(condition, index) in modelValue" :key="index" class="flex flex-wrap items-center gap-2">
-      <select :value="condition.type" class="input w-36" :aria-label="t('admin.riskControl.localRules.matchType')" :disabled="disabled" @change="update(index, 'type', ($event.target as HTMLSelectElement).value)">
-        <option v-for="kind in kinds" :key="kind" :value="kind">{{ t(`admin.riskControl.localRules.types.${kind}`) }}</option>
-      </select>
+      <Select :model-value="condition.type" class="w-36" :options="kinds.map(value => ({value, label: t(`admin.riskControl.localRules.types.${value}`)}))" :aria-label="t('admin.riskControl.localRules.matchType')" :disabled="disabled" @update:model-value="update(index, 'type', String($event))" />
       <input :value="condition.value" class="input min-w-48 flex-1 font-mono" :aria-label="t('admin.riskControl.localRules.expression')" :placeholder="t('admin.riskControl.localRules.expression')" :disabled="disabled" @input="update(index, 'value', ($event.target as HTMLInputElement).value)" />
       <label class="inline-flex items-center gap-1 text-xs text-gray-500">
         <input type="checkbox" :checked="condition.case_sensitive" :disabled="disabled" @change="update(index, 'case_sensitive', ($event.target as HTMLInputElement).checked)" />
@@ -17,6 +15,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import Select from '@/components/common/Select.vue'
 import type { LocalTextCondition } from '@/api/admin/riskControl'
 
 const props = defineProps<{ modelValue: LocalTextCondition[]; disabled?: boolean; single?: boolean }>()

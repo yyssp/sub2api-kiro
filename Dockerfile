@@ -42,6 +42,9 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
 # Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
+# Type checking includes the cache experiment, whose shared fixture lives in
+# the backend tree. Copy this one non-secret fixture into the frontend stage.
+COPY backend/internal/service/testdata/cache_simplification_configs.json /app/backend/internal/service/testdata/cache_simplification_configs.json
 RUN pnpm run build
 
 # -----------------------------------------------------------------------------

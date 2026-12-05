@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import Select from '@/components/common/Select.vue'
 import LocalRulesEditor from '../LocalRulesEditor.vue'
 import type { KeywordException, LocalContentRule } from '@/api/admin/riskControl'
 
@@ -53,14 +54,16 @@ describe('LocalRulesEditor', () => {
 
   it('supports protocol-aware full request JSON and rejects malformed JSON without a call', async () => {
     const wrapper = host([rule()])
-    const format = wrapper.get('select[aria-label="admin.riskControl.localRules.previewFormat"]')
-    await format.setValue('json')
+    const format = wrapper.findAllComponents(Select).find(item => item.props('ariaLabel') === 'admin.riskControl.localRules.previewFormat')!
+    format.vm.$emit('update:modelValue', 'json')
+    await flushPromises()
     await wrapper.get('[data-test="local-preview-input"]').setValue('{broken')
     await wrapper.get('[data-test="run-local-preview"]').trigger('click')
     await flushPromises()
     expect(previewLocalRules).not.toHaveBeenCalled()
     expect(wrapper.get('[role="alert"]').text()).toContain('admin.riskControl.localRules.invalidJson')
-    await wrapper.get('select[aria-label="admin.riskControl.localRules.protocol"]').setValue('openai_responses')
+    wrapper.findAllComponents(Select).find(item => item.props('ariaLabel') === 'admin.riskControl.localRules.protocol')!.vm.$emit('update:modelValue', 'openai_responses')
+    await flushPromises()
     await wrapper.get('[data-test="local-preview-input"]').setValue('{"input":"hello","instructions":"system context"}')
     await wrapper.get('[data-test="run-local-preview"]').trigger('click')
     await flushPromises()

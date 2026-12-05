@@ -125,7 +125,11 @@ func googleSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) 
 		return
 	}
 	markSecurityAuditSLAExcluded(c, decision)
-	if decision.Legacy != nil && decision.Legacy.Blocked {
+	// Protected moderation uses request-scoped errors. Keep Google's numeric
+	// status code while retaining the distinct audit code in ErrorInfo.reason.
+	protected := decision.Legacy != nil && decision.Legacy.Blocked &&
+		(decision.Legacy.ErrorCode == "moderation_unavailable" || decision.Legacy.ErrorCode == "moderation_input_incomplete" || decision.Legacy.ErrorCode == "content_policy_violation")
+	if decision.Legacy != nil && decision.Legacy.Blocked && !protected {
 		googleErrorWithType(c, securityAuditStatus(decision), securityAuditErrorCode(decision), "", securityAuditMessage(decision))
 		return
 	}

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,4 +51,43 @@ func TestContentModerationEngineHandlerRoundTrip(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"model":"jev-latest"`)
 	require.Contains(t, settings.value, "legacy-secret")
 	require.Contains(t, settings.value, "new-secret")
+}
+
+func TestContentModerationProtectionHandlerPersistsAndValidates(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	settings := &moderationEngineSettings{value: `{"api_keys":["existing-secret"]}`}
+	svc := service.NewContentModerationService(settings, nil, nil, nil, nil, nil, nil, nil)
+	h := NewContentModerationHandler(svc)
+	router := gin.New()
+	router.PUT("/config", h.UpdateConfig)
+	router.GET("/config", h.GetConfig)
+	put := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/config", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+		return w
+	}
+	w := put(`{"protection":{"enabled":true,"failure_policy":"block","non_retryable":true,"input_scope":"with_tools","decode_base64":true,"cache_enabled":true,"semantic_rules":[{"id":"policy","instruction":"An explicit unsafe instruction is present.","threshold":0.85}]}}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var saved service.ContentModerationConfig
+	require.NoError(t, json.Unmarshal([]byte(settings.value), &saved))
+	require.True(t, saved.Protection.Enabled)
+	require.Equal(t, "with_tools", saved.Protection.InputScope)
+	require.Len(t, saved.Protection.SemanticRules, 1)
+	require.Equal(t, []string{"existing-secret"}, saved.APIKeys)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/config", nil))
+	require.Contains(t, w.Body.String(), `"input_scope":"with_tools"`)
+	require.Contains(t, w.Body.String(), `"threshold":0.85`)
+	require.NotContains(t, w.Body.String(), "existing-secret")
+	before := settings.value
+	w = put(`{"protection":{"enabled":true,"input_scope":"unknown"}}`)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Equal(t, before, settings.value)
+	w = put(`{"protection":{"enabled":false}}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `"semantic_rules":[]`)
+	require.NoError(t, json.Unmarshal([]byte(settings.value), &saved))
+	require.False(t, saved.Protection.Enabled)
 }

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -146,14 +147,15 @@ func ContentModerationCategories() []string {
 }
 
 type ContentModerationConfig struct {
-	LocalRules        []LocalContentRule             `json:"local_rules,omitempty"`
-	KeywordExceptions []KeywordException             `json:"keyword_exceptions,omitempty"`
-	Engine            string                         `json:"engine,omitempty"`
-	TypeSafe          *ContentModerationEngineConfig `json:"typesafe,omitempty"`
-	Enabled           bool                           `json:"enabled"`
-	Mode              string                         `json:"mode"`
-	BaseURL           string                         `json:"base_url"`
-	Model             string                         `json:"model"`
+	Protection        ContentModerationProtectionConfig `json:"protection"`
+	LocalRules        []LocalContentRule                `json:"local_rules,omitempty"`
+	KeywordExceptions []KeywordException                `json:"keyword_exceptions,omitempty"`
+	Engine            string                            `json:"engine,omitempty"`
+	TypeSafe          *ContentModerationEngineConfig    `json:"typesafe,omitempty"`
+	Enabled           bool                              `json:"enabled"`
+	Mode              string                            `json:"mode"`
+	BaseURL           string                            `json:"base_url"`
+	Model             string                            `json:"model"`
 	// ProxyID 指定审计请求使用的代理服务器（IP管理-代理服务器），nil 表示直连。
 	ProxyID              *int64                       `json:"proxy_id,omitempty"`
 	APIKey               string                       `json:"api_key,omitempty"`
@@ -210,6 +212,7 @@ type ContentModerationKeywordScan struct {
 }
 
 type ContentModerationConfigView struct {
+	Protection                     ContentModerationProtectionConfig       `json:"protection"`
 	LocalRules                     []LocalContentRule                      `json:"local_rules"`
 	KeywordExceptions              []KeywordException                      `json:"keyword_exceptions"`
 	Engine                         string                                  `json:"engine"`
@@ -309,6 +312,7 @@ type ContentModerationTestAuditResult struct {
 }
 
 type UpdateContentModerationConfigInput struct {
+	Protection        *ContentModerationProtectionConfig            `json:"protection"`
 	LocalRules        *[]LocalContentRule                           `json:"local_rules"`
 	KeywordExceptions *[]KeywordException                           `json:"keyword_exceptions"`
 	Engine            *string                                       `json:"engine"`
@@ -355,6 +359,7 @@ type ContentModerationModelFilter struct {
 }
 
 type ContentModerationCheckInput struct {
+	protectionDecoded  int
 	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
 	RequestID          string
 	UserID             int64
@@ -634,6 +639,7 @@ type ContentModerationHashCache interface {
 }
 
 type ContentModerationService struct {
+	protectionCache          moderationResultCache
 	settingRepo              SettingRepository
 	repo                     ContentModerationRepository
 	hashCache                ContentModerationHashCache
@@ -757,6 +763,10 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if input.Protection != nil {
+		cfg.Protection = *input.Protection
+		cfg.Protection.SemanticRules = append([]ContentModerationSemanticRule{}, input.Protection.SemanticRules...)
 	}
 	if input.Engine != nil {
 		if !validModerationEngine(*input.Engine) {
@@ -978,6 +988,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"endpoint", input.Endpoint,
 			"protocol", input.Protocol,
 			"error", err)
+		if previous := s.runtimeSnapshot.Load(); previous != nil && previous.riskControlEnabled && previous.config.Enabled && previous.config.includesGroup(input.GroupID) && previous.config.includesModel(input.Model) {
+			if _, exempt := previous.allowlistedUsers[input.UserID]; !exempt {
+				return protectionFailure(previous.config, "moderation_unavailable"), nil
+			}
+		}
 		return allow, nil
 	}
 	if !runtimeSnapshot.riskControlEnabled {
@@ -992,6 +1007,12 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	_, input.riskControlLogOnly = runtimeSnapshot.allowlistedUsers[input.UserID]
 	// Keep audit evidence while ensuring all local rejection paths allow trusted users.
 	defer func() {
+		if decision != nil && decision.Blocked && protectedModerationEnabled(runtimeSnapshot.config) && runtimeSnapshot.config.Protection.NonRetryable {
+			decision.StatusCode = http.StatusBadRequest
+			if decision.Action != ContentModerationActionError {
+				decision.ErrorCode = "content_policy_violation"
+			}
+		}
 		if input.riskControlLogOnly && decision != nil {
 			decision.Allowed, decision.Blocked = true, false
 			decision.Action = ContentModerationActionAllow
@@ -1071,6 +1092,13 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	}
 	input.KeywordScan = reusedScan
 	content := ExtractContentModerationInput(input.Protocol, input.Body)
+	if protectedModerationEnabled(cfg) {
+		var inspectErr error
+		content, input.protectionDecoded, inspectErr = protectedModerationInput(input, cfg)
+		if inspectErr != nil {
+			return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error()), nil
+		}
+	}
 	keywordText := extractContentModerationKeywordText(input.Protocol, input.Body)
 	if strings.EqualFold(strings.TrimSpace(input.Provider), PlatformOpenAI) && usesExtendedOpenAIKeywordText(input.Protocol) {
 		if reusedScan != nil {
@@ -1078,6 +1106,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		} else {
 			keywordText = extractOpenAIKeywordText(input.Protocol, input.Body)
 		}
+	}
+	if protectedModerationEnabled(cfg) {
+		keywordText = content.Text
+		reusedScan = nil
+		input.KeywordScan = nil
 	}
 	var legacyKeyword string
 	var legacyHit bool
@@ -1113,7 +1146,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"body_bytes", len(input.Body))
 		return allow, nil
 	}
-	content.Normalize()
+	if !protectedModerationEnabled(cfg) {
+		content.Normalize()
+	}
 	slog.Debug("content_moderation.input_extracted",
 		"user_id", input.UserID,
 		"api_key_id", input.APIKeyID,
@@ -1239,6 +1274,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"group_id", contentModerationLogGroupID(input.GroupID),
 			"endpoint", input.Endpoint,
 			"protocol", input.Protocol)
+		if protectedModerationEnabled(cfg) {
+			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", "no_available_audit_keys"), nil
+		}
 		return allow, nil
 	}
 	if cfg.Mode == ContentModerationModeObserve {
@@ -1264,7 +1302,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		defer s.preBlockActive.Add(-1)
 	}
 	start := time.Now()
-	result, err := s.callModeration(ctx, cfg, content.ModerationInput(), trackPreBlock)
+	result, err := s.callProtectedModeration(ctx, input, cfg, content, trackPreBlock)
 	latency := int(time.Since(start).Milliseconds())
 	if err != nil {
 		if trackPreBlock {
@@ -1285,6 +1323,9 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		if queueDelay != nil {
 			s.asyncErrors.Add(1)
 		}
+		if protectedModerationEnabled(cfg) {
+			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", "audit_evaluation_failed")
+		}
 		if cfg.RecordNonHits {
 			log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, content.ExcerptText(), &latency, queueDelay, err.Error())
 			log.EngineMeta = moderationAttemptMeta(cfg, content)
@@ -1293,7 +1334,10 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		return allow
 	}
 
-	flagged, highestCategory, highestScore := evaluateModerationScores(result.CategoryScores, cfg.Thresholds)
+	flagged, highestCategory, highestScore := protectedModerationScores(cfg, result.CategoryScores)
+	if result.EngineMeta != nil {
+		result.EngineMeta.DecodedSegments = input.protectionDecoded
+	}
 	action := ContentModerationActionAllow
 	blocked := false
 	if allowBlock && !input.riskControlLogOnly && flagged && cfg.Mode == ContentModerationModePreBlock {
@@ -1329,12 +1373,17 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		}
 	}
 	if blocked {
+		status, code := cfg.BlockStatus, cfg.BlockErrorCode
+		if protectedModerationEnabled(cfg) && cfg.Protection.NonRetryable {
+			status, code = http.StatusBadRequest, "content_policy_violation"
+		}
 		return &ContentModerationDecision{
+			ErrorCode:       code,
 			Allowed:         false,
 			Blocked:         true,
 			Flagged:         true,
 			Message:         cfg.BlockMessage,
-			StatusCode:      cfg.BlockStatus,
+			StatusCode:      status,
 			HighestCategory: highestCategory,
 			HighestScore:    highestScore,
 			CategoryScores:  result.CategoryScores,
@@ -1889,6 +1938,9 @@ func parseContentModerationConfig(raw string) (*ContentModerationConfig, error) 
 		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CONFIG", "内容审计配置不是有效 JSON")
 	}
 	cfg.normalize()
+	if err := cfg.Protection.validate(); err != nil {
+		return nil, infraerrors.BadRequest("INVALID_MODERATION_PROTECTION", err.Error())
+	}
 	if _, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions); err != nil {
 		return nil, infraerrors.BadRequest("INVALID_LOCAL_RULES", err.Error())
 	}
@@ -1908,6 +1960,9 @@ func (s *ContentModerationService) loadRuntimeSnapshot(ctx context.Context) (*co
 			return snapshot, nil
 		}
 		s.triggerRuntimeSnapshotRefresh()
+		if s.runtimeRefreshDeferred() && snapshot.riskControlEnabled && snapshot.config.Enabled && protectedModerationEnabled(snapshot.config) {
+			return nil, errors.New("protected moderation config refresh unavailable")
+		}
 		return snapshot, nil
 	}
 
@@ -2084,6 +2139,13 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 	} else {
 		keywordText = extractContentModerationKeywordText(input.Protocol, input.Body)
 	}
+	if protectedModerationEnabled(cfg) {
+		content, _, err := protectedModerationInput(input, cfg)
+		if err != nil {
+			return ContentModerationKeywordSessionPolicy{}
+		}
+		keywordText = content.Text
+	}
 	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText)
 	scan := &ContentModerationKeywordScan{Version: version, Text: keywordText, Keyword: keyword, Hit: hit}
 	if scanErr != nil {
@@ -2091,7 +2153,7 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 	}
 	wouldBlock := hit
 	if snapshot.localRules.enabled() {
-		result := snapshot.localRules.evaluateInput(input.Protocol, input.Body)
+		result := snapshot.localRules.evaluateInput(input.Protocol, input.Body, cfg.Protection)
 		scan.LocalResult = &result
 		wouldBlock = wouldBlock || result.Blocked
 	}
@@ -2136,6 +2198,9 @@ func (s *ContentModerationService) validateConfig(ctx context.Context, cfg *Cont
 		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CONFIG", "内容审计配置不能为空")
 	}
 	cfg.normalize()
+	if err := cfg.Protection.validate(); err != nil {
+		return infraerrors.BadRequest("INVALID_MODERATION_PROTECTION", err.Error())
+	}
 	if _, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions); err != nil {
 		return infraerrors.BadRequest("INVALID_LOCAL_RULES", err.Error())
 	}
@@ -2264,15 +2329,29 @@ func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Conte
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("moderation api status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("moderation api status %d", resp.StatusCode)
 	}
 	var out moderationAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
 		return nil, err
 	}
 	if len(out.Results) == 0 {
 		return nil, errors.New("moderation api returned empty results")
+	}
+	if protectedModerationEnabled(cfg) {
+		if strings.TrimSpace(out.Model) == "" || len(out.Results[0].CategoryScores) == 0 {
+			return nil, errors.New("invalid moderation response")
+		}
+		for _, category := range contentModerationCategoryOrder {
+			if _, present := out.Results[0].CategoryScores[category]; !present {
+				return nil, errors.New("incomplete moderation scores")
+			}
+		}
+		for _, value := range out.Results[0].CategoryScores {
+			if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 1 {
+				return nil, errors.New("invalid moderation score")
+			}
+		}
 	}
 	out.Results[0].EngineMeta = &ContentModerationEngineMeta{Engine: ContentModerationEngineOpenAI, Model: out.Model}
 	return &out.Results[0], nil
@@ -2594,6 +2673,7 @@ func (s *ContentModerationService) siteName(ctx context.Context) string {
 
 func defaultContentModerationConfig() *ContentModerationConfig {
 	return &ContentModerationConfig{
+		Protection:           defaultModerationProtection(),
 		Enabled:              false,
 		Mode:                 ContentModerationModePreBlock,
 		BaseURL:              defaultContentModerationBaseURL,
@@ -2632,6 +2712,7 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 		return nil
 	}
 	clone := *cfg
+	clone.Protection.SemanticRules = append([]ContentModerationSemanticRule{}, cfg.Protection.SemanticRules...)
 	if cfg.TypeSafe != nil {
 		clone.TypeSafe = cfg.engineProfile(ContentModerationEngineTypeSafe)
 	}
@@ -2650,6 +2731,7 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 }
 
 func (cfg *ContentModerationConfig) normalize() {
+	cfg.Protection.normalize()
 	cfg.Engine = moderationEngine(cfg.Engine)
 	if cfg.APIKey != "" {
 		cfg.APIKeys = normalizeModerationAPIKeys(append(cfg.APIKeys, cfg.APIKey))
@@ -2937,6 +3019,7 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		apiKeyMasked = masks[0]
 	}
 	return &ContentModerationConfigView{
+		Protection:                     cfg.Protection,
 		Engine:                         cfg.Engine,
 		Enabled:                        cfg.Enabled,
 		Mode:                           cfg.Mode,

@@ -1,0 +1,509 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/tidwall/gjson"
+)
+
+// Protection is opt-in for existing installations. Once enabled, incomplete
+// inspection is an explicit error, never a successful truncated inspection.
+type ContentModerationProtectionConfig struct {
+	Enabled         bool                            `json:"enabled"`
+	FailurePolicy   string                          `json:"failure_policy"`
+	NonRetryable    bool                            `json:"non_retryable"`
+	InputScope      string                          `json:"input_scope"`
+	DecodeBase64    bool                            `json:"decode_base64"`
+	MaxInputRunes   int                             `json:"max_input_runes"`
+	ChunkRunes      int                             `json:"chunk_runes"`
+	DeadlineMS      int                             `json:"deadline_ms"`
+	CacheEnabled    bool                            `json:"cache_enabled"`
+	CacheTTLSec     int                             `json:"cache_ttl_sec"`
+	CacheMaxEntries int                             `json:"cache_max_entries"`
+	SemanticRules   []ContentModerationSemanticRule `json:"semantic_rules"`
+}
+
+type ContentModerationSemanticRule struct {
+	ID          string  `json:"id"`
+	Instruction string  `json:"instruction"`
+	Threshold   float64 `json:"threshold"`
+}
+
+func defaultModerationProtection() ContentModerationProtectionConfig {
+	return ContentModerationProtectionConfig{FailurePolicy: "block", NonRetryable: true,
+		InputScope: "user_context", DecodeBase64: true, MaxInputRunes: 128000,
+		ChunkRunes: 12000, DeadlineMS: 10000, CacheTTLSec: 60, CacheMaxEntries: 2048,
+		SemanticRules: []ContentModerationSemanticRule{}}
+}
+
+func (p *ContentModerationProtectionConfig) normalize() {
+	if p.FailurePolicy == "" {
+		p.FailurePolicy = "block"
+	}
+	if p.InputScope == "" {
+		p.InputScope = "user_context"
+	}
+	if p.MaxInputRunes == 0 {
+		p.MaxInputRunes = 128000
+	}
+	if p.ChunkRunes == 0 {
+		p.ChunkRunes = 12000
+	}
+	if p.DeadlineMS == 0 {
+		p.DeadlineMS = 10000
+	}
+	if p.CacheTTLSec == 0 {
+		p.CacheTTLSec = 60
+	}
+	if p.CacheMaxEntries == 0 {
+		p.CacheMaxEntries = 2048
+	}
+	if p.SemanticRules == nil {
+		p.SemanticRules = []ContentModerationSemanticRule{}
+	}
+}
+
+var moderationSemanticID = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
+
+func (p ContentModerationProtectionConfig) validate() error {
+	if p.FailurePolicy != "allow" && p.FailurePolicy != "block" {
+		return errors.New("审核故障策略必须为 allow 或 block")
+	}
+	if p.InputScope != "current_user" && p.InputScope != "user_context" && p.InputScope != "with_tools" {
+		return errors.New("审核输入范围无效")
+	}
+	if p.MaxInputRunes < 512 || p.MaxInputRunes > 512000 || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
+		p.DeadlineMS < 500 || p.DeadlineMS > 60000 || p.CacheTTLSec < 1 || p.CacheTTLSec > 300 ||
+		p.CacheMaxEntries < 1 || p.CacheMaxEntries > 10000 {
+		return errors.New("审核保护的长度、时限或缓存配置超出范围")
+	}
+	if len(p.SemanticRules) > 16 {
+		return errors.New("最多配置16条附加JEV语义策略")
+	}
+	seen := map[string]bool{}
+	for _, r := range p.SemanticRules {
+		if !moderationSemanticID.MatchString(r.ID) || seen[r.ID] || len(strings.TrimSpace(r.Instruction)) < 8 || len(r.Instruction) > 4096 ||
+			math.IsNaN(r.Threshold) || math.IsInf(r.Threshold, 0) || r.Threshold <= 0 || r.Threshold > 1 {
+			return errors.New("附加JEV语义策略的ID、说明或阈值无效")
+		}
+		seen[r.ID] = true
+	}
+	return nil
+}
+
+func protectedModerationEnabled(cfg *ContentModerationConfig) bool {
+	return cfg != nil && cfg.Protection.Enabled
+}
+
+func protectionFailure(cfg *ContentModerationConfig, code string) *ContentModerationDecision {
+	if !protectedModerationEnabled(cfg) || cfg.Mode != ContentModerationModePreBlock || cfg.Protection.FailurePolicy != "block" {
+		return &ContentModerationDecision{Allowed: true, Action: ContentModerationActionError}
+	}
+	status := http.StatusServiceUnavailable
+	if cfg.Protection.NonRetryable {
+		status = http.StatusBadRequest
+	}
+	return &ContentModerationDecision{Blocked: true, Action: ContentModerationActionError,
+		StatusCode: status, ErrorCode: code, Message: "安全审核未能完成，请稍后重新提交；本次请求未转发上游"}
+}
+
+func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, code, reason string) *ContentModerationDecision {
+	decision := protectionFailure(cfg, code)
+	if input.riskControlLogOnly {
+		decision = &ContentModerationDecision{Allowed: true, Action: ContentModerationActionError}
+	}
+	log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, "", nil, nil, reason)
+	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg)}
+	// An inspection failure is never a violation: no risk hash, email or ban.
+	clean := input
+	clean.Body = nil
+	clean.KeywordScan = nil
+	s.enqueueRecord(clean, cfg, log, "", false, false)
+	return decision
+}
+
+// Keep raw text and decoded views together. Never delete encoded input, decode
+// images, guess binary text, or silently truncate an oversized encoded segment.
+func moderationDecodedView(text string) (string, int, error) {
+	view, current, total := text, text, 0
+	for pass := 0; pass < 3; pass++ {
+		var additions []string
+		for i := 0; i < len(current); {
+			if !moderationBase64Byte(current[i]) {
+				i++
+				continue
+			}
+			j := i + 1
+			for j < len(current) && moderationBase64Byte(current[j]) {
+				j++
+			}
+			run := current[i:j]
+			i = j
+			if len(run) < 32 {
+				continue
+			}
+			if len(run) > 256*1024 {
+				return "", total, errors.New("encoded_text_limit")
+			}
+			var decoded []byte
+			var err error
+			switch {
+			case strings.ContainsAny(run, "-_"):
+				decoded, err = base64.URLEncoding.DecodeString(run)
+				if err != nil {
+					decoded, err = base64.RawURLEncoding.DecodeString(run)
+				}
+			default:
+				decoded, err = base64.StdEncoding.DecodeString(run)
+				if err != nil {
+					decoded, err = base64.RawStdEncoding.DecodeString(run)
+				}
+			}
+			if err != nil || !utf8.Valid(decoded) {
+				continue
+			}
+			printable, letters, count := 0, 0, 0
+			for _, r := range string(decoded) {
+				count++
+				if unicode.IsPrint(r) || r == '\n' || r == '\r' || r == '\t' {
+					printable++
+				}
+				if unicode.IsLetter(r) {
+					letters++
+				}
+			}
+			if count == 0 || letters == 0 || printable*10 < count*9 {
+				continue
+			}
+			total++
+			if total > 24 {
+				return "", total, errors.New("encoded_segment_limit")
+			}
+			additions = append(additions, string(decoded))
+		}
+		if len(additions) == 0 {
+			break
+		}
+		current = strings.Join(additions, "\n")
+		view += "\n[decoded text for safety inspection]\n" + current
+		if len(view) > 2*1024*1024 {
+			return "", total, errors.New("decoded_text_limit")
+		}
+	}
+	return view, total, nil
+}
+
+func moderationBase64Byte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || strings.ContainsRune("+/=_-", rune(b))
+}
+
+// Text moderation cannot establish safety for attached audio, video or files.
+// Inspect only content-bearing request fields, never strings inside tool schemas.
+func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
+	if depth > 32 {
+		return true
+	}
+	if root.IsArray() {
+		unsupported := false
+		root.ForEach(func(_, child gjson.Result) bool {
+			unsupported = moderationUnsupportedMedia(child, depth+1)
+			return !unsupported
+		})
+		return unsupported
+	}
+	if !root.IsObject() {
+		return false
+	}
+	switch root.Get("type").String() {
+	case "input_audio", "audio", "input_file", "file", "document", "video", "video_url":
+		return true
+	}
+	if root.Get("inlineData.mimeType").Exists() && !strings.HasPrefix(root.Get("inlineData.mimeType").String(), "image/") {
+		return true
+	}
+	if root.Get("fileData.mimeType").Exists() && !strings.HasPrefix(root.Get("fileData.mimeType").String(), "image/") {
+		return true
+	}
+	for _, key := range []string{"messages", "input", "response", "content", "contents", "parts", "output", "traces", "items"} {
+		if child := root.Get(key); child.Exists() && moderationUnsupportedMedia(child, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentModerationConfig) (ContentModerationInput, int, error) {
+	if len(input.Body) > 16*1024*1024 {
+		return ContentModerationInput{}, 0, errors.New("request_inspection_limit")
+	}
+	if !utf8.Valid(input.Body) || !gjson.ValidBytes(input.Body) {
+		return ContentModerationInput{}, 0, errors.New("invalid_input_json")
+	}
+	if moderationUnsupportedMedia(gjson.ParseBytes(input.Body), 0) {
+		return ContentModerationInput{}, 0, errors.New("unsupported_media_input")
+	}
+	scopes := map[string]bool{"current_user": true}
+	if cfg.Protection.InputScope != "current_user" {
+		scopes["system"], scopes["user_history"] = true, true
+	}
+	if cfg.Protection.InputScope == "with_tools" {
+		scopes["tool_results"] = true
+	}
+	sources := extractLocalRuleSourcesForScopes(input.Protocol, input.Body, scopes)
+	parts, decoded, runes := []string{}, 0, 0
+	for _, source := range sources {
+		if source.scope == "limit_exceeded" {
+			return ContentModerationInput{}, decoded, errors.New("source_extraction_limit")
+		}
+		text := source.text
+		if cfg.Protection.DecodeBase64 {
+			var n int
+			var err error
+			text, n, err = moderationDecodedView(text)
+			decoded += n
+			if err != nil || decoded > 24 {
+				return ContentModerationInput{}, decoded, errors.New("encoded_inspection_limit")
+			}
+		}
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		labelled := fmt.Sprintf("[%s message %d]\n%s", source.scope, source.messageIndex, text)
+		runes += utf8.RuneCountInString(labelled) + 2
+		if runes > cfg.Protection.MaxInputRunes {
+			return ContentModerationInput{}, decoded, errors.New("input_inspection_limit")
+		}
+		parts = append(parts, labelled)
+	}
+	legacy := extractContentModerationInput(input.Protocol, input.Body, false)
+	if len(legacy.Images) > maxContentModerationInputImages {
+		return ContentModerationInput{}, decoded, errors.New("image_inspection_limit")
+	}
+	if cfg.Engine == ContentModerationEngineTypeSafe && len(legacy.Images) > 0 {
+		return ContentModerationInput{}, decoded, errors.New("audit_engine_does_not_inspect_images")
+	}
+	// Non-conversation endpoints (image prompts, System One, etc.) still carry
+	// auditable text; the fallback is untruncated and does not strip reminders.
+	if len(parts) == 0 && legacy.Text != "" {
+		text := legacy.Text
+		if cfg.Protection.DecodeBase64 {
+			var err error
+			text, decoded, err = moderationDecodedView(text)
+			if err != nil {
+				return ContentModerationInput{}, decoded, err
+			}
+		}
+		parts = append(parts, text)
+	}
+	result := ContentModerationInput{Text: strings.Join(parts, "\n\n"), Images: legacy.Images}
+	if result.IsEmpty() {
+		return ContentModerationInput{}, decoded, errors.New("no_inspectable_input")
+	}
+	if utf8.RuneCountInString(result.Text) > cfg.Protection.MaxInputRunes {
+		return ContentModerationInput{}, decoded, errors.New("input_inspection_limit")
+	}
+	return result, decoded, nil
+}
+
+func moderationChunks(text string, size int) ([]string, error) {
+	if text == "" {
+		return []string{""}, nil
+	}
+	runes := []rune(text)
+	var chunks []string
+	for start := 0; start < len(runes); {
+		end := min(start+size, len(runes))
+		chunks = append(chunks, string(runes[start:end]))
+		if len(chunks) > 64 {
+			return nil, errors.New("inspection_chunk_limit")
+		}
+		if end == len(runes) {
+			break
+		}
+		start = end - min(256, size/4)
+	}
+	return chunks, nil
+}
+
+func moderationProtectionVersion(cfg *ContentModerationConfig) string {
+	data, _ := json.Marshal(cfg)
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+func moderationProtectionKey(input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput) string {
+	bodyDigest := sha256.Sum256(input.Body)
+	data, _ := json.Marshal([]any{moderationProtectionVersion(cfg), input.UserID, input.APIKeyID,
+		input.GroupID, input.Provider, input.Protocol, input.Model, input.Endpoint, bodyDigest, content.Hash()})
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+type moderationCachedResult struct {
+	result  *moderationAPIResult
+	expires time.Time
+}
+type moderationFlight struct {
+	done   chan struct{}
+	result *moderationAPIResult
+	err    error
+}
+type moderationResultCache struct {
+	mu      sync.Mutex
+	entries map[string]moderationCachedResult
+	flights map[string]*moderationFlight
+}
+
+func cloneModerationResult(r *moderationAPIResult) *moderationAPIResult {
+	if r == nil {
+		return nil
+	}
+	copy := *r
+	copy.CategoryScores = cloneFloatMap(r.CategoryScores)
+	if r.EngineMeta != nil {
+		meta := *r.EngineMeta
+		copy.EngineMeta = &meta
+	}
+	return &copy
+}
+
+// Waiting callers have independent cancellation. Only fully successful
+// evaluations enter the bounded cache; no input text or credentials are kept.
+func (c *moderationResultCache) evaluate(ctx context.Context, key string, p ContentModerationProtectionConfig, fn func() (*moderationAPIResult, error)) (*moderationAPIResult, bool, error) {
+	if !p.CacheEnabled {
+		r, err := fn()
+		return r, false, err
+	}
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = map[string]moderationCachedResult{}
+		c.flights = map[string]*moderationFlight{}
+	}
+	if cached, ok := c.entries[key]; ok && time.Now().Before(cached.expires) {
+		result := cloneModerationResult(cached.result)
+		c.mu.Unlock()
+		return result, true, nil
+	}
+	if flight, ok := c.flights[key]; ok {
+		c.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-flight.done:
+			return cloneModerationResult(flight.result), true, flight.err
+		}
+	}
+	if len(c.flights) >= p.CacheMaxEntries {
+		c.mu.Unlock()
+		return nil, false, errors.New("inspection_capacity_limit")
+	}
+	flight := &moderationFlight{done: make(chan struct{})}
+	c.flights[key] = flight
+	c.mu.Unlock()
+	result, err := fn()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.flights, key)
+	flight.result, flight.err = cloneModerationResult(result), err
+	if err == nil && result != nil {
+		for len(c.entries) >= p.CacheMaxEntries {
+			oldest, at := "", time.Time{}
+			for k, entry := range c.entries {
+				if oldest == "" || entry.expires.Before(at) {
+					oldest, at = k, entry.expires
+				}
+			}
+			delete(c.entries, oldest)
+		}
+		c.entries[key] = moderationCachedResult{cloneModerationResult(result), time.Now().Add(time.Duration(p.CacheTTLSec) * time.Second)}
+	}
+	close(flight.done)
+	return result, false, err
+}
+
+func protectedModerationScores(cfg *ContentModerationConfig, scores map[string]float64) (bool, string, float64) {
+	thresholds := cloneFloatMap(cfg.Thresholds)
+	if protectedModerationEnabled(cfg) && cfg.Engine == ContentModerationEngineTypeSafe {
+		for _, rule := range cfg.Protection.SemanticRules {
+			thresholds["custom_"+rule.ID] = rule.Threshold
+		}
+	}
+	flagged, category, score := evaluateModerationScores(scores, thresholds)
+	for name, threshold := range thresholds {
+		if value, ok := scores[name]; ok && value >= threshold {
+			flagged = true
+			if value >= score {
+				category, score = name, value
+			}
+		}
+	}
+	return flagged, category, score
+}
+
+func (s *ContentModerationService) callProtectedModeration(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput, track bool) (*moderationAPIResult, error) {
+	if !protectedModerationEnabled(cfg) {
+		return s.callModeration(ctx, cfg, content.ModerationInput(), track)
+	}
+	key := moderationProtectionKey(input, cfg, content)
+	result, hit, err := s.protectionCache.evaluate(ctx, key, cfg.Protection, func() (*moderationAPIResult, error) {
+		chunks, err := moderationChunks(content.Text, cfg.Protection.ChunkRunes)
+		if err != nil {
+			return nil, err
+		}
+		deadline, cancel := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
+		defer cancel()
+		combined := &moderationAPIResult{CategoryScores: map[string]float64{}}
+		for index, text := range chunks {
+			chunk := ContentModerationInput{Text: text}
+			if index == 0 {
+				chunk.Images = content.Images
+			}
+			part, err := s.callModeration(deadline, cfg, chunk.ModerationInput(), track)
+			if err != nil {
+				return nil, err
+			}
+			for category, value := range part.CategoryScores {
+				if value > combined.CategoryScores[category] {
+					combined.CategoryScores[category] = value
+				}
+			}
+			if part.EngineMeta != nil {
+				meta := *part.EngineMeta
+				combined.EngineMeta = &meta
+			}
+			if combined.EngineMeta == nil {
+				combined.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine}
+			}
+			combined.EngineMeta.InspectedChunks = index + 1
+			combined.EngineMeta.TotalChunks = len(chunks)
+			if flagged, _, _ := protectedModerationScores(cfg, combined.CategoryScores); flagged {
+				break
+			}
+		}
+		return combined, nil
+	})
+	if result != nil {
+		if result.EngineMeta == nil {
+			result.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine}
+		}
+		result.EngineMeta.CacheHit = hit
+		result.EngineMeta.InputScope = cfg.Protection.InputScope
+		result.EngineMeta.InputRunes = utf8.RuneCountInString(content.Text)
+		result.EngineMeta.PolicyVersion = moderationProtectionVersion(cfg)
+	}
+	return result, err
+}

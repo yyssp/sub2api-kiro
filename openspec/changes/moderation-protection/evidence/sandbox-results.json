@@ -1,0 +1,153 @@
+{
+  "scope": "isolated fresh database/redis, deterministic audit and upstream stubs",
+  "production_mutations": 0,
+  "official_upstream_calls": 0,
+  "checks": [
+    {
+      "label": "safe-json",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1,
+      "seconds": 0.028
+    },
+    {
+      "label": "safe-sse",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1,
+      "seconds": 0.015
+    },
+    {
+      "label": "reminder-inspected",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.009
+    },
+    {
+      "label": "system-inspected",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.008
+    },
+    {
+      "label": "history-inspected",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.007
+    },
+    {
+      "label": "tool-continuation-keeps-user",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.008
+    },
+    {
+      "label": "long-tail-inspected",
+      "status": 400,
+      "audit_calls": 3,
+      "upstream_calls": 0,
+      "seconds": 0.042
+    },
+    {
+      "label": "base64",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.009
+    },
+    {
+      "label": "base64url",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.008
+    },
+    {
+      "label": "content-type-cannot-bypass",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.007
+    },
+    {
+      "label": "audit-fault-terminal",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.007
+    },
+    {
+      "label": "invalid-audit-response-terminal",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.008
+    },
+    {
+      "label": "unsupported-document-terminal",
+      "status": 400,
+      "audit_calls": 0,
+      "upstream_calls": 0,
+      "seconds": 0.006
+    },
+    {
+      "label": "deadline-terminal",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.506
+    },
+    {
+      "label": "explicit-failure-allow",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1,
+      "seconds": 0.013
+    },
+    {
+      "label": "oversized-text-terminal",
+      "status": 400,
+      "audit_calls": 0,
+      "upstream_calls": 0,
+      "seconds": 0.006
+    },
+    {
+      "label": "successful-result-reuse",
+      "requests": 3,
+      "audit_calls": 1,
+      "upstream_calls": 3
+    },
+    {
+      "label": "concurrent-result-coalescing",
+      "requests": 8,
+      "audit_calls": 1,
+      "upstream_calls": 8
+    },
+    {
+      "label": "narrow-scope-explicit",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1,
+      "seconds": 0.014
+    },
+    {
+      "label": "scope-change-invalidates-allow",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0,
+      "seconds": 0.007
+    },
+    {
+      "label": "protection-off-compatibility",
+      "status": 200,
+      "audit_calls": 0,
+      "upstream_calls": 1,
+      "seconds": 0.013
+    }
+  ],
+  "audit_log_rows": 81
+}

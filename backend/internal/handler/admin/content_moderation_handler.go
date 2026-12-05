@@ -26,6 +26,7 @@ func NewContentModerationHandler(svc *service.ContentModerationService) *Content
 }
 
 type contentModerationConfigRequest struct {
+	Protection        *service.ContentModerationProtectionConfig            `json:"protection"`
 	LocalRules        *[]service.LocalContentRule                           `json:"local_rules"`
 	KeywordExceptions *[]service.KeywordException                           `json:"keyword_exceptions"`
 	Engine            *string                                               `json:"engine"`
@@ -100,7 +101,8 @@ func (h *ContentModerationHandler) UpdateConfig(c *gin.Context) {
 		return
 	}
 	cfg, err := h.service.UpdateConfig(c.Request.Context(), service.UpdateContentModerationConfigInput{
-		Engine: req.Engine, EngineConfigs: req.EngineConfigs,
+		Protection: req.Protection,
+		Engine:     req.Engine, EngineConfigs: req.EngineConfigs,
 		LocalRules: req.LocalRules, KeywordExceptions: req.KeywordExceptions,
 		Enabled:                        req.Enabled,
 		Mode:                           req.Mode,

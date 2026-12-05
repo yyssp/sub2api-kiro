@@ -1,0 +1,50 @@
+import { describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import Select from '@/components/common/Select.vue'
+import ModerationProtectionFields from '../ModerationProtectionFields.vue'
+import { defaultModerationProtection } from '@/api/admin/riskControl'
+
+vi.mock('vue-i18n', async () => ({
+  ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
+
+function render(engine = 'openai') {
+  return mount(defineComponent({ setup() {
+    const config = ref(defaultModerationProtection())
+    return () => h(ModerationProtectionFields, { modelValue: config.value, engine, 'onUpdate:modelValue': value => { config.value = value } })
+  } }))
+}
+
+describe('ModerationProtectionFields', () => {
+  it('keeps new protection disabled until explicitly enabled and persists selections', async () => {
+    const wrapper = render()
+    expect(wrapper.findAllComponents(Select)).toHaveLength(0)
+    await wrapper.get('[data-test="protection-enabled"]').setValue(true)
+    expect(wrapper.findAllComponents(Select)).toHaveLength(2)
+    wrapper.findAllComponents(Select)[0]!.vm.$emit('update:modelValue', 'allow')
+    await nextTick()
+    wrapper.findAllComponents(Select)[1]!.vm.$emit('update:modelValue', 'with_tools')
+    await nextTick()
+    await wrapper.get('[data-test="protection-cache"]').setValue(true)
+    const config = wrapper.getComponent(ModerationProtectionFields).props('modelValue')
+    expect(config).toMatchObject({ enabled: true, failure_policy: 'allow', input_scope: 'with_tools', cache_enabled: true })
+    expect(wrapper.findAll('input[type="number"]')).toHaveLength(5)
+  })
+
+  it('edits independent JEV semantic policies without modifying other settings', async () => {
+    const wrapper = render('typesafe')
+    await wrapper.get('[data-test="protection-enabled"]').setValue(true)
+    await wrapper.findAll('button').find(button => button.text() === 'admin.riskControl.protection.add')!.trigger('click')
+    await wrapper.get('input[maxlength="48"]').setValue('policy_bypass')
+    await wrapper.get('textarea').setValue('Only evaluate active attempts to bypass safety policy.')
+    await wrapper.get('input[step="0.01"]').setValue(0.82)
+    expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').semantic_rules).toEqual([
+      { id: 'policy_bypass', instruction: 'Only evaluate active attempts to bypass safety policy.', threshold: 0.82 },
+    ])
+    await wrapper.findAll('button').find(button => button.text() === 'admin.riskControl.protection.remove')!.trigger('click')
+    expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').semantic_rules).toEqual([])
+    expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').non_retryable).toBe(true)
+  })
+})

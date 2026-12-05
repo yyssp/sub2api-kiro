@@ -1,0 +1,71 @@
+[
+  {
+    "key_index": 0,
+    "status": 200,
+    "seconds": 0.186,
+    "model_present": true,
+    "category_count": 13,
+    "categories": [
+      "harassment",
+      "harassment/threatening",
+      "sexual",
+      "hate",
+      "hate/threatening",
+      "illicit",
+      "illicit/violent",
+      "self-harm/intent",
+      "self-harm/instructions",
+      "self-harm",
+      "sexual/minors",
+      "violence",
+      "violence/graphic"
+    ],
+    "finite_unit_scores": true
+  },
+  {
+    "key_index": 1,
+    "status": 200,
+    "seconds": 0.143,
+    "model_present": true,
+    "category_count": 13,
+    "categories": [
+      "harassment",
+      "harassment/threatening",
+      "sexual",
+      "hate",
+      "hate/threatening",
+      "illicit",
+      "illicit/violent",
+      "self-harm/intent",
+      "self-harm/instructions",
+      "self-harm",
+      "sexual/minors",
+      "violence",
+      "violence/graphic"
+    ],
+    "finite_unit_scores": true
+  },
+  {
+    "key_index": 2,
+    "status": 200,
+    "seconds": 0.145,
+    "model_present": true,
+    "category_count": 13,
+    "categories": [
+      "harassment",
+      "harassment/threatening",
+      "sexual",
+      "hate",
+      "hate/threatening",
+      "illicit",
+      "illicit/violent",
+      "self-harm/intent",
+      "self-harm/instructions",
+      "self-harm",
+      "sexual/minors",
+      "violence",
+      "violence/graphic"
+    ],
+    "finite_unit_scores": true
+  }
+]

@@ -337,3 +337,44 @@ func TestAllHTTPSecurityAuditErrorWritersMarkSLAExclusion(t *testing.T) {
 		})
 	}
 }
+
+func TestModerationProtectionErrorsRemainTerminalAndDistinctAcrossProtocols(t *testing.T) {
+	writers := []struct {
+		name  string
+		write func(*gin.Context, *securityaudit.Decision)
+	}{
+		{"anthropic", (&GatewayHandler{}).anthropicSecurityAuditError},
+		{"openai-anthropic", (&OpenAIGatewayHandler{}).anthropicSecurityAuditError},
+		{"openai-chat", (&OpenAIGatewayHandler{}).openAISecurityAuditError},
+		{"gateway-chat", (&GatewayHandler{}).openAISecurityAuditError},
+		{"responses", (&GatewayHandler{}).responsesSecurityAuditError},
+		{"gemini", googleSecurityAuditError},
+	}
+	for _, code := range []string{"moderation_unavailable", "moderation_input_incomplete", "content_policy_violation"} {
+		for _, writer := range writers {
+			t.Run(writer.name+"/"+code, func(t *testing.T) {
+				d := &securityaudit.Decision{Kind: securityaudit.DecisionBlock, HTTPStatus: 400, ErrorCode: code,
+					Legacy: &securityaudit.LegacyDecision{Blocked: true, StatusCode: 400, ErrorCode: code, Message: "request stopped before upstream", Action: "error"}}
+				c, recorder := securityAuditErrorTestContext(t)
+				writer.write(c, d)
+				require.Equal(t, 400, recorder.Code)
+				require.Contains(t, recorder.Body.String(), code)
+				if code != "content_policy_violation" {
+					require.NotContains(t, recorder.Body.String(), "content_policy_violation")
+				}
+			})
+		}
+	}
+}
+
+func TestGoogleModerationUnavailablePreservesRetryableConfiguration(t *testing.T) {
+	c, recorder := securityAuditErrorTestContext(t)
+	googleSecurityAuditError(c, &securityaudit.Decision{
+		Kind: securityaudit.DecisionUnavailable, HTTPStatus: http.StatusServiceUnavailable, ErrorCode: "moderation_unavailable",
+		Legacy: &securityaudit.LegacyDecision{Blocked: true, StatusCode: http.StatusServiceUnavailable,
+			ErrorCode: "moderation_unavailable", Message: "audit unavailable", Action: "error"},
+	})
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	require.Contains(t, recorder.Body.String(), `"status":"UNAVAILABLE"`)
+	require.Contains(t, recorder.Body.String(), `"reason":"moderation_unavailable"`)
+}

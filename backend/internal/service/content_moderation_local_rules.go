@@ -713,7 +713,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 	}
 	return result
 }
-func (e *localRuleEngine) evaluateInput(protocol string, body []byte) LocalRuleResult {
+func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection ...ContentModerationProtectionConfig) LocalRuleResult {
 	result := LocalRuleResult{Hits: []LocalRuleHit{}}
 	for _, action := range []string{"block", "observe"} {
 		scopes := map[string]bool{}
@@ -729,7 +729,18 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte) LocalRuleR
 		if len(selected.rules) == 0 {
 			continue
 		}
-		partial := selected.evaluate(extractLocalRuleSourcesForScopes(protocol, body, scopes))
+		sources := extractLocalRuleSourcesForScopes(protocol, body, scopes)
+		if len(protection) > 0 && protection[0].Enabled && protection[0].DecodeBase64 {
+			for i := range sources {
+				view, _, err := moderationDecodedView(sources[i].text)
+				if err != nil {
+					result.fail(err)
+					return result
+				}
+				sources[i].text = view
+			}
+		}
+		partial := selected.evaluate(sources)
 		for _, hit := range partial.Hits {
 			result.add(hit)
 		}
@@ -1202,7 +1213,7 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 	if input.KeywordScan != nil && input.KeywordScan.Version == snapshot.keywordScanVersion(input.Provider, input.Protocol) && input.KeywordScan.LocalResult != nil {
 		result = *input.KeywordScan.LocalResult
 	} else {
-		result = engine.evaluateInput(input.Protocol, input.Body)
+		result = engine.evaluateInput(input.Protocol, input.Body, cfg.Protection)
 	}
 	if len(result.Hits) == 0 && result.Error == "" {
 		return nil

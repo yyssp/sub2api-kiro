@@ -1,0 +1,150 @@
+{
+  "services": {
+    "db": {
+      "image": "postgres:18-alpine",
+      "environment": {
+        "POSTGRES_USER": "sandbox",
+        "POSTGRES_PASSWORD": "sandbox-only-password",
+        "POSTGRES_DB": "sandbox"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U sandbox -d sandbox"
+        ],
+        "interval": "2s",
+        "timeout": "2s",
+        "retries": 30
+      }
+    },
+    "redis": {
+      "image": "redis:8-alpine"
+    },
+    "stub": {
+      "image": "python:3.13-alpine",
+      "command": [
+        "python",
+        "/stub.py"
+      ],
+      "volumes": [
+        "./stub.py:/stub.py:ro"
+      ],
+      "ports": [
+        "127.0.0.1:59481:8080"
+      ]
+    },
+    "app": {
+      "image": "${LANJIE_TEST_IMAGE:-local/lanjie-protection:validation}",
+      "ports": [
+        "127.0.0.1:59480:8080"
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        },
+        "redis": {
+          "condition": "service_started"
+        },
+        "stub": {
+          "condition": "service_started"
+        }
+      },
+      "environment": {
+        "AUTO_SETUP": "true",
+        "DATABASE_HOST": "db",
+        "DATABASE_PORT": "5432",
+        "DATABASE_USER": "sandbox",
+        "DATABASE_PASSWORD": "sandbox-only-password",
+        "DATABASE_DBNAME": "sandbox",
+        "DATABASE_SSLMODE": "disable",
+        "REDIS_HOST": "redis",
+        "REDIS_PORT": "6379",
+        "ADMIN_EMAIL": "sandbox@example.com",
+        "ADMIN_PASSWORD": "Sandbox-Test-Password-2026",
+        "JWT_SECRET": "sandbox-only-jwt-secret-0123456789abcdef0123456789",
+        "RUN_MODE": "simple",
+        "SIMPLE_MODE_AUTO_CREATE_DEFAULT_GROUPS": "false",
+        "SERVER_MODE": "release",
+        "SERVER_HOST": "0.0.0.0",
+        "SERVER_PORT": "8080",
+        "SECURITY_URL_ALLOWLIST_ENABLED": "false",
+        "SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS": "true",
+        "TZ": "UTC"
+      },
+      "mem_limit": "2g",
+      "cpus": 2
+    },
+    "frontdb": {
+      "image": "postgres:18-alpine",
+      "environment": {
+        "POSTGRES_USER": "sandbox",
+        "POSTGRES_PASSWORD": "sandbox-only-password",
+        "POSTGRES_DB": "sandbox"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U sandbox -d sandbox"
+        ],
+        "interval": "2s",
+        "timeout": "2s",
+        "retries": 30
+      }
+    },
+    "frontredis": {
+      "image": "redis:8-alpine"
+    },
+    "front": {
+      "image": "${FRONT_TEST_IMAGE:-weishaw/sub2api:latest}",
+      "ports": [
+        "127.0.0.1:59482:8080"
+      ],
+      "depends_on": {
+        "frontdb": {
+          "condition": "service_healthy"
+        },
+        "frontredis": {
+          "condition": "service_started"
+        },
+        "app": {
+          "condition": "service_started"
+        }
+      },
+      "environment": {
+        "AUTO_SETUP": "true",
+        "DATABASE_HOST": "frontdb",
+        "DATABASE_PORT": "5432",
+        "DATABASE_USER": "sandbox",
+        "DATABASE_PASSWORD": "sandbox-only-password",
+        "DATABASE_DBNAME": "sandbox",
+        "DATABASE_SSLMODE": "disable",
+        "REDIS_HOST": "frontredis",
+        "REDIS_PORT": "6379",
+        "ADMIN_EMAIL": "sandbox@example.com",
+        "ADMIN_PASSWORD": "Sandbox-Test-Password-2026",
+        "JWT_SECRET": "sandbox-only-jwt-secret-0123456789abcdef0123456789",
+        "RUN_MODE": "simple",
+        "SIMPLE_MODE_AUTO_CREATE_DEFAULT_GROUPS": "false",
+        "SERVER_MODE": "release",
+        "SERVER_HOST": "0.0.0.0",
+        "SERVER_PORT": "8080",
+        "SECURITY_URL_ALLOWLIST_ENABLED": "false",
+        "SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS": "true",
+        "TZ": "UTC"
+      },
+      "mem_limit": "2g",
+      "cpus": 2
+    }
+  },
+  "networks": {
+    "default": {
+      "ipam": {
+        "config": [
+          {
+            "subnet": "10.253.245.0/28"
+          }
+        ]
+      }
+    }
+  }
+}

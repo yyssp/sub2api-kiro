@@ -1,0 +1,4 @@
+*.private.json
+sandbox-results.json
+chain-results.json
+__pycache__/

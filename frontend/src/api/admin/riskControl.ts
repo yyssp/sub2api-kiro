@@ -4,6 +4,13 @@ import { normalizeKeywordExceptions, normalizeLocalRuleConfig, normalizeLocalRul
 export type ModerationMode = 'off' | 'observe' | 'pre_block'
 export type ModerationEngine = 'openai' | 'typesafe'
 export interface ModerationEngineMeta {
+  input_scope?: string
+  input_runes?: number
+  inspected_chunks?: number
+  total_chunks?: number
+  decoded_segments?: number
+  cache_hit?: boolean
+  policy_version?: string
   engine: ModerationEngine | 'local_rules'
   model: string
   rules_version: string
@@ -76,7 +83,29 @@ export interface RecommendedLocalRules {
   keyword_exceptions: KeywordException[]
 }
 
+export interface ModerationProtectionConfig {
+  enabled: boolean
+  failure_policy: 'allow' | 'block'
+  non_retryable: boolean
+  input_scope: 'current_user' | 'user_context' | 'with_tools'
+  decode_base64: boolean
+  max_input_runes: number
+  chunk_runes: number
+  deadline_ms: number
+  cache_enabled: boolean
+  cache_ttl_sec: number
+  cache_max_entries: number
+  semantic_rules: { id: string; instruction: string; threshold: number }[]
+}
+
+export function defaultModerationProtection(): ModerationProtectionConfig {
+  return { enabled: false, failure_policy: 'block', non_retryable: true, input_scope: 'user_context',
+    decode_base64: true, max_input_runes: 128000, chunk_runes: 12000, deadline_ms: 10000,
+    cache_enabled: false, cache_ttl_sec: 60, cache_max_entries: 2048, semantic_rules: [] }
+}
+
 export interface ContentModerationConfig {
+  protection?: ModerationProtectionConfig
   engine?: ModerationEngine
   engine_configs?: Record<ModerationEngine, ContentModerationConfig>
   enabled: boolean
@@ -163,6 +192,7 @@ export interface ContentModerationTestAuditResult {
 }
 
 export interface UpdateContentModerationConfig {
+  protection?: ModerationProtectionConfig
   engine?: ModerationEngine
   engine_configs?: Partial<Record<ModerationEngine, UpdateModerationEngineConfig>>
   enabled?: boolean

@@ -1,0 +1,49 @@
+{
+  "checks": [
+    {
+      "label": "chain-safe-json",
+      "status": 200,
+      "audit_calls": 1,
+      "business_upstream_calls": 1,
+      "seconds": 0.054
+    },
+    {
+      "label": "chain-safe-sse",
+      "status": 200,
+      "audit_calls": 1,
+      "business_upstream_calls": 1,
+      "seconds": 0.036
+    },
+    {
+      "label": "chain-policy-json",
+      "status": 400,
+      "audit_calls": 1,
+      "business_upstream_calls": 0,
+      "seconds": 0.008
+    },
+    {
+      "label": "chain-policy-sse",
+      "status": 400,
+      "audit_calls": 1,
+      "business_upstream_calls": 0,
+      "seconds": 0.009
+    },
+    {
+      "label": "chain-audit-unavailable",
+      "status": 400,
+      "audit_calls": 1,
+      "business_upstream_calls": 0,
+      "seconds": 0.013
+    },
+    {
+      "label": "chain-invalid-result",
+      "status": 400,
+      "audit_calls": 1,
+      "business_upstream_calls": 0,
+      "seconds": 0.015
+    }
+  ],
+  "both_front_accounts_active": true,
+  "official_business_upstream_calls": 0,
+  "production_mutations": 0
+}

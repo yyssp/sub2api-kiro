@@ -555,28 +555,35 @@ function getRingOffset(ring: RingItem): number {
   return CIRCUMFERENCE - (Math.min(ring.pct, 100) / 100) * CIRCUMFERENCE
 }
 
+let ringFrame: number | null = null
+let ringDelay: ReturnType<typeof setTimeout> | null = null
+let ringDisposed = false
+function cancelRingAnimation() {
+  if (ringFrame !== null) cancelAnimationFrame(ringFrame)
+  if (ringDelay !== null) clearTimeout(ringDelay)
+  ringFrame = null
+  ringDelay = null
+}
 function triggerRingAnimation(items: RingItem[]) {
+  cancelRingAnimation()
   ringAnimated.value = false
   displayPcts.value = items.map(() => 0)
-
   nextTick(() => {
-    requestAnimationFrame(() => {
-      setTimeout(() => {
+    if (ringDisposed) return
+    ringFrame = requestAnimationFrame(() => {
+      ringDelay = setTimeout(() => {
+        if (ringDisposed) return
         ringAnimated.value = true
-
-        // Animate percentage numbers
-        const duration = 1000
         const startTime = performance.now()
         const targets = items.map(item => item.isBalance ? 0 : item.pct)
-
         function tick() {
-          const elapsed = performance.now() - startTime
-          const p = Math.min(elapsed / duration, 1)
+          if (ringDisposed) return
+          const p = Math.min((performance.now() - startTime) / 1000, 1)
           const ease = 1 - Math.pow(1 - p, 3)
           displayPcts.value = targets.map(target => Math.round(ease * target))
-          if (p < 1) requestAnimationFrame(tick)
+          if (p < 1) ringFrame = requestAnimationFrame(tick)
         }
-        requestAnimationFrame(tick)
+        ringFrame = requestAnimationFrame(tick)
       }, 50)
     })
   })
@@ -939,6 +946,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  ringDisposed = true
+  cancelRingAnimation()
   if (resetTimer) clearInterval(resetTimer)
 })
 </script>

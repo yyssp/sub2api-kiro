@@ -449,6 +449,8 @@
               </div>
             </div>
 
+            <ModerationProtectionFields v-model="configForm.protection" :engine="configForm.engine" />
+
             <div class="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-800">
               <div class="flex flex-col gap-4 border-b border-gray-100 bg-gray-50 px-4 py-4 dark:border-dark-700 dark:bg-dark-800/60 lg:flex-row lg:items-center lg:justify-between">
                 <div class="flex items-start gap-3">
@@ -1225,6 +1227,11 @@
             </div>
           </div>
 
+          <div v-if="inputDetailRow.engine_meta?.input_scope" class="rounded border p-3 text-xs dark:border-dark-700" data-test="audit-protection-metadata">
+            {{ t('admin.riskControl.protection.auditMeta', { scope: inputDetailRow.engine_meta.input_scope, chars: inputDetailRow.engine_meta.input_runes ?? 0, inspected: inputDetailRow.engine_meta.inspected_chunks ?? 0, total: inputDetailRow.engine_meta.total_chunks ?? 0, decoded: inputDetailRow.engine_meta.decoded_segments ?? 0, cached: String(inputDetailRow.engine_meta.cache_hit ?? false) }) }}
+            <p class="mt-1 break-all">{{ inputDetailRow.engine_meta.policy_version }}</p>
+          </div>
+
           <div v-if="inputDetailRow.engine_meta?.local_rule_hits?.length || inputDetailRow.engine_meta?.local_rules_truncated" class="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-700" data-test="audit-local-rule-hits">
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.localRules.loggedHits') }}</h3>
             <LocalRuleHitList :hits="inputDetailRow.engine_meta?.local_rule_hits ?? []" :truncated="inputDetailRow.engine_meta?.local_rules_truncated" />
@@ -1334,6 +1341,8 @@ import type {
   UpdateModerationEngineConfig,
   UpdateContentModerationConfig,
 } from '@/api/admin/riskControl'
+import ModerationProtectionFields from '@/components/admin/ModerationProtectionFields.vue'
+import { defaultModerationProtection } from '@/api/admin/riskControl'
 import type { AdminGroup, Proxy, SecurityPolicyKeyword, SelectOption } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
@@ -1424,6 +1433,7 @@ const engineLabel = (engine: ModerationEngine | 'local_rules') => engine === 'lo
 let statusTimer: number | null = null
 
 const configForm = reactive({
+  protection: defaultModerationProtection(),
   engine: 'openai' as ModerationEngine,
   enabled: false,
   mode: 'pre_block' as ModerationMode,
@@ -1985,6 +1995,7 @@ const runtimeBadgeClass = computed(() => {
 })
 
 function applyConfig(config: ContentModerationConfig) {
+  configForm.protection = { ...defaultModerationProtection(), ...structuredClone(config.protection ?? {}) }
   savedEngine.value = config.engine ?? 'openai'
   configForm.engine = savedEngine.value
   configForm.enabled = config.enabled
@@ -2091,6 +2102,7 @@ async function saveConfig() {
       return
     }
     const payload: UpdateContentModerationConfig = {
+      protection: structuredClone(toRaw(configForm.protection)),
       engine: configForm.engine,
       enabled: configForm.enabled,
       mode: configForm.mode,

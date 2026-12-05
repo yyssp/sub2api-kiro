@@ -58,6 +58,13 @@ func (input *UpdateContentModerationEngineInput) UnmarshalJSON(data []byte) erro
 }
 
 type ContentModerationEngineMeta struct {
+	InputScope          string         `json:"input_scope,omitempty"`
+	InputRunes          int            `json:"input_runes,omitempty"`
+	InspectedChunks     int            `json:"inspected_chunks,omitempty"`
+	TotalChunks         int            `json:"total_chunks,omitempty"`
+	DecodedSegments     int            `json:"decoded_segments,omitempty"`
+	CacheHit            bool           `json:"cache_hit,omitempty"`
+	PolicyVersion       string         `json:"policy_version,omitempty"`
 	LocalRuleHits       []LocalRuleHit `json:"local_rule_hits,omitempty"`
 	LocalRulesTruncated bool           `json:"local_rules_truncated,omitempty"`
 	Engine              string         `json:"engine"`

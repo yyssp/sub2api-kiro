@@ -21,9 +21,7 @@
     <article v-for="(rule, index) in normalizedRules" :key="rule.id" class="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-700" :data-rule-id="rule.id">
       <div class="flex flex-wrap items-center gap-2">
         <input :value="rule.name" class="input min-w-48 flex-1" :aria-label="t('admin.riskControl.localRules.name')" :placeholder="t('admin.riskControl.localRules.name')" :disabled="disabled" @input="patchRule(index, { name: ($event.target as HTMLInputElement).value })" />
-        <select :value="rule.action" class="input w-36" :aria-label="t('admin.riskControl.localRules.action')" :disabled="disabled" @change="patchRule(index, { action: ($event.target as HTMLSelectElement).value as LocalContentRule['action'] })">
-          <option v-for="action in actions" :key="action" :value="action">{{ t(`admin.riskControl.localRules.actions.${action}`) }}</option>
-        </select>
+        <Select :model-value="rule.action" class="w-36" :options="actions.map(value => ({value, label: t(`admin.riskControl.localRules.actions.${value}`)}))" :aria-label="t('admin.riskControl.localRules.action')" :disabled="disabled" @update:model-value="patchRule(index, {action: $event as LocalContentRule['action']})" />
         <button type="button" class="btn btn-secondary" :disabled="disabled" @click="emit('update:rules', rules.filter((_, i) => i !== index))">{{ t('common.delete') }}</button>
       </div>
       <p class="text-xs leading-5 text-gray-500" data-test="local-rule-summary">{{ ruleSummary(rule) }}</p>
@@ -36,16 +34,11 @@
       <div class="flex flex-wrap items-end gap-3">
         <label class="space-y-1 text-xs text-gray-500">
           <span class="block">{{ t('admin.riskControl.localRules.combine') }}</span>
-          <select :value="rule.match" class="input w-40" :disabled="disabled" @change="patchRule(index, { match: ($event.target as HTMLSelectElement).value as LocalContentRule['match'] })">
-            <option value="all">{{ t('admin.riskControl.localRules.all') }}</option>
-            <option value="any">{{ t('admin.riskControl.localRules.any') }}</option>
-          </select>
+          <Select :model-value="rule.match" class="w-40" :options="[{value:'all',label:t('admin.riskControl.localRules.all')},{value:'any',label:t('admin.riskControl.localRules.any')}]" :disabled="disabled" @update:model-value="patchRule(index, {match: $event as LocalContentRule['match']})" />
         </label>
         <label class="space-y-1 text-xs text-gray-500">
           <span class="block">{{ t('admin.riskControl.localRules.unit') }}</span>
-          <select :value="rule.unit" class="input w-36" :disabled="disabled" @change="patchRule(index, { unit: ($event.target as HTMLSelectElement).value as LocalContentRule['unit'] })">
-            <option v-for="unit in units" :key="unit" :value="unit">{{ t(`admin.riskControl.localRules.units.${unit}`) }}</option>
-          </select>
+          <Select :model-value="rule.unit" class="w-36" :options="units.map(value => ({value,label:t(`admin.riskControl.localRules.units.${value}`)}))" :disabled="disabled" @update:model-value="patchRule(index,{unit:$event as LocalContentRule['unit']})" />
         </label>
         <label class="space-y-1 text-xs text-gray-500">
           <span class="block">{{ t('admin.riskControl.localRules.window') }}</span>
@@ -87,16 +80,8 @@
       <h4 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.localRules.previewTitle') }}</h4>
       <p class="text-xs leading-5 text-gray-500">{{ t('admin.riskControl.localRules.previewHint') }}</p>
       <div class="flex flex-wrap gap-3">
-        <select v-model="previewFormat" class="input w-40" :aria-label="t('admin.riskControl.localRules.previewFormat')">
-          <option value="text">{{ t('admin.riskControl.localRules.text') }}</option>
-          <option value="json">{{ t('admin.riskControl.localRules.requestJson') }}</option>
-        </select>
-        <select v-model="previewProtocol" class="input w-48" :aria-label="t('admin.riskControl.localRules.protocol')">
-          <option value="anthropic_messages">Anthropic Messages</option>
-          <option value="openai_chat_completions">OpenAI Chat</option>
-          <option value="openai_responses">OpenAI Responses</option>
-          <option value="gemini">Gemini</option>
-        </select>
+        <Select v-model="previewFormat" class="w-40" :aria-label="t('admin.riskControl.localRules.previewFormat')" :options="[{value:'text',label:t('admin.riskControl.localRules.text')},{value:'json',label:t('admin.riskControl.localRules.requestJson')}]" />
+        <Select v-model="previewProtocol" class="w-48" :aria-label="t('admin.riskControl.localRules.protocol')" :options="[{value:'anthropic_messages',label:'Anthropic Messages'},{value:'openai_chat_completions',label:'OpenAI Chat'},{value:'openai_responses',label:'OpenAI Responses'},{value:'gemini',label:'Gemini'}]" />
       </div>
       <textarea v-model="previewInput" class="input min-h-32 font-mono text-sm" :aria-label="t('admin.riskControl.localRules.previewInput')" :placeholder="t('admin.riskControl.localRules.previewInput')" data-test="local-preview-input"></textarea>
       <button type="button" class="btn btn-secondary" :disabled="previewing || !previewInput.trim()" data-test="run-local-preview" @click="runPreview">{{ t(previewing ? 'common.processing' : 'admin.riskControl.localRules.runPreview') }}</button>
@@ -125,6 +110,7 @@ import type { KeywordException, LocalContentRule, LocalRulesPreviewResult, Local
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { normalizeKeywordExceptions, normalizeLocalRules } from '@/utils/localModerationRules'
 import LocalRuleConditions from './LocalRuleConditions.vue'
+import Select from '@/components/common/Select.vue'
 
 const props = defineProps<{ rules: LocalContentRule[]; keywordExceptions: KeywordException[]; blockedKeywords: string[]; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:rules': [rules: LocalContentRule[]]; 'update:keywordExceptions': [exceptions: KeywordException[]] }>()
