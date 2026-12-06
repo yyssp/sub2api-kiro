@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -2129,30 +2130,36 @@ func TestLocalRulesOverlapProbesAreNotRepeatedAcrossSeeds(t *testing.T) {
 }
 
 func TestLocalRulesAbsoluteStartExceptionKeepsLaterDecodedProof(t *testing.T) {
-	for _, covered := range []bool{false, true} {
-		plain := "BEGIN" + strings.Repeat("a ", 16384) + "END\nDEFINITE_RISK"
-		if covered {
-			plain = "BEGIN" + strings.Repeat("a ", 16384) + "DEFINITE_RISK END"
-		}
-		text := base64.StdEncoding.EncodeToString([]byte(plain))
-		cfg := defaultContentModerationConfig()
-		cfg.Enabled = true
-		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
-		cfg.Protection.Enabled = true
-		cfg.Protection.DecodeBase64 = true
-		cfg.LocalRules = []LocalContentRule{{ID: "anchored-exclusion", Name: "anchored-exclusion", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: `\ABEGIN(?s:.*)END`}}}}
-		svc := localRulesService(t, cfg)
-		input := localIntegrationInput(text)
-		session := svc.KeywordSessionPolicy(context.Background(), input)
-		require.Equal(t, !covered, session.WouldBlock)
-		for _, cached := range []bool{false, true} {
-			if cached {
-				input.KeywordScan = session.Scan
+	for _, mixed := range []bool{false, true} {
+		for _, covered := range []bool{false, true} {
+			plain := "BEGIN" + strings.Repeat("a ", 16384) + "END\nDEFINITE_RISK"
+			if covered {
+				plain = "BEGIN" + strings.Repeat("a ", 16384) + "DEFINITE_RISK END"
 			}
-			decision, err := svc.Check(context.Background(), input)
-			require.NoError(t, err)
-			require.Equal(t, !covered, decision.Blocked)
-			require.Equal(t, !covered, decision.Flagged)
+			text := base64.StdEncoding.EncodeToString([]byte(plain))
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.DecodeBase64 = true
+			exception := `\ABEGIN(?s:.*)END`
+			if mixed {
+				exception += `|SAFE DEFINITE_RISK`
+			}
+			cfg.LocalRules = []LocalContentRule{{ID: "anchored-exclusion", Name: "anchored-exclusion", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: exception}}}}
+			svc := localRulesService(t, cfg)
+			input := localIntegrationInput(text)
+			session := svc.KeywordSessionPolicy(context.Background(), input)
+			require.Equal(t, !covered, session.WouldBlock)
+			for _, cached := range []bool{false, true} {
+				if cached {
+					input.KeywordScan = session.Scan
+				}
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.Equal(t, !covered, decision.Blocked)
+				require.Equal(t, !covered, decision.Flagged)
+			}
 		}
 	}
 	for _, pattern := range []string{`\ABEGIN.*END`, `(?m)^BEGIN.*END`, `\ABEGIN|OTHER`, `(?:\ABEGIN|\ASTART)`} {
@@ -2435,5 +2442,63 @@ func TestLocalRulesOriginalWordExceptionBoundaryIsStable(t *testing.T) {
 		budget := maxLocalRuleScanBytes
 		possible := c.mayExtendOriginalPrefix(raw, strings.Index(raw, "LEGACY_RISK"), &budget)
 		require.Equal(t, raw != "Xsafe LEGACY_RISK", possible, raw)
+	}
+}
+
+func TestLocalRulesFiniteFutureExceptionStartsNearExistingProof(t *testing.T) {
+	for _, pattern := range []string{`A{1000}SAFE LEGACY_RISK`, `(?:A{500}){2}SAFE LEGACY_RISK`, `甲{1000}SAFE LEGACY_RISK`} {
+		prefix := "A"
+		if strings.Contains(pattern, "甲") {
+			prefix = "甲"
+		}
+		text := strings.Repeat(prefix, 300*1024) + " LEGACY_RISK"
+		for _, failure := range []string{"allow", "block"} {
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.DecodeBase64 = true
+			cfg.Protection.FailurePolicy = failure
+			cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+			cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "regex", Value: pattern}}}
+			svc := localRulesService(t, cfg)
+			input := localIntegrationInput(text)
+			session := svc.KeywordSessionPolicy(context.Background(), input)
+			require.True(t, session.WouldBlock, pattern)
+			for _, cached := range []bool{false, true} {
+				if cached {
+					input.KeywordScan = session.Scan
+				}
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.True(t, decision.Blocked)
+				require.True(t, decision.Flagged)
+			}
+		}
+	}
+	// Restoring the original previous rune preserves a real word-boundary guard.
+	for _, pattern := range []string{`\bA{1000}SAFE LEGACY_RISK`, `A{1000}LEGACY_RISK SAFE$`} {
+		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern})
+		require.NoError(t, err)
+		raw := "prefix " + strings.Repeat("A", 1000) + "LEGACY_RISK"
+		budget := maxLocalRuleScanBytes
+		possible := c.mayExtendOriginalPrefix(raw, strings.Index(raw, "LEGACY_RISK"), &budget)
+		require.Equal(t, strings.HasSuffix(pattern, "SAFE$"), possible, pattern)
+	}
+}
+
+func TestLocalRulesOverlapPrunesOnlyImpossibleAbsoluteBranches(t *testing.T) {
+	patterns := []string{`\ABEGIN.*END|SAFE`, `(?m)^BEGIN.*END|SAFE`, `\ABEGIN.*END|S.*E`, `(?:\ABEGIN|\ASTART)|SAFE`, `(?:BEGIN|START)\z|SAFE`, `\bBEGIN.*END|SAFE`}
+	for _, pattern := range patterns {
+		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern, CaseSensitive: true})
+		require.NoError(t, err)
+		if pattern == `\ABEGIN.*END|SAFE` {
+			require.Equal(t, 16, c.overlapMaxBytes)
+		}
+		original, err := regexp.Compile(`\A(?s:.)(?:` + pattern + `)`)
+		require.NoError(t, err)
+		for _, text := range []string{"xBEGIN last END SAFE", "x\nBEGIN last END SAFE", "xSAFE", "xS much E", "éBEGIN END", "xSTART", "xBEGIN\nEND"} {
+			require.Equal(t, original.FindStringIndex(text), c.overlap.FindStringIndex(text), pattern+"/"+text)
+		}
 	}
 }

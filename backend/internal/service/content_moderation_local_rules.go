@@ -116,14 +116,15 @@ type LocalRulesPreviewInput struct {
 	Text              *string            `json:"text"`
 }
 type localCondition struct {
-	definition     LocalTextCondition
-	regex          *regexp.Regexp
-	overlap        *regexp.Regexp
-	maxBytes       int
-	required       []string
-	literalMatcher *contentModerationKeywordMatcher
-	absoluteStart  bool
-	program        *syntax.Prog
+	definition      LocalTextCondition
+	regex           *regexp.Regexp
+	overlap         *regexp.Regexp
+	maxBytes        int
+	overlapMaxBytes int
+	required        []string
+	literalMatcher  *contentModerationKeywordMatcher
+	absoluteStart   bool
+	program         *syntax.Prog
 }
 type compiledLocalRule struct {
 	definition                  LocalContentRule
@@ -181,12 +182,66 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	if localRegexNullable(tree) {
 		return localCondition{}, fmt.Errorf("匹配条件不能命中空文本")
 	}
-	overlap, err := regexp.Compile(`\A(?s:.)` + "(?:" + pattern + ")")
+	// Later starting positions cannot satisfy an absolute BeginText in any
+	// branch. Remove only those impossible paths for the overlap probe; the
+	// original regex and its normal branch priority remain unchanged.
+	overlapTree := localRegexWithoutBeginText(tree).Simplify()
+	overlap, err := regexp.Compile(`\A(?s:.)` + "(?:" + overlapTree.String() + ")")
 	if err != nil {
 		return localCondition{}, err
 	}
 	required := localRequiredLiterals(tree)
-	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program}, nil
+	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program}, nil
+}
+
+func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
+	if tree.Op == syntax.OpBeginText {
+		return &syntax.Regexp{Op: syntax.OpNoMatch}
+	}
+	copy := *tree
+	copy.Sub = make([]*syntax.Regexp, len(tree.Sub))
+	for i, child := range tree.Sub {
+		copy.Sub[i] = localRegexWithoutBeginText(child)
+	}
+	noMatch := func() *syntax.Regexp { return &syntax.Regexp{Op: syntax.OpNoMatch} }
+	switch copy.Op {
+	case syntax.OpConcat:
+		for _, child := range copy.Sub {
+			if child.Op == syntax.OpNoMatch {
+				return noMatch()
+			}
+		}
+	case syntax.OpAlternate:
+		possible := copy.Sub[:0]
+		for _, child := range copy.Sub {
+			if child.Op != syntax.OpNoMatch {
+				possible = append(possible, child)
+			}
+		}
+		if len(possible) == 0 {
+			return noMatch()
+		}
+		if len(possible) == 1 {
+			return possible[0]
+		}
+		copy.Sub = possible
+	case syntax.OpCapture, syntax.OpPlus:
+		if copy.Sub[0].Op == syntax.OpNoMatch {
+			return noMatch()
+		}
+	case syntax.OpQuest, syntax.OpStar:
+		if copy.Sub[0].Op == syntax.OpNoMatch {
+			return &syntax.Regexp{Op: syntax.OpEmptyMatch}
+		}
+	case syntax.OpRepeat:
+		if copy.Sub[0].Op == syntax.OpNoMatch {
+			if copy.Min == 0 {
+				return &syntax.Regexp{Op: syntax.OpEmptyMatch}
+			}
+			return noMatch()
+		}
+	}
+	return &copy
 }
 
 type localKeywordDecodeState struct {
@@ -228,7 +283,19 @@ func (c localCondition) mayExtendOriginalPrefix(raw string, latestStart int, bud
 	visited := make([]uint32, len(program.Inst))
 	generation := uint32(0)
 	previous := rune(-1)
-	for position := 0; ; {
+	position := 0
+	if c.maxBytes < maxLocalRuleTextBytes {
+		// A match covering the existing proof must begin close enough to it.
+		// Earlier raw text cannot contribute even if a future suffix appears.
+		position = max(0, latestStart-c.maxBytes)
+		for position > 0 && !utf8.RuneStart(raw[position]) {
+			position--
+		}
+		if position > 0 {
+			previous, _ = utf8.DecodeLastRuneInString(raw[:position])
+		}
+	}
+	for {
 		following, width := rune(-1), 0
 		if position < len(raw) {
 			following, width = utf8.DecodeRuneInString(raw[position:])
@@ -697,7 +764,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		for start := max(match[0]+size, probeNext); start < scanEnd; {
 			_, previousSize := utf8.DecodeLastRuneInString(text[:start])
 			previous := start - previousSize
-			cost := min(len(text)-previous, c.maxBytes+utf8.UTFMax)
+			cost := min(len(text)-previous, c.overlapMaxBytes+utf8.UTFMax)
 			if cost > remaining {
 				return sortLocalSpans(out), fmt.Errorf("正则重叠检查超过本次处理预算")
 			}
