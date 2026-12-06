@@ -2017,3 +2017,66 @@ func TestLocalRulesDecodedNotWindowCompatibilityMatrix(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRulesDecodedUnusedNotCannotConsumeProofBudget(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	for _, fixture := range []struct{ plain, not string }{
+		{"INDEPENDENT_RISK" + strings.Repeat("a ", 16384) + "END", `\AINDEPENDENT_RISK(?s:.*)END\z`},
+		{"NEGATIVE_CONTEXT " + strings.Repeat("a", 32768) + " INDEPENDENT_RISK END", `\ANEGATIVE_CONTEXT(?s:.*)END\z`},
+	} {
+		rule := LocalContentRule{ID: "unused-not", Name: "unused-not", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "INDEPENDENT_RISK"}}, Not: []LocalTextCondition{{Type: "regex", Value: fixture.not}}}
+		plain := fixture.plain
+		encoded := base64.StdEncoding.EncodeToString([]byte(plain))
+		for _, count := range []int{0, 49, 52} {
+			for _, protocol := range []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIChat, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+				for _, failure := range []string{"allow", "block"} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = true
+					cfg.Protection.DecodeBase64 = true
+					cfg.Protection.FailurePolicy = failure
+					cfg.LocalRules = append(cloneLocalRules(policy.LocalRules[:count]), rule)
+					body := map[string]any{"messages": []any{map[string]string{"role": "user", "content": encoded}}}
+					if protocol == ContentModerationProtocolOpenAIResponses {
+						body = map[string]any{"input": encoded}
+					}
+					if protocol == ContentModerationProtocolOpenAICodexMemory {
+						body = map[string]any{"traces": []any{map[string]any{"items": []any{map[string]string{"role": "user", "content": encoded}}}}}
+					}
+					wire, err := json.Marshal(body)
+					require.NoError(t, err)
+					engine, err := compileLocalRules(cfg.LocalRules, nil)
+					require.NoError(t, err)
+					result := engine.evaluateInput(protocol, wire, cfg.Protection)
+					require.True(t, result.Blocked)
+					require.Empty(t, result.Error)
+					require.False(t, result.ScanLimited)
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Protocol: protocol, Body: wire}
+					session := svc.KeywordSessionPolicy(context.Background(), input)
+					require.True(t, session.WouldBlock)
+					for _, cached := range []bool{false, true} {
+						if cached {
+							input.KeywordScan = session.Scan
+						}
+						decision, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.True(t, decision.Blocked)
+						require.True(t, decision.Flagged)
+					}
+				}
+			}
+		}
+		// An actually evaluated raw exclusion may be incomplete. It stays unknown.
+		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		result := engine.evaluate([]localRuleSource{{scope: "current_user", text: plain}})
+		require.False(t, result.Blocked)
+		require.True(t, result.ScanLimited)
+		require.NotEmpty(t, result.Error)
+	}
+}

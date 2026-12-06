@@ -1005,6 +1005,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 	// Coverage maps back to that exact proof; unrelated exceptions cannot wash it.
 	var contextualExceptions, contextualNegative []localSpan
 	hasExclusions := len(cr.exceptions) > 0 || len(cr.not) > 0
+	decodedMessage := src.decodeContext != nil && src.contextStart > 0 && rule.Unit == "message"
 	if src.decodeContext != nil && hasExclusions && rule.Unit == "message" {
 		context := src.decodeContext
 		exclusions, cached := context.exclusions[rule.ID]
@@ -1101,13 +1102,15 @@ unitsLoop:
 			exceptions = append(exceptions, spans...)
 		}
 		exceptions = indexLocalCoverage(exceptions)
-		for _, c := range cr.not {
-			spans, err := spansFor(c)
-			if err != nil {
-				result.fail(err)
-				continue unitsLoop
+		if !decodedMessage {
+			for _, c := range cr.not {
+				spans, err := spansFor(c)
+				if err != nil {
+					result.fail(err)
+					continue unitsLoop
+				}
+				negative = append(negative, spans...)
 			}
-			negative = append(negative, spans...)
 		}
 		negative = sortLocalSpans(negative)
 		negativeEnd := make([]int, len(negative))
@@ -1201,7 +1204,6 @@ unitsLoop:
 			// Its clipped local window can include following text that the
 			// original message window excludes. Use only the mapped NOT window
 			// for those fragments; raw and sentence/paragraph semantics stay local.
-			decodedMessage := src.decodeContext != nil && src.contextStart > 0 && rule.Unit == "message"
 			if !decodedMessage && position < len(negative) && negativeEnd[position] <= contextSpan.end {
 				excluded = true
 			}
