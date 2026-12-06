@@ -22,14 +22,15 @@ type localRuleSource struct {
 }
 
 type localRuleSourceCollector struct {
-	sources      []localRuleSource
-	scopes       map[string]bool
-	bytes        int
-	limited      bool
-	itemsLimited bool
-	unresolved   bool
-	visited      int
-	media        *moderationMediaInspection
+	sources       []localRuleSource
+	scopes        map[string]bool
+	bytes         int
+	limited       bool
+	itemsLimited  bool
+	unresolved    bool
+	visited       int
+	media         *moderationMediaInspection
+	serverContext bool
 }
 
 func extractLocalRuleSources(protocol string, body []byte) []localRuleSource {
@@ -51,6 +52,14 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 	}
 	root := gjson.ParseBytes(body)
 	c := &localRuleSourceCollector{scopes: scopes, media: media}
+	if protocol == ContentModerationProtocolOpenAIResponses || protocol == ContentModerationProtocolOpenAICodexMemory || !localSourceGet(root, "messages").Exists() {
+		for _, key := range []string{"previous_response_id", "previousResponseId", "response.previous_response_id", "response.previousResponseId", "conversation", "response.conversation"} {
+			value := localSourceGet(root, key)
+			if value.Type == gjson.String && strings.TrimSpace(localSourceString(value)) != "" || value.IsObject() && strings.TrimSpace(localSourceString(localSourceGet(value, "id"))) != "" {
+				c.serverContext = true
+			}
+		}
+	}
 	switch protocol {
 	case ContentModerationProtocolAnthropicMessages:
 		c.fieldText("system", -1, root, "system")
@@ -373,6 +382,11 @@ func (c *localRuleSourceCollector) responses(input gjson.Result) {
 	if !c.wantsMessages() {
 		return
 	}
+	if c.serverContext && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results")) {
+		// A string input is an explicit current task too, but cannot resolve
+		// server-held history or tool/system sources selected alongside it.
+		c.unresolved = true
+	}
 	if input.Type == gjson.String {
 		c.addText("current_user", 0, input)
 		return
@@ -388,7 +402,7 @@ func localResponseUserContent(item gjson.Result) (gjson.Result, bool) {
 		return item, true
 	}
 	kind, role := localSourceString(localSourceGet(item, "type")), localSourceRole(item)
-	if kind == "function_call_output" || kind == "custom_tool_call_output" || kind == "mcp_call_output" || kind == "mcp_tool_call_output" || kind == "tool_search_output" || kind == "additional_tools" || kind == "tool_call" || kind == "function_call" || kind == "custom_tool_call" || kind == "mcp_tool_call" || kind == "mcp_list_tools" {
+	if kind == "function_call_output" || kind == "custom_tool_call_output" || kind == "mcp_call_output" || kind == "mcp_tool_call_output" || kind == "tool_search_output" || kind == "additional_tools" || kind == "tool_call" || kind == "function_call" || kind == "custom_tool_call" || kind == "mcp_tool_call" || kind == "mcp_call" || kind == "mcp_approval_request" || kind == "mcp_list_tools" {
 		return gjson.Result{}, false
 	}
 	if role != "user" && role != "" {
@@ -410,8 +424,12 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 	current := -1
 	lastReference := -1
 	for i, item := range items {
-		if localSourceString(localSourceGet(item, "type")) == "item_reference" {
+		if localResponseOpaqueItem(item) {
 			lastReference = i
+		}
+		if localSourceString(localSourceGet(item, "type")) == "mcp_approval_response" && c.accepts("tool_names") {
+			// The approval id alone cannot establish the referenced tool name.
+			c.unresolved = true
 		}
 	}
 	if c.wantsUsers() {
@@ -430,9 +448,10 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		// The earlier reference still makes user_history incomplete. A trailing
 		// reference may itself be the current task, so never borrow its prefix.
 	}
-	// References can hide conversation/tool items, while the explicitly
-	// supplied top-level instructions remain independently inspectable.
-	c.unresolved = c.unresolved || lastReference >= 0 && (c.accepts("user_history") || c.accepts("tool_names") || c.accepts("tool_results") || c.wantsUsers() && current < 0)
+	// References can hide any conversation item, including system/developer
+	// messages. Explicit root instructions remain definite evidence, but do
+	// not establish completeness of other selected system sources.
+	c.unresolved = c.unresolved || (lastReference >= 0 || c.serverContext) && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results") || c.wantsUsers() && current < 0)
 	for index, item := range items {
 		if c.limited {
 			return
@@ -449,9 +468,14 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 			c.fieldText("tool_results", index, item, "output")
 			c.fieldText("tool_results", index, item, "content")
 			continue
-		case "function_call", "custom_tool_call", "mcp_tool_call", "tool_call":
+		case "function_call", "custom_tool_call", "mcp_tool_call", "mcp_call", "mcp_approval_request", "tool_call":
 			if c.accepts("tool_names") {
 				c.add("tool_names", index, localSourceString(localSourceGet(item, "name")))
+			}
+			if kind := localSourceString(localSourceGet(item, "type")); kind == "mcp_call" || kind == "mcp_tool_call" {
+				// Completed native MCP items combine a call name and an output.
+				// Arguments stay excluded from user text and media inspection.
+				c.fieldText("tool_results", index, item, "output")
 			}
 			continue
 		case "mcp_list_tools", "additional_tools":
@@ -471,6 +495,21 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		case "assistant":
 			c.assistantToolNames(item, index)
 		}
+	}
+}
+
+func localResponseOpaqueItem(item gjson.Result) bool {
+	// Unrecognized input item schemas cannot establish source completeness.
+	// A later explicit user task can still establish current_user on its own.
+	kind := localSourceString(localSourceGet(item, "type"))
+	if kind == "reasoning" && localSourceString(localSourceGet(item, "encrypted_content")) != "" {
+		return true
+	}
+	switch kind {
+	case "", "message", "text", "input_text", "output_text", "reasoning", "function_call", "custom_tool_call", "tool_call", "mcp_call", "mcp_tool_call", "mcp_approval_request", "mcp_approval_response", "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output", "additional_tools", "mcp_list_tools":
+		return false
+	default:
+		return true
 	}
 }
 func (c *localRuleSourceCollector) fieldToolNames(value gjson.Result, path string, index int) {

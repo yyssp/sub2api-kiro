@@ -83,7 +83,7 @@ func collectOpenAIKeywordItems(value gjson.Result, parts *[]string, images *[]st
 	}
 	kind, role := value.Get("type").String(), strings.ToLower(value.Get("role").String())
 	switch kind {
-	case "function_call", "custom_tool_call", "mcp_tool_call":
+	case "function_call", "custom_tool_call", "mcp_tool_call", "mcp_call", "mcp_approval_request":
 		collector.addModerationText(parts, value.Get("name").String())
 		return
 	case "mcp_list_tools":
