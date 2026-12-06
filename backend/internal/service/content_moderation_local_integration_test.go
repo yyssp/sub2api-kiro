@@ -51,6 +51,7 @@ func TestLocalRulesIntegrationScanLimitsDoNotBecomeViolations(t *testing.T) {
 				rule := localFixtureRule()
 				rule.Unit = "message"
 				rule.Conditions = []LocalTextCondition{{Type: "contains", Value: "x"}}
+				rule.Exceptions = []LocalTextCondition{{Type: "contains", Value: "x"}}
 				cfg.LocalRules = []LocalContentRule{rule}
 			}
 			svc := localRulesService(t, cfg)

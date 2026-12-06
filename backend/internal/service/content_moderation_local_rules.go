@@ -498,7 +498,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			}
 			attempts++
 			if attempts > maxLocalRuleMatches {
-				return nil, fmt.Errorf("单个条件的候选命中超过%d处", maxLocalRuleMatches)
+				return matches, fmt.Errorf("单个条件的候选命中超过%d处", maxLocalRuleMatches)
 			}
 			span := localSpan{offset + location[0], offset + location[1]}
 			valid := true
@@ -519,8 +519,10 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		return matches, nil
 	}
 	matches := c.regex.FindAllStringIndex(text, maxLocalRuleMatches+1)
+	var inspectionError error
 	if len(matches) > maxLocalRuleMatches {
-		return nil, fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches)
+		inspectionError = fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches)
+		matches = matches[:maxLocalRuleMatches]
 	}
 	out := make([]localSpan, 0, len(matches))
 	lastStart := -1
@@ -534,13 +536,13 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		_, size := utf8.DecodeRuneInString(text[match[0]:])
 		for start := match[0] + size; start < scanEnd; {
 			if len(out) >= maxLocalRuleMatches {
-				return nil, fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
+				return out, fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
 			}
 			_, previousSize := utf8.DecodeLastRuneInString(text[:start])
 			previous := start - previousSize
 			cost := min(len(text)-previous, c.maxBytes+utf8.UTFMax)
 			if cost > remaining {
-				return nil, fmt.Errorf("正则重叠检查超过本次处理预算")
+				return out, fmt.Errorf("正则重叠检查超过本次处理预算")
 			}
 			remaining -= cost
 			// One consumed prefix rune preserves ^, \A and word-boundary context at the original position.
@@ -557,7 +559,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			start += width
 		}
 	}
-	return out, nil
+	return out, inspectionError
 }
 func sortLocalSpans(spans []localSpan) []localSpan {
 	sort.Slice(spans, func(i, j int) bool {
@@ -948,7 +950,6 @@ func localCurrentUserGate(conditions []localCondition, sources []localRuleSource
 		spans, err := condition.firstSpan(text)
 		if err != nil {
 			inspectionError = err
-			continue
 		}
 		if len(spans) > 0 {
 			return true, nil
@@ -1009,7 +1010,6 @@ unitsLoop:
 				spans, err := condition.firstSpan(text)
 				if err != nil {
 					result.fail(err)
-					continue
 				}
 				if len(spans) > 0 {
 					span := spans[0]
@@ -1048,17 +1048,16 @@ unitsLoop:
 		for group, c := range cr.conditions {
 			savedBudget := budget
 			branchBudget := *budget
-			if rule.Match == "any" {
-				budget = &branchBudget
-			}
+			// Every positive group needs its own bounded proof opportunity.
+			// A partial first group must not starve another ALL group either.
+			budget = &branchBudget
 			spans, err := spansFor(c)
 			budget = savedBudget
 			if err != nil {
 				result.fail(err)
-				if rule.Match == "any" {
-					continue
-				}
-				continue unitsLoop
+				// Positive matches already found are independent evidence.
+				// Exceptions and NOT were completed above; their failures still
+				// skip this unit and can never prove guilt from a partial scan.
 			}
 			for _, span := range spans {
 				if localCovered(span, exceptions) {
@@ -1075,7 +1074,6 @@ unitsLoop:
 			}
 			if rule.Match != "any" && len(events) > maxLocalRuleMatches {
 				result.fail(fmt.Errorf("单条规则的命中超过%d处", maxLocalRuleMatches))
-				continue unitsLoop
 			}
 		}
 		sort.Slice(events, func(i, j int) bool {

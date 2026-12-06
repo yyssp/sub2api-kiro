@@ -103,13 +103,13 @@ func TestLocalRulesValidationAndOffsets(t *testing.T) {
 func TestLocalRulesLimitsReportIncompleteWithoutInventingViolation(t *testing.T) {
 	r := localFixtureRule()
 	r.Unit = "message"
-	r.Conditions = []LocalTextCondition{{Type: "contains", Value: "x"}}
-	v := localPreview(t, []LocalContentRule{r}, strings.Repeat("x", maxLocalRuleMatches+1))
+	r.Conditions = []LocalTextCondition{{Type: "word", Value: "cat"}}
+	v := localPreview(t, []LocalContentRule{r}, strings.Repeat("catfish ", maxLocalRuleMatches+1))
 	require.False(t, v.Blocked)
 	require.True(t, v.ScanLimited)
 	require.NotEmpty(t, v.Error)
 	r.Action = "observe"
-	v = localPreview(t, []LocalContentRule{r}, strings.Repeat("x", maxLocalRuleMatches+1))
+	v = localPreview(t, []LocalContentRule{r}, strings.Repeat("catfish ", maxLocalRuleMatches+1))
 	require.False(t, v.Blocked)
 	require.NotEmpty(t, v.Error)
 	r.Action = "block"

@@ -423,10 +423,10 @@ func localResponseUserContent(item gjson.Result) (gjson.Result, bool) {
 	if role != "user" && role != "" {
 		return gjson.Result{}, false
 	}
-	if role == "" && kind != "message" && kind != "text" && kind != "input_text" {
+	if role == "" && kind != "message" && kind != "text" && kind != "input_text" && !(kind == "" && (localSourceGet(item, "content").Exists() || localSourceGet(item, "text").Exists())) {
 		return gjson.Result{}, false
 	}
-	if kind == "text" || kind == "input_text" {
+	if kind == "text" || kind == "input_text" || kind == "" && localSourceGet(item, "text").Exists() {
 		return item, true
 	}
 	return localSourceGet(item, "content"), true
@@ -542,6 +542,11 @@ func localResponseOpaqueItem(item gjson.Result) bool {
 	// Unrecognized input item schemas cannot establish source completeness.
 	// A later explicit user task can still establish current_user on its own.
 	kind := localSourceString(localSourceGet(item, "type"))
+	if kind == "" && strings.TrimSpace(localSourceString(localSourceGet(item, "id"))) != "" && localSourceRole(item) == "" && !localSourceGet(item, "content").Exists() && !localSourceGet(item, "text").Exists() {
+		// Responses allows an item reference to omit its type discriminator.
+		// Explicit untyped messages retain their content/role identity.
+		return true
+	}
 	switch kind {
 	case "", "message", "text", "input_text", "output_text", "reasoning", "function_call", "custom_tool_call", "tool_call", "mcp_call", "mcp_tool_call", "mcp_approval_request", "mcp_approval_response", "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output", "additional_tools", "mcp_list_tools":
 		return false

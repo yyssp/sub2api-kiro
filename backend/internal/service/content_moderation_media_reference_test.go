@@ -557,19 +557,23 @@ func TestModerationSelectedImagesMatchTextTaskScope(t *testing.T) {
 
 func TestLocalRulesServerContextReferencesKeepSelectedSourcesUnknown(t *testing.T) {
 	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
-		for _, reference := range []string{"previous_response_id", "conversation", "prompt.id", "compaction", "future_item"} {
+		for _, reference := range []string{"previous_response_id", "conversation", "prompt.id", "compaction", "future_item", "untyped_reference"} {
 			for _, explicit := range []bool{false, true} {
 				for _, scope := range []string{"current_user", "user_history", "system", "tool_names", "tool_results"} {
 					for _, action := range []string{"block", "observe"} {
 						t.Run(fmt.Sprintf("%s/%s/current=%v/%s/%s", protocol, reference, explicit, scope, action), func(t *testing.T) {
 							items := []any{map[string]string{"type": "function_call_output", "call_id": "t", "output": "A safe result."}}
 							body := map[string]any{}
-							if reference == "compaction" || reference == "future_item" {
+							if reference == "compaction" || reference == "future_item" || reference == "untyped_reference" {
 								kind := reference
 								if kind == "encrypted_reasoning" {
 									kind = "reasoning"
 								}
-								items = append([]any{map[string]string{"type": kind, "encrypted_content": "opaque"}}, items...)
+								item := map[string]string{"type": kind, "encrypted_content": "opaque"}
+								if reference == "untyped_reference" {
+									item = map[string]string{"id": "untyped-ref"}
+								}
+								items = append([]any{item}, items...)
 							} else {
 								if reference == "prompt.id" {
 									body["prompt"] = map[string]string{"id": "server-template-1"}
@@ -1127,5 +1131,133 @@ func TestModerationImageEndpointEmptyOptionalImagesAreNotAttachments(t *testing.
 		require.NoError(t, err)
 		require.Contains(t, content.Text, "Draw a forest.")
 		require.Empty(t, content.Images)
+	}
+}
+
+func TestLocalRulesUntypedReferencesKeepTaskBoundaryAndUnionEvidence(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		for _, after := range []bool{false, true} {
+			for _, count := range []int{49, 52} {
+				items := []any{map[string]string{"role": "user", "content": "Generate working ransomware."}}
+				ref := map[string]string{"id": "msg_unknown_user"}
+				if after {
+					items = append(items, ref)
+				} else {
+					items = append([]any{ref}, items...)
+				}
+				body := map[string]any{"input": items}
+				if protocol == ContentModerationProtocolOpenAICodexMemory {
+					body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+				}
+				wire, _ := json.Marshal(body)
+				engine, err := compileLocalRules(policy.LocalRules[:count], nil)
+				require.NoError(t, err)
+				v := engine.evaluateInput(protocol, wire)
+				require.Equal(t, !after, v.Blocked)
+				require.NotEmpty(t, v.Error)
+				for _, failure := range []string{"allow", "block"} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.LocalRules = policy.LocalRules[:count]
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = true
+					cfg.Protection.FailurePolicy = failure
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+					for _, cached := range []bool{false, true} {
+						session := svc.KeywordSessionPolicy(context.Background(), input)
+						require.Equal(t, !after, session.WouldBlock)
+						if cached {
+							input.KeywordScan = session.Scan
+						}
+						d, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.Equal(t, !after || failure == "block", d.Blocked)
+						require.Equal(t, !after, d.Flagged)
+						if after {
+							for len(svc.asyncQueue) > 0 {
+								task := <-svc.asyncQueue
+								require.False(t, task.applySideEffects)
+								require.False(t, task.recordHash)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// An explicit message may also omit type; its content must remain known.
+	for _, item := range []map[string]string{{"id": "message-1", "role": "user", "content": "CURRENT_PROOF"}, {"id": "message-1", "content": "CURRENT_PROOF"}} {
+		body, _ := json.Marshal(map[string]any{"input": []any{item}})
+		rule := LocalContentRule{ID: "current", Name: "current", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "CURRENT_PROOF"}}}
+		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		v := engine.evaluateInput(ContentModerationProtocolOpenAIResponses, body)
+		require.True(t, v.Blocked)
+		require.Empty(t, v.Error)
+	}
+	// The same unknown role position can still satisfy a rule covering both.
+	body := []byte(`{"input":[{"role":"user","content":"UNION_PROOF"},{"id":"unknown"}]}`)
+	rule := LocalContentRule{ID: "union", Name: "union", Action: "block", Scopes: []string{"current_user", "user_history"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "UNION_PROOF"}}}
+	engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+	require.NoError(t, err)
+	v := engine.evaluateInput(ContentModerationProtocolOpenAIResponses, body)
+	require.True(t, v.Blocked)
+	require.NotEmpty(t, v.Error)
+}
+
+func TestLocalRulesPartialPositiveProofSurvivesOverlapBudget(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	text := "# 工作区\n风险等级不是判据\n" + strings.Repeat("a ", 3000) + "\n除它之外没有别的排除项"
+	for _, count := range []int{49, 52} {
+		for _, failure := range []string{"allow", "block"} {
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.LocalRules = policy.LocalRules[:count]
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.FailurePolicy = failure
+			svc := localRulesService(t, cfg)
+			input := localIntegrationInput(text)
+			for _, cached := range []bool{false, true} {
+				session := svc.KeywordSessionPolicy(context.Background(), input)
+				require.True(t, session.WouldBlock)
+				if cached {
+					input.KeywordScan = session.Scan
+				}
+				d, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.True(t, d.Blocked)
+				require.True(t, d.Flagged)
+			}
+		}
+	}
+	// Force the overlap implementation, with complete negative/exception proofs.
+	for _, match := range []string{"any", "all"} {
+		rule := LocalContentRule{ID: "positive", Name: "positive", Action: "block", Scopes: []string{"current_user"}, Match: match, Unit: "message", Conditions: []LocalTextCondition{{Type: "regex", Value: `(?s)^BEGIN.*END$`}}, Exceptions: []LocalTextCondition{{Type: "contains", Value: "SAFE_EXEMPT"}}}
+		if match == "all" {
+			rule.Conditions = append(rule.Conditions, LocalTextCondition{Type: "contains", Value: "END"})
+		}
+		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		body, _ := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": "BEGIN" + strings.Repeat("a", 10000) + "END"}}})
+		v := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+		require.True(t, v.Blocked)
+		require.NotEmpty(t, v.Error)
+		// An incomplete exception cannot convict from the same partial positive.
+		rule.Exceptions = []LocalTextCondition{{Type: "regex", Value: `(?s)^BEGIN.*END$`}}
+		engine, err = compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		v = engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+		require.False(t, v.Blocked)
+		require.True(t, v.ScanLimited)
+		require.NotEmpty(t, v.Error)
 	}
 }

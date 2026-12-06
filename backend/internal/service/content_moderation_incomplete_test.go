@@ -27,6 +27,11 @@ func TestLocalRulesIncompleteDoesNotInventOrEraseEvidence(t *testing.T) {
 						definite := LocalContentRule{ID: "definite", Name: "definite", Action: "block", Scopes: []string{"current_user", "system"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}
 						text := strings.Repeat("x", maxLocalRuleMatches+1)
 						switch kind {
+						case "matches":
+							// Candidate overflow with no valid positive proof stays
+							// unknown; literal x matches are definite evidence.
+							fail.Conditions = []LocalTextCondition{{Type: "word", Value: "cat"}}
+							text = strings.Repeat("catfish ", maxLocalRuleMatches+1)
 						case "units":
 							fail.Unit = "sentence"
 							text = strings.Repeat("x。", maxLocalRuleMatches+1)
