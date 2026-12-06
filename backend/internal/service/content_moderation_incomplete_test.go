@@ -102,9 +102,10 @@ func TestLocalRulesIncompleteLaterBudgetPreservesEarlierProof(t *testing.T) {
 					definite := LocalContentRule{ID: "definite", Name: "definite", Action: "block", Scopes: []string{"system"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}
 					cfg.LocalRules = []LocalContentRule{proof}
 					body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": text}}}
-					if position == "before" {
+					switch position {
+					case "before":
 						cfg.LocalRules = append([]LocalContentRule{definite}, cfg.LocalRules...)
-					} else if position == "after" {
+					case "after":
 						cfg.LocalRules = append(cfg.LocalRules, definite)
 					}
 					if position != "none" {
