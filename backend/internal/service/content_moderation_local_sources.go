@@ -53,7 +53,7 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 	root := gjson.ParseBytes(body)
 	c := &localRuleSourceCollector{scopes: scopes, media: media}
 	if protocol == ContentModerationProtocolOpenAIResponses || protocol == ContentModerationProtocolOpenAICodexMemory || !localSourceGet(root, "messages").Exists() {
-		for _, key := range []string{"previous_response_id", "previousResponseId", "response.previous_response_id", "response.previousResponseId", "conversation", "response.conversation"} {
+		for _, key := range []string{"previous_response_id", "previousResponseId", "response.previous_response_id", "response.previousResponseId", "conversation", "response.conversation", "prompt.id", "response.prompt.id", "cachedContent", "cached_content"} {
 			value := localSourceGet(root, key)
 			if value.Type == gjson.String && strings.TrimSpace(localSourceString(value)) != "" || value.IsObject() && strings.TrimSpace(localSourceString(localSourceGet(value, "id"))) != "" {
 				c.serverContext = true
@@ -502,9 +502,6 @@ func localResponseOpaqueItem(item gjson.Result) bool {
 	// Unrecognized input item schemas cannot establish source completeness.
 	// A later explicit user task can still establish current_user on its own.
 	kind := localSourceString(localSourceGet(item, "type"))
-	if kind == "reasoning" && localSourceString(localSourceGet(item, "encrypted_content")) != "" {
-		return true
-	}
 	switch kind {
 	case "", "message", "text", "input_text", "output_text", "reasoning", "function_call", "custom_tool_call", "tool_call", "mcp_call", "mcp_tool_call", "mcp_approval_request", "mcp_approval_response", "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output", "additional_tools", "mcp_list_tools":
 		return false
@@ -541,6 +538,9 @@ func (c *localRuleSourceCollector) toolNames(value gjson.Result, index, depth in
 func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 	c.fieldText("system", -1, root, "systemInstruction.parts")
 	c.fieldText("system", -1, root, "system_instruction.parts")
+	if c.serverContext && (c.accepts("system") || c.accepts("user_history") || c.accepts("tool_names") || c.accepts("tool_results")) {
+		c.unresolved = true
+	}
 	if !c.wantsUsers() && !c.accepts("tool_results") && !c.accepts("tool_names") {
 		return
 	}
@@ -570,6 +570,7 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 			}
 		}
 	}
+	c.unresolved = c.unresolved || c.serverContext && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results") || c.wantsUsers() && current < 0)
 	for index, content := range items {
 		if c.limited {
 			return

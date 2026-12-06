@@ -389,7 +389,12 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 	}
 	// Non-conversation endpoints (image prompts, System One, etc.) still carry
 	// auditable text; the fallback is untruncated and does not strip reminders.
-	if len(parts) == 0 && legacy.Text != "" {
+	conversation := input.Protocol == ContentModerationProtocolAnthropicMessages || input.Protocol == ContentModerationProtocolOpenAIChat || input.Protocol == ContentModerationProtocolOpenAIResponses || input.Protocol == ContentModerationProtocolOpenAICodexMemory || input.Protocol == ContentModerationProtocolGemini
+	if input.Protocol != ContentModerationProtocolTypeSafeSystemOne {
+		root := gjson.ParseBytes(input.Body)
+		conversation = conversation || root.Get("messages").Exists() || root.Get("input").Exists() || root.Get("response.input").Exists() || root.Get("contents").Exists() || root.Get("traces").Exists()
+	}
+	if len(parts) == 0 && legacy.Text != "" && !conversation {
 		text := legacy.Text
 		if cfg.Protection.DecodeBase64 {
 			var err error

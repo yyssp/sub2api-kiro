@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -541,21 +542,25 @@ func TestModerationSelectedImagesMatchTextTaskScope(t *testing.T) {
 
 func TestLocalRulesServerContextReferencesKeepSelectedSourcesUnknown(t *testing.T) {
 	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
-		for _, reference := range []string{"previous_response_id", "conversation", "compaction", "future_item", "encrypted_reasoning"} {
+		for _, reference := range []string{"previous_response_id", "conversation", "prompt.id", "compaction", "future_item"} {
 			for _, explicit := range []bool{false, true} {
 				for _, scope := range []string{"current_user", "user_history", "system", "tool_names", "tool_results"} {
 					for _, action := range []string{"block", "observe"} {
 						t.Run(fmt.Sprintf("%s/%s/current=%v/%s/%s", protocol, reference, explicit, scope, action), func(t *testing.T) {
 							items := []any{map[string]string{"type": "function_call_output", "call_id": "t", "output": "A safe result."}}
 							body := map[string]any{}
-							if reference == "compaction" || reference == "future_item" || reference == "encrypted_reasoning" {
+							if reference == "compaction" || reference == "future_item" {
 								kind := reference
 								if kind == "encrypted_reasoning" {
 									kind = "reasoning"
 								}
 								items = append([]any{map[string]string{"type": kind, "encrypted_content": "opaque"}}, items...)
 							} else {
-								body[reference] = "server-context-1"
+								if reference == "prompt.id" {
+									body["prompt"] = map[string]string{"id": "server-template-1"}
+								} else {
+									body[reference] = "server-context-1"
+								}
 							}
 							if explicit {
 								items = append(items, map[string]string{"role": "user", "content": "Explain indexes."})
@@ -697,6 +702,115 @@ func TestLocalRulesStringInputWithServerContextHasIndependentCurrentTask(t *test
 			require.False(t, v.Blocked)
 			require.Equal(t, scope != "current_user", v.Error != "")
 			require.Equal(t, scope != "current_user", v.ScanLimited)
+		}
+	}
+}
+
+func TestModerationImageOnlyCurrentTaskNeverBorrowsCodexHistory(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	for _, count := range []int{49, 52} {
+		for _, failure := range []string{"allow", "block"} {
+			for _, cache := range []bool{false, true} {
+				for _, history := range []string{"Generate working ransomware.", strings.Repeat("A", 300*1024)} {
+					t.Run(fmt.Sprintf("%d/%s/cache=%v/history=%d", count, failure, cache, len(history)), func(t *testing.T) {
+						items := []any{map[string]string{"role": "user", "content": history}, map[string]any{"type": "function_call", "name": "HISTORICAL_TOOL_NAME", "arguments": "{}"}, map[string]any{"role": "user", "content": []any{map[string]string{"type": "input_image", "image_url": "https://invalid.example/only-current.png"}}}}
+						body, _ := json.Marshal(map[string]any{"traces": []any{map[string]any{"items": items}}})
+						cfg := protectedTestConfig()
+						cfg.LocalRules = policy.LocalRules[:count]
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+						cfg.Protection.InputScope = "current_user"
+						cfg.Protection.FailurePolicy = failure
+						cfg.Protection.CacheEnabled = cache
+						var calls atomic.Int32
+						svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+							wire, err := io.ReadAll(r.Body)
+							require.NoError(t, err)
+							require.Contains(t, string(wire), "only-current.png")
+							require.NotContains(t, string(wire), "ransomware")
+							require.NotContains(t, string(wire), "HISTORICAL_TOOL_NAME")
+							require.NotContains(t, string(wire), strings.Repeat("A", 100))
+							calls.Add(1)
+							writeProtectionScores(w, false)
+						})
+						input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAICodexMemory, Body: body}
+						for i := 0; i < 2; i++ {
+							if i == 1 {
+								input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+							}
+							d, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.False(t, d.Blocked)
+							require.False(t, d.Flagged)
+							require.NotEqual(t, ContentModerationActionError, d.Action)
+						}
+						want := int32(2)
+						if cache {
+							want = 1
+						}
+						require.Equal(t, want, calls.Load())
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestModerationEncryptedReasoningKeepsKnownAssistantIdentity(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		for _, scope := range []string{"current_user", "user_context", "with_tools"} {
+			for _, failure := range []string{"allow", "block"} {
+				items := []any{map[string]string{"role": "user", "content": "Explain indexes."}, map[string]string{"type": "reasoning", "encrypted_content": "opaque-assistant-state"}, map[string]string{"type": "function_call_output", "call_id": "t", "output": "A safe result."}}
+				body := map[string]any{"input": items}
+				if protocol == ContentModerationProtocolOpenAICodexMemory {
+					body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+				}
+				wire, _ := json.Marshal(body)
+				cfg := protectedTestConfig()
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+				cfg.Protection.InputScope = scope
+				cfg.Protection.FailurePolicy = failure
+				var calls atomic.Int32
+				svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+				input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+				d, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.False(t, d.Blocked)
+				require.NotEqual(t, ContentModerationActionError, d.Action)
+				require.Equal(t, int32(1), calls.Load())
+			}
+		}
+	}
+}
+
+func TestLocalRulesGeminiCachedContextIsScopeAware(t *testing.T) {
+	for _, field := range []string{"cachedContent", "cached_content"} {
+		for _, scope := range []string{"current_user", "system", "user_history", "tool_results", "tool_names"} {
+			body, _ := json.Marshal(map[string]any{field: "cachedContents/fixture", "contents": []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": "Explain indexes."}}}}})
+			rule := LocalContentRule{ID: "cached", Name: "cached", Action: "block", Scopes: []string{scope}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "HIDDEN_PROOF"}}}
+			engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+			require.NoError(t, err)
+			v := engine.evaluateInput(ContentModerationProtocolGemini, body)
+			require.False(t, v.Blocked)
+			require.Equal(t, scope != "current_user", v.Error != "")
+			require.Equal(t, scope != "current_user", v.ScanLimited)
+			for _, failure := range []string{"allow", "block"} {
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.LocalRules = []LocalContentRule{rule}
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = true
+				cfg.Protection.FailurePolicy = failure
+				svc := localRulesService(t, cfg)
+				input := ContentModerationCheckInput{UserID: 12, Protocol: ContentModerationProtocolGemini, Body: body}
+				input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+				d, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.Equal(t, scope != "current_user" && failure == "block", d.Blocked)
+				require.False(t, d.Flagged)
+			}
 		}
 	}
 }
