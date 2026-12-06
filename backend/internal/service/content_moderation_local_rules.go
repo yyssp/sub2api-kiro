@@ -848,9 +848,18 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 		// hide a separately available current task (or vice versa). Each scope
 		// retains the existing 4MiB/4096-source/depth limits; at most five scopes.
 		var sources []localRuleSource
+		historyComplete := true
 		for _, scope := range []string{"current_user", "system", "user_history", "tool_results", "tool_names"} {
 			if scopes[scope] {
-				sources = append(sources, extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{scope: true})...)
+				part := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{scope: true})
+				if scope == "user_history" {
+					for _, source := range part {
+						if source.scope == "limit_exceeded" {
+							historyComplete = false
+						}
+					}
+				}
+				sources = append(sources, part...)
 			}
 		}
 		if len(protection) > 0 && protection[0].Enabled && protection[0].DecodeBase64 {
@@ -875,7 +884,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 		// Use the same source extractor/index as the main rule path.
 		latestHistory := -1
 		for _, source := range sources {
-			if source.scope == "user_history" && source.messageIndex > latestHistory {
+			if historyComplete && source.scope == "user_history" && source.messageIndex > latestHistory {
 				latestHistory = source.messageIndex
 			}
 		}

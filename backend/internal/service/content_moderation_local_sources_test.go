@@ -128,8 +128,9 @@ func TestLocalRuleSourcesLimitsAreExplicit(t *testing.T) {
 	body, err := json.Marshal(map[string]any{"messages": messages})
 	require.NoError(t, err)
 	got := extractLocalRuleSources(ContentModerationProtocolOpenAIChat, body)
-	require.Len(t, got, maxLocalRuleSources+1)
-	require.Equal(t, "limit_exceeded", got[len(got)-1].scope)
+	// A truncated message list cannot establish which task is current.
+	// Return only an explicit incomplete marker rather than relabel a prefix.
+	require.Equal(t, []localRuleSource{{scope: "limit_exceeded", messageIndex: -1}}, got)
 	deep := `"text"`
 	for range maxLocalRuleTextDepth + 2 {
 		deep = `[{"type":"text","content":` + deep + `}]`

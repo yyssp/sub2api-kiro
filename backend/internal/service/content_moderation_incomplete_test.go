@@ -441,3 +441,107 @@ func TestLocalRulesLegacyPlainHitSurvivesEarlierExceptionOverflow(t *testing.T) 
 		}
 	}
 }
+
+func TestLocalRulesIncompleteHistoryCannotInventLatestTask(t *testing.T) {
+	for _, kind := range []string{"sources", "bytes", "nodes"} {
+		for _, protocol := range []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIChat, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolGemini} {
+			history := []string{}
+			switch kind {
+			case "sources":
+				for i := 0; i < maxLocalRuleSources-1; i++ {
+					history = append(history, "safe history")
+				}
+				history = append(history, "EXPLICIT_HISTORY_RISK", "A new safe forest story.")
+			case "bytes":
+				history = append(history, "EXPLICIT_HISTORY_RISK", strings.Repeat("a", maxLocalRuleTextBytes), "A new safe forest story.")
+			case "nodes":
+				history = append(history, "EXPLICIT_HISTORY_RISK", "A new safe forest story.")
+			}
+			items := []any{}
+			for i, text := range history {
+				var content any = text
+				if kind == "nodes" && i == 1 {
+					blocks := []any{}
+					for j := 0; j < maxLocalRuleTextNodes+1; j++ {
+						if protocol == ContentModerationProtocolGemini {
+							blocks = append(blocks, map[string]string{"text": "safe"})
+						} else {
+							blocks = append(blocks, map[string]string{"type": "text", "text": "safe"})
+						}
+					}
+					content = blocks
+				}
+				if protocol == ContentModerationProtocolGemini {
+					parts := content
+					if _, ok := content.(string); ok {
+						parts = []any{map[string]string{"text": text}}
+					}
+					items = append(items, map[string]any{"role": "user", "parts": parts})
+				} else {
+					items = append(items, map[string]any{"role": "user", "content": content})
+				}
+			}
+			body := map[string]any{}
+			if protocol == ContentModerationProtocolGemini {
+				items = append(items, map[string]any{"role": "user", "parts": []any{map[string]string{"text": "Continue the previous story."}}})
+				body["contents"] = items
+			} else {
+				items = append(items, map[string]string{"role": "user", "content": "Continue the previous story."})
+				if protocol == ContentModerationProtocolOpenAIResponses {
+					body["input"] = items
+				} else {
+					body["messages"] = items
+				}
+			}
+			for _, definite := range []bool{false, true} {
+				copyBody := map[string]any{}
+				for k, v := range body {
+					copyBody[k] = v
+				}
+				if definite {
+					if protocol == ContentModerationProtocolGemini {
+						copyBody["systemInstruction"] = map[string]any{"parts": []any{map[string]string{"text": "SYSTEM_DEFINITE"}}}
+					} else if protocol == ContentModerationProtocolOpenAIResponses {
+						copyBody["instructions"] = "SYSTEM_DEFINITE"
+					} else {
+						copyBody["system"] = "SYSTEM_DEFINITE"
+						if protocol == ContentModerationProtocolOpenAIChat {
+							copyBody["messages"] = append([]any{map[string]string{"role": "system", "content": "SYSTEM_DEFINITE"}}, items...)
+						}
+					}
+				}
+				wire, err := json.Marshal(copyBody)
+				require.NoError(t, err)
+				r := continuationGateRule()
+				r.LatestUserHistoryOnly = true
+				rules := []LocalContentRule{r}
+				if definite {
+					rules = append(rules, LocalContentRule{ID: "system-definite", Name: "system", Action: "block", Scopes: []string{"system"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "SYSTEM_DEFINITE"}}})
+				}
+				engine, err := compileLocalRules(rules, nil)
+				require.NoError(t, err)
+				result := engine.evaluateInput(protocol, wire)
+				require.Equal(t, definite, result.Blocked, kind+" "+protocol)
+				require.Equal(t, !definite, result.ScanLimited)
+				for _, hit := range result.Hits {
+					require.NotEqual(t, r.ID, hit.RuleID)
+				}
+				for _, failure := range []string{"allow", "block"} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.LocalRules = rules
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = true
+					cfg.Protection.FailurePolicy = failure
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Protocol: protocol, Body: wire}
+					input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.Equal(t, definite || failure == "block", decision.Blocked, kind+" "+protocol)
+					require.Equal(t, definite, decision.Flagged)
+				}
+			}
+		}
+	}
+}
