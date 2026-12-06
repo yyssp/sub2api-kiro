@@ -164,7 +164,7 @@ def main() -> None:
         assert run(['go', 'test', '-c', '-mod=readonly', '-tags=' + args.tag, '-p', '1', '-o', str(binary), './internal/service'], folder / 'compile.log', limit=1800) == 0, 'Service compile failed; inspect compile.log'
         listing = subprocess.check_output([str(binary), '-test.list=.'], cwd=backend, env=environment, text=True)
         (folder / 'discovery.log').write_text(listing)
-        names = [line for line in listing.splitlines() if re.fullmatch(r'(?:Test|Fuzz|Example)\S+', line)]
+        names = [line for line in listing.splitlines() if re.fullmatch(r'(?:Test|Fuzz|Example)\S*', line)]
         weight_data = json.loads(Path(args.weights).read_text())
         weights = weight_data['weights']
         chunks = distribute(names, args.shards, weights)
