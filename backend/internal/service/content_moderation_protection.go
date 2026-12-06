@@ -247,6 +247,45 @@ type moderationMediaInspection struct {
 	nodes       int
 }
 
+func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth int) {
+	if !value.Exists() || value.Type == gjson.Null || value.Type == gjson.String && strings.TrimSpace(value.String()) == "" {
+		return
+	}
+	m.nodes++
+	if depth > maxLocalRuleTextDepth || m.nodes > maxLocalRuleTextNodes {
+		m.unsupported = true
+		return
+	}
+	if value.IsArray() {
+		value.ForEach(func(_, child gjson.Result) bool {
+			m.inspectImageInput(child, depth+1)
+			return m.nodes <= maxLocalRuleTextNodes
+		})
+		return
+	}
+	if value.IsObject() {
+		kind := value.Get("type").String()
+		if localMediaContentType(kind) && kind != "image" && kind != "image_url" && kind != "input_image" && kind != "computer_screenshot" {
+			m.unsupported = true
+			return
+		}
+	}
+	if len(m.images) > 16 {
+		return
+	}
+	before := len(m.images)
+	if value.Type == gjson.String {
+		addModerationImage(&m.images, value.String())
+	} else {
+		var ignored []string
+		moderationTextCollector{}.collectContentValue(value, &ignored, &m.images)
+	}
+	if len(m.images) == before {
+		m.unsupported = true
+	}
+	m.images = normalizeModerationImages(m.images)
+}
+
 func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolResults bool) {
 	if !root.Exists() {
 		return
@@ -274,6 +313,10 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 		if !toolResults {
 			return
 		}
+	}
+	if kind == "" && root.Get("image_url").Exists() && root.Get("image_url").Type != gjson.Null {
+		m.inspectImageInput(root, depth+1)
+		return
 	}
 	if localMediaContentType(kind) {
 		if kind != "image" && kind != "image_url" && kind != "input_image" && kind != "computer_screenshot" {

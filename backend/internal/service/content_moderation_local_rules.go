@@ -17,6 +17,7 @@ import (
 const maxLocalRuleMatches = 4096
 const maxLocalRuleHits = 128
 const maxLocalRuleScanBytes = 256 * 1024 * 1024
+const minLocalRuleScanBytes = 16 * 1024 * 1024
 
 var localRuleIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
@@ -539,7 +540,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			previous := start - previousSize
 			cost := min(len(text)-previous, c.maxBytes+utf8.UTFMax)
 			if cost > remaining {
-				return nil, fmt.Errorf("正则重叠检查超过256MiB处理预算")
+				return nil, fmt.Errorf("正则重叠检查超过本次处理预算")
 			}
 			remaining -= cost
 			// One consumed prefix rune preserves ^, \A and word-boundary context at the original position.
@@ -716,18 +717,23 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				continue
 			}
 			selected := false
+			currentUserScope, userHistoryScope := false, false
 			for _, scope := range cr.definition.Scopes {
+				currentUserScope = currentUserScope || scope == "current_user"
+				userHistoryScope = userHistoryScope || scope == "user_history"
 				if scope == src.scope {
 					selected = true
-					break
 				}
+			}
+			if src.scope == localRuleUnknownUserScope {
+				selected = currentUserScope && userHistoryScope
 			}
 			if !selected {
 				continue
 			}
 			// Source-specific finite work allowance. A complex source cannot
 			// consume the allowance for another source checked by this rule.
-			remainingBudget := min(maxLocalRuleScanBytes, max(64*1024, 64*len(src.text)))
+			remainingBudget := min(maxLocalRuleScanBytes, max(minLocalRuleScanBytes, 64*len(src.text)))
 			remaining := map[string]int{cr.definition.Action: remainingBudget}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
@@ -760,7 +766,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			}
 			cost := len(src.text) * conditions
 			if cost > remaining[cr.definition.Action] {
-				result.Error = "本地规则累计扫描超过256MiB处理预算"
+				result.Error = "本地规则超过本次处理预算"
 				result.Truncated = true
 				if cr.definition.Action == "block" {
 					blockingIncomplete = true
@@ -832,6 +838,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 		// hide a separately available current task (or vice versa). Each scope
 		// retains the existing 4MiB/4096-source/depth limits; at most five scopes.
 		var sources []localRuleSource
+		unknownUsers := map[int]bool{}
 		historyComplete := true
 		for _, scope := range []string{"current_user", "system", "user_history", "tool_results", "tool_names"} {
 			if scopes[scope] {
@@ -843,7 +850,15 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 						}
 					}
 				}
-				sources = append(sources, part...)
+				for _, source := range part {
+					if source.scope == localRuleUnknownUserScope {
+						if unknownUsers[source.messageIndex] {
+							continue
+						}
+						unknownUsers[source.messageIndex] = true
+					}
+					sources = append(sources, source)
+				}
 			}
 		}
 		if len(protection) > 0 && protection[0].Enabled && protection[0].DecodeBase64 {
@@ -963,7 +978,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 	}
 unitsLoop:
 	for _, unit := range units {
-		unitBudget := min(maxLocalRuleScanBytes, max(64*1024, 64*(unit.end-unit.start)))
+		unitBudget := min(maxLocalRuleScanBytes, max(minLocalRuleScanBytes, 64*(unit.end-unit.start)))
 		budget = &unitBudget
 		text := src.text[unit.start:unit.end]
 		// Reuse a folded view for every condition in this unit. In particular,

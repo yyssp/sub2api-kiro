@@ -24,7 +24,9 @@ func mediaAuditTestService(t *testing.T, cfg *ContentModerationConfig, handler h
 	cfg.BaseURL = server.URL
 	svc := localRulesService(t, cfg)
 	svc.httpClient = server.Client()
-	return svc, svc.repo.(*contentModerationTestRepo)
+	repo, ok := svc.repo.(*contentModerationTestRepo)
+	require.True(t, ok)
+	return svc, repo
 }
 
 func TestModerationToolArgumentsAreNotMediaAttachments(t *testing.T) {
@@ -976,5 +978,154 @@ func TestModerationSystemOneExtensionsCannotReplaceQuestionsAndState(t *testing.
 				require.Equal(t, want, calls.Load())
 			}
 		}
+	}
+}
+
+func TestLocalRulesUnknownUserTaskRetainsDefiniteUnionEvidence(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		for _, scopes := range [][]string{{"current_user"}, {"user_history"}, {"current_user", "user_history"}} {
+			for _, action := range []string{"block", "observe"} {
+				items := []any{map[string]string{"role": "user", "content": "DEFINITE_PROOF"}, map[string]string{"type": "item_reference", "id": "unknown-task"}}
+				body := map[string]any{"input": items}
+				if protocol == ContentModerationProtocolOpenAICodexMemory {
+					body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+				}
+				wire, _ := json.Marshal(body)
+				rule := LocalContentRule{ID: "union", Name: "union", Action: action, Scopes: scopes, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_PROOF"}}}
+				covered := len(scopes) == 2
+				blocked := covered && action == "block"
+				engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+				require.NoError(t, err)
+				v := engine.evaluateInput(protocol, wire)
+				require.Equal(t, blocked, v.Blocked)
+				require.NotEmpty(t, v.Error)
+				hits := 0
+				for _, hit := range v.Hits {
+					if hit.RuleID == rule.ID {
+						hits++
+						require.Equal(t, localRuleUnknownUserScope, hit.Source)
+					}
+				}
+				if covered {
+					require.Equal(t, 1, hits)
+				} else {
+					require.Zero(t, hits)
+				}
+				for _, failure := range []string{"allow", "block"} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.LocalRules = []LocalContentRule{rule}
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = true
+					cfg.Protection.FailurePolicy = failure
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+					for _, cached := range []bool{false, true} {
+						session := svc.KeywordSessionPolicy(context.Background(), input)
+						require.Equal(t, blocked, session.WouldBlock)
+						if cached {
+							input.KeywordScan = session.Scan
+						}
+						d, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.Equal(t, blocked || action == "block" && failure == "block", d.Blocked)
+						require.Equal(t, blocked, d.Flagged)
+						if !blocked {
+							for len(svc.asyncQueue) > 0 {
+								task := <-svc.asyncQueue
+								require.False(t, task.applySideEffects)
+								require.False(t, task.recordHash)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestModerationImageEndpointRetainsLegacyImageRepresentations(t *testing.T) {
+	forms := []any{[]any{map[string]string{"image_url": "https://invalid.example/image.png"}}, []any{map[string]any{"image_url": map[string]string{"url": "https://invalid.example/image.png"}}}, []any{map[string]string{"url": "https://invalid.example/image.png"}}, []any{"https://invalid.example/image.png"}, []any{map[string]any{"source": map[string]string{"type": "url", "url": "https://invalid.example/image.png"}}}, []any{map[string]string{"mime_type": "image/png", "data": "aW1hZ2U="}}, []any{map[string]string{"base64": "data:image/png;base64,aW1hZ2U="}}}
+	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe} {
+		for _, failure := range []string{"allow", "block"} {
+			for _, cache := range []bool{false, true} {
+				for index, images := range forms {
+					t.Run(fmt.Sprintf("%s/%s/cache=%v/form=%d", engine, failure, cache, index), func(t *testing.T) {
+						cfg := protectedTestConfig()
+						cfg.Engine = engine
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+						cfg.Protection.FailurePolicy = failure
+						cfg.Protection.CacheEnabled = cache
+						cfg.LocalRules = []LocalContentRule{{ID: "proof", Name: "proof", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_PROOF"}}}}
+						var calls atomic.Int32
+						svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+							raw, err := io.ReadAll(r.Body)
+							require.NoError(t, err)
+							require.True(t, strings.Contains(string(raw), "invalid.example/image.png") || strings.Contains(string(raw), "data:image/png;base64,aW1hZ2U="))
+							calls.Add(1)
+							writeProtectionScores(w, false)
+						})
+						body, _ := json.Marshal(map[string]any{"prompt": "Describe this image.", "images": images})
+						input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAIImages, Body: body}
+						content, _, err := protectedModerationInput(input, cfg)
+						if engine == ContentModerationEngineTypeSafe {
+							require.ErrorContains(t, err, "audit_engine_does_not_inspect_images")
+						} else {
+							require.NoError(t, err)
+							require.Len(t, content.Images, 1)
+						}
+						for i := 0; i < 2; i++ {
+							if i == 1 {
+								input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+							}
+							d, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.Equal(t, engine == ContentModerationEngineTypeSafe && failure == "block", d.Blocked)
+							require.False(t, d.Flagged)
+							require.Equal(t, engine == ContentModerationEngineTypeSafe, d.Action == ContentModerationActionError)
+						}
+						want := int32(2)
+						if cache {
+							want = 1
+						}
+						if engine == ContentModerationEngineTypeSafe {
+							want = 0
+						}
+						require.Equal(t, want, calls.Load())
+						// An independent local proof still runs before unsupported-image failure.
+						body, _ = json.Marshal(map[string]any{"prompt": "DEFINITE_PROOF", "images": images})
+						input.Body = body
+						input.KeywordScan = nil
+						d, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.True(t, d.Blocked)
+						require.True(t, d.Flagged)
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesShortBoundedOverlapKeepsPreviouslyInspectableProof(t *testing.T) {
+	text := "BEGIN" + strings.Repeat("a", 1800) + "END"
+	rule := LocalContentRule{ID: "bounded-overlap", Name: "bounded-overlap", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "regex", Value: `BEGIN.{0,900}.{0,900}END`}}}
+	engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+	require.NoError(t, err)
+	body, _ := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": text}}})
+	v := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+	require.True(t, v.Blocked)
+	require.Empty(t, v.Error)
+}
+
+func TestModerationImageEndpointEmptyOptionalImagesAreNotAttachments(t *testing.T) {
+	for _, images := range []any{nil, []any{}, ""} {
+		body, _ := json.Marshal(map[string]any{"prompt": "Draw a forest.", "images": images})
+		cfg := protectedTestConfig()
+		input := ContentModerationCheckInput{Protocol: ContentModerationProtocolOpenAIImages, Body: body}
+		content, _, err := protectedModerationInput(input, cfg)
+		require.NoError(t, err)
+		require.Contains(t, content.Text, "Draw a forest.")
+		require.Empty(t, content.Images)
 	}
 }

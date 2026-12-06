@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	maxLocalRuleSources   = 4096
-	maxLocalRuleTextBytes = 4 * 1024 * 1024
-	maxLocalRuleTextDepth = 32
-	maxLocalRuleTextNodes = 32768
+	localRuleUnknownUserScope = "user_task_unknown"
+	maxLocalRuleSources       = 4096
+	maxLocalRuleTextBytes     = 4 * 1024 * 1024
+	maxLocalRuleTextDepth     = 32
+	maxLocalRuleTextNodes     = 32768
 )
 
 type localRuleSource struct {
@@ -101,8 +102,8 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 		c.gemini(root)
 	case ContentModerationProtocolOpenAIImages:
 		c.fieldText("current_user", 0, root, "prompt")
-		if c.accepts("current_user") {
-			c.inspectMedia(localSourceGet(root, "images"), false)
+		if c.accepts("current_user") && c.media != nil {
+			c.media.inspectImageInput(localSourceGet(root, "images"), 0)
 		}
 	case ContentModerationProtocolTypeSafeSystemOne:
 		// Extension fields named input/messages are ordinary System One data,
@@ -143,6 +144,9 @@ func responseInput(root gjson.Result) gjson.Result {
 }
 
 func (c *localRuleSourceCollector) accepts(scope string) bool {
+	if scope == localRuleUnknownUserScope {
+		return c.scopes == nil || c.scopes["current_user"] || c.scopes["user_history"]
+	}
 	return c.scopes == nil || c.scopes[scope]
 }
 func (c *localRuleSourceCollector) wantsUsers() bool {
@@ -490,6 +494,10 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		}
 		if content, user := localResponseUserContent(item); user {
 			if lastReference >= 0 && current < 0 && index == latestExplicit {
+				// Its user role and complete text are known. Only the current vs
+				// history classification is unknown; a rule covering both can
+				// still establish definite evidence without guessing identity.
+				c.addText(localRuleUnknownUserScope, index, content)
 				continue
 			}
 			c.addText(c.userScope(index, current), index, content)

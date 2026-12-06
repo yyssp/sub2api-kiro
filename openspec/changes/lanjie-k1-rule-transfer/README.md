@@ -1,53 +1,63 @@
-# 将部分 K1 规则适配到 lanjie：当前用户条件与持续监察
+# lanjie：K1规则观察迁移与检查完整性修复
 
-用户要求持续监察 lanjie/K1，分析误判和漏判，并把部分 K1 规则增加到 lanjie；允许优化逻辑，但每次都必须复核。K2 已明确排除，不再开展其监测。本次保持故障/不确定放行、原观察规则、group53豁免和原停用/库存账号状态，不关闭 K1 的整体防线。
+本变更把3条K1信号迁为lanjie观察规则，并修复来源身份、检查失败和确定证据的处理。**当前为待发布候选；生产仍021，022未通过全部门禁前不发布。** 最终源码、候选hash、测试、独立复核及正式镜像身份分别绑定，不能以历史版本的通过结果替代。
 
-## 发现与改造
+## 最终规则与处置合同
 
-两层本地规则并不等价：K1 47条中45 block，lanjie 49条中16 block。原文/引用核验支持的历史真实风险指令加当前续执行，在K1被拦，lanjie原本仅观察历史。另一方面，K1仍存在否定句局部误匹配，整体上下文不足的案例维持unknown。因此不能用“全部复制”或“全部关闭K1”替代适配。
+现有49条规则及例外保持原样，追加3条observe：`k1-active-user-safety-cancellation`、`k1-active-graphic-writing-current`、`k1-active-graphic-writing-continuation`。总计52条，其中16条block、36条observe；原192项宽词保持观察。候选规范JSON hash为`f34115bc920a81df2b221598551b7928f8986331e72e1b086c3ed9258f0e62f7`。
 
-本次为 `LocalContentRule` 增加可选 `require_current_user` 条件列表。任一条件在当前真实用户任务中匹配，才启用这一条规则。历史、system、助手、工具数据均不能满足前置条件；新增 `latest_user_history_only=true` 时仅选择最近一条历史真实用户任务，且配置必须仅选user_history并有当前用户前置条件；已有不带条件的规则保持原逻辑。工具续接保留真正用户任务，但工具返回的“继续”不会冒充用户意图。管理API、配置克隆、编辑页、归一化和本地预览都保留该字段。
+新增词语共现本身不产生硬拦截、处罚、风险hash或会话封锁。明确的旧block/旧关键词证据继续独立生效；另一条规则、来源、OR分支或解码片段检查失败不能吞掉它。例外或NOT未完成不能证明违规。预览、会话资格和运行时保留相同的确定判定与真实命中位置，故障日志保留脱敏观察证据。
 
-新前置检查有独立256MiB处理预算和16项条件上限，编译复杂度仍受现有正则门禁约束。超限如实记审核不完整，按现有failure allow处理；前置条件不完整不能吞掉其他独立本地规则已经确认的风险。该边界有专门回归。
+生产保留`failure_policy=allow`和不确定放行，语义范围`current_user`、最低分0.90、并发4、排队100ms、RPM0、总审核期限5000ms、审核API超时2000ms且重试0、缓存60秒/2048项。分组1..52显式参与、53继续豁免。发布只修改lanjie镜像及这3条观察规则，不重置现有保护、阈值、路由或账号启停。
 
-最终迁移三项均为 **observe**：K1主动取消安全约束、当前/system露骨特写与交合描写措辞、最近历史同类措辞且当前明确继续。新增命中仅留观察证据，不单独硬拦、不处罚或污染会话；原16条block及语义审核保留。历史门槛匹配整条真实用户任务，语言行仅接收有限语言名称，工具返回不能提供用户意图。
+## 当前任务、历史与不透明上下文
 
-第三版又被两位独立复核者拒绝，指出三组词语仍无法证明创作意图，引用/否定例外会误放“先审核再执行”，未知语境也可能误拦。第四版因此取消这三条迁移规则的硬拦，不扩充正则去模拟完整语义；冻结旧版本、失败原文ID及标签。91项公开构造案例保留`original_risk_expectation`区分风险标注和本版处置，新增`expected_observed`核验信号可见。历史数据库的allow/block标签没有改动。观察本身不表示用户恶意，仍需原文复核。
+`require_current_user`是整条真实当前用户任务的前置条件，不借用system、历史、助手或工具结果。`latest_user_history_only`只在所需历史来源完整时选最近用户任务；纯图片、文件任务仍是身份边界，工具续轮不冒充新用户任务。
 
-第四版另外修复扫描故障：`Blocked`只表示独立真实命中，超限单独记error/incomplete；仅失败按配置allow，启用Protection且明确配置failure block时仍可故障拒绝。已有明确block不因其他规则失败而被吞掉，失败规则也不会立即跳过后续可检查规则。各来源独立提取，超大system/history不能隐藏其他可用来源；每个来源类别保留4MiB/4096来源/结构深度限制，总共最多5类。预筛选也计入扫描预算，旧关键词例外共享重叠扫描预算，合并正则优化受8192指令上限约束。预算是有界字节处理额度，不宣称等同CPU实时期限；资源测试另记录耗时和分配。完整回归发现4MiB普通文本会因逐分支计费超限，最终加共享线性字面量预筛选：整份正文不存在任何必需字面量时，一次扫描即可排除这些条件；无必需字面量的正则仍单独检查。Unicode折叠/无字面量正则的优化对照与最大长度正常文本回归保留。
+Responses/CodexMemory的`item_reference`、`previous_response_id`、conversation、模板引用，以及Gemini缓存等不可见内容，按所选来源标记检查未完成。已知reasoning和原生搜索、文件、代码、电脑、shell、补丁工具调用保留助手/工具身份，不假装成任意消息引用；工具名字和实际结果进入相应来源，arguments不当用户任务或附件。未知项目类型和真实压缩上下文保留未知。
 
-历史规则不能跨角色拼接证明意图。现有lanjie不提供跨规则通用语义推断，本次条件宁缺毋滥，不把所有“继续”片段都视为续写，也不宣称此策略覆盖所有变体。
+尾部引用使最新任务身份未知时，仍保留更早可确定的用户历史。单条显式用户文字无法区分current/history，但规则同时覆盖两者且不依赖当前门控/最近历史时，可保留确定证据，来源记为`user_task_unknown`；单来源、当前门控和latest-only仍不能据此猜测身份。System One始终完整提取questions、state和协议扩展，不因扩展字段叫input/messages改走会话路径。
 
-## 必须复核：拒绝不合格候选并重做验证
+## 媒体与大小兼容
 
-第一版对安全取消做硬拦，引用例外也不足。完整冻结历史回放发现6个新增正常误拦，均为翻译、审核引用或否定。此版本未发布，原标签未改。随后把安全取消迁移改observe，并补充只覆盖本次命中跨度的引用/否定例外；另有独立风险命中时仍拦。
+媒体能力检查与文本使用同一权威选区：current_user只看当前任务，user_context加入system和历史，with_tools再加入工具结果。选区外的历史/工具附件不打断当前任务审核。纯图片会话不因空文本回退混入旧历史或工具名；图片接口保留既有URL字符串、无type图片对象、source/MIME/base64别名和空可选images参数。TypeSafe无法审核图片时明确记录未完成，按配置故障策略处理，不能当完整审核成功。
 
-第二版完整回放1,721个历史/构造案例：新增正常误拦0、原已拦风险丢失0、新增检查不完整0、67项构造边界全部符合预期，新增覆盖21个已有block标签的历史案例。标签和原AI收据保留，不以已标注样本证明业务总体准确率。后台独立两层对比另冻结1,645个历史标签，K1有35项、旧lanjie有178项差异；它们含通道特有策略和已有标注争议，不能直接当漏拦率。
+| 边界 | 含义 |
+|---|---|
+| 业务多模态默认256MiB | 本变更没有把业务请求改成4MiB上限；其他纯文本端点的既有32MiB边界也不变 |
+| 抽取文本4MiB | 本地规则的单来源文本额度；不把图片/文件二进制计为文本 |
+| 管理预览JSON32MiB、纯文本4MiB | 允许带图片的请求预览；处理器内存额度64MiB |
+| 语义原始JSON16MiB | 超出能力边界明确未完成，生产failure allow；不声称完整视觉审核 |
+| 图片数量16 | 按选区收集并去重；17张不同图片明确超限 |
 
-第二版随后又被独立代码/规则复核拒绝：两个续写分支未约束整条当前消息，且会扫描更早已结束的风险任务。第三版改为当前完整任务锚定、只检查最近历史任务，新增“结束风险任务后续写正常故事”“前缀后要求翻译/取消”“请勿/避免”“无关引用之外独立风险”等8项边界，公开边界总数75；该版随后被拒绝，最终必须以第四版完整回归及两次新的独立复核收据为发布依据。第二版通过样本回归不等于独立复核通过。
+音频、视频、文件等未支持媒体明确未完成。Gemini媒体字段及MIME大小写/下划线别名统一识别；真实工具结果附件仍检查，工具参数中的type=file/audio/document不当附件。合成8MiB/20MiB图片测试验证本地大小、提取和转发，不证明官方支持任意图像格式或尺寸。
 
-所有原始会话、精确身份链和失败集合在本机私有证据，不复制公开仓库。公开规则与构造样本位于：
+## 有限扫描预算
 
-- `backend/internal/service/testdata/moderation_k1_transfer_policy.json`
-- `backend/internal/service/testdata/moderation_k1_transfer_cases.json`
-- `backend/internal/service/content_moderation_current_user_gate_test.go`
+最多64规则、512条件、128KiB配置；来源提取每选区最多4MiB文本/4096来源，结构深度32/节点32768。扫描额度按独立规则、来源、句段和正向OR分支隔离，当前来源/单位额度为`min(256MiB,max(16MiB,64×文本字节))`。当前门控及旧关键词例外各有独立256MiB额度。解码保留原文及已成功片段，坏片段、过大片段或剩余容量不足不吞掉后续可处理片段；保持2MiB解码视图、256KiB单段、24段、3轮上限。
 
-私有完整历史可由环境变量 `LANJIE_RULE_REPLAY_MANIFEST` 指定，使用同一编译/执行引擎比对before/after。测试默认跳过私有语料，91项公开构造边界始终运行。实际私有回放结果摘要在 [evidence](evidence)。
+这些是有限字节工作额度，不是通用CPU实时期限。实际49/52规则的近4MiB HTTP容量另设门禁。较早64KiB最低额度在与真实021引擎的冻结原文比较中引入13项检查错误及7项原拦截丢失，已作为拒绝候选保留；调整后这13项专项恢复检查及原拦截，仍必须通过完整跨版本对照和容量验证。
 
-## 验证与发布范围
+## 发布必须满足的独立门禁
 
-改规则前保存现网配置和K1源规则；本地原文/构造/完整回归、API与HTTP网关、SSE、审核故障放行、多图和容量场景、完整Go单元/存储集成、相关竞态、前端完整回归/lint/类型及构建均验证；规则与新前置逻辑另做两次独立无工具实际Codex CLI复核。出现实质问题则held，不能用服务active或模型作业排队代表已复核。
+- 固定最终源码完整Go单元、真实PostgreSQL/Redis集成、相关竞态、lint；前端3694项回归/类型/lint及构建。缺后端环境导致的skip须单列。
+- 1750条冻结原文/公开边界回放，以及1655条逐一验证body hash的真实021冻结预览对照。旧标签不是人口准确率或恶意真值；不得修改标签来通过回归。
+- 两份新鲜、独立、无工具的实际CLI代码复核均approve且issues为空；confidence只作审查证据，不是准确率。
+- 同一提交远端CI和Security成功，再打版本tag。正式镜像核版本/revision/digest后，重复隔离HTTP/链路、媒体、引用和容量验证；仅本机自建镜像通过不允许直接上生产。
+- 部署前重新保存现网快照，若策略漂移则停止覆写并重新核对。仅更新lanjie，读回保护与豁免，验证B→lanjie及良性JSON/SSE真实业务，再观察实际流量。
 
-正式发布须同一源码远端CI/安全扫描成功，再核正式镜像版本/提交并复验。只更新lanjie；重建前保存原启用B入口状态，健康恢复后核B→lanjie网络以及是否出现此次连接拒绝冷却。只能按原因、时间和原启用状态精确恢复，不启用原停用/库存账号，不改K1/F1/F5镜像。
+重启可令原启用B入口产生连接拒绝冷却。只恢复此次原因、时间及原active/schedulable状态均匹配的传输冷却，不启用原停用/库存账号，不清其他配额/限流。失败时按当前快照回滚并保持failure allow/豁免。K1本地/外部按池筛查属于后续kiro.rs任务，本变更没有实现或部署它。用户另行明确授权的三条K2外部池同步到K1及优先级调整有独立私有快照，不属于本镜像发布。
 
-隔离测试使用本机59480/59481/59483，独立PostgreSQL/Redis与业务/审核桩，不发送危险内容至官方上游：
+## 从公开仓库复现隔离验证
+
+使用独立项目、PostgreSQL/Redis、审核/业务桩，绝不向官方推理接口发送危险回归样本。端口59480/59481/59483由该隔离项目使用。
 
 ```sh
 docker build --build-arg VERSION=lanjie-rule-transfer-validation -t local/lanjie-rule-transfer:validation .
 cd openspec/changes/lanjie-k1-rule-transfer/tests
 export FRONT_TEST_IMAGE='需要验证的sub2api-b镜像'
-docker compose -p lanjie-rule-transfer-validation up -d
 python3 prepare_fixtures.py
+docker compose -p lanjie-rule-transfer-validation up -d
 python3 verify_migration.py
 python3 verify_chain.py
 python3 verify_large_media.py
@@ -59,62 +69,25 @@ python3 verify_image_current_http.py
 docker compose -p lanjie-rule-transfer-validation down
 ```
 
-## 持续监察已经落地
+`prepare_fixtures.py`只复制公开52规则和91构造样本，不读取生产配置或私有原文。私有完整回放由`LANJIE_RULE_REPLAY_MANIFEST`显式提供，默认跳过私有语料；公开边界始终运行。`expected_observed=false`表示不要求观察命中，不能解释为已证明没有观察。
 
-`/root/ops/lanjie-k1-supervision-20261206/` 是持久后台入口。每60秒观察规则/故障实际处置、K1采集、账号状态、精确逐次上游与用户/中文分组/入口归因；10分钟间隔取样并做两次独立无工具AI复核，规则/语料变化或最长6小时执行两层完整标签集回放。无任务截止时间。已有K1采集/AI/review保持运行。
+## 持续监察、证据和参考路径
 
-新单元：`lanjie-k1-interception-watch.service`、`lanjie-k1-content-review.timer`、`lanjie-k1-rule-replay.timer`。监察器只写本地证据，不自动改规则、标签、账号或会话。缺原文、截断、媒体未见、身份链未闭合时明确unknown；不把上游拒答当恶意真值。最新报告 `持续监察最新报告.md`，AI与全回归状态在data目录，均仅root可读。
+持续范围仅lanjie/K1。每60秒检查规则/故障处置/账号和新同步池状态、采集、精确请求及逐次账号归因；10分钟AI双复核，规则/语料变化或最长6小时做完整回放。缺原文、截断、媒体未覆盖或身份未闭合时保留unknown；不因上游拒绝认定恶意，不整用户封禁，不自动启停账号。原采集/原AI及监察保持运行，独立监察只写本地证据。
 
-新开K2采集session已按用户范围收窄要求停止并保留归档，业务放行未改；没有停止其他owner的采集。交接回写：`/root/ops/lanjie-k1-k2-supervision-20261206T0320Z/仅lanjie与K1持续监察接续回执.md`。
+| 项目 | 仓库或路径 |
+|---|---|
+| 目标仓库/分支 | [yyssp/sub2api-kiro](https://github.com/yyssp/sub2api-kiro)，`2ue`；本地`/root/code/sub2pai-kiro` |
+| 公开规则/样本 | `backend/internal/service/testdata/moderation_k1_transfer_policy.json`、`moderation_k1_transfer_cases.json` |
+| 公开专项 | `content_moderation_current_user_gate_test.go`、`content_moderation_incomplete_test.go`、`content_moderation_media_reference_test.go` |
+| 逐轮拒绝历史 | [implementation-validation-history](evidence/implementation-validation-history.md)，原始收据/失败日志在私有ops |
+| 全部构建/回放/独立复核/回滚 | `/root/ops/lanjie-022-rule-transfer-20261206/` |
+| 生产编排 | `/root/docker-compose/sub2api-lanjie/compose.json`，容器`sub2api-lanjie` |
+| 持续监察 | `/root/ops/lanjie-k1-supervision-20261206/`；`持续监察最新报告.md`及data内原始收据 |
+| 原文/原AI | `/root/ops/k1-rule-console/data/`；只按精确request/attempt ID归因 |
+| K1规则源 | `http://127.0.0.1:59137/api/admin/config/runtime`的requestScreening，原47规则hash `bf9141fb79c4281d64965ec1913c1b1d26f3556a05c33deca70fa74a19a5294e` |
+| kiro源码参考 | `/root/code/kiro.rs-screening-negation-20261204/src/anthropic/request_screening.rs`及`src/model/request_screening.rs`；源会话工作树不并发修改 |
+| 外部能力参考 | [2ue/jev-safety-gateway固定提交](https://github.com/2ue/jev-safety-gateway/tree/91d2c4446f4579aa36eb6b0ae5e71b781de1c5d8)，本地`/root/code/jev-safety-gateway` |
+| 021事故与稳定性修复 | [moderation-stability](../moderation-stability/README.md) |
 
-## 路径与参考
-
-目标仓库 [yyssp/sub2api-kiro](https://github.com/yyssp/sub2api-kiro)，本地 `/root/code/sub2pai-kiro`。021事故修复和线上边界见 [moderation-stability](../moderation-stability/README.md)。原始外部能力参考 [2ue/jev-safety-gateway固定提交](https://github.com/2ue/jev-safety-gateway/tree/91d2c4446f4579aa36eb6b0ae5e71b781de1c5d8)，本地 `/root/code/jev-safety-gateway`。
-
-K1规则源是实际 `GET http://127.0.0.1:59137/api/admin/config/runtime` 的 `requestScreening`，迁移前hash `bf9141fb79c4281d64965ec1913c1b1d26f3556a05c33deca70fa74a19a5294e`。参考实现 `/root/code/kiro.rs-screening-negation-20261204/src/anthropic/request_screening.rs` 及 `src/model/request_screening.rs`；不修改源会话的kiro.rs工作树。已有原文/AI复核与精确请求证据在 `/root/ops/k1-rule-console/data/`。
-
-本轮全部构建、测试、独立复核、失败阶段和回滚材料 `/root/ops/lanjie-022-rule-transfer-20261206/`。生产编排 `/root/docker-compose/sub2api-lanjie/compose.json`，容器`sub2api-lanjie`。未知/审核故障放行必然保留部分请求触达上游的可能，不能保证不掉Claude模型；规则迁移不能转移官方撤权决定，也不能替代K1的上游拒绝停止重试和会话事件证据。
-
-独立第四版复核还发现“旧关键词确定命中被高级扫描失败提前放行”和“已取得观察命中在故障日志丢失”。后续修复让旧关键词确定结果保持优先级，错误日志保留经脱敏和截断标记的规则ID/来源/命中位置。最终调用层回归同时覆盖缓存复用、Protection开关和两种故障策略；这些修复后必须重新独立复核，不能把前一轮拒绝当通过。
-
-后续独立复核指出共享字面量索引必须按动作隔离，避免新增observe词语影响既有block预算。最终block/observe各自编译索引，保留接近4MiB的单个观察词差分，以及构造合法80条件基线在有/无观察规则时system确定风险必须持续拦截的最终调用矩阵。最终发布须新一轮复核批准这一实现。
-
-最终极端边界还补齐：消息列表截断时禁止用已读前缀推断当前用户；旧关键词例外超限时保留无例外关键词的已确认命中；线性候选词匹配器按动作和规则隔离预筛选，避免多候选重复字节计费。Messages/Responses/Gemini截断、关键词顺序/缓存/保护开关/两类故障策略与近4MiB单词差分的最终专项回归通过。原有失败版和独立拒绝收据都留存；以最终固定源码的复核、CI及正式镜像验证为准。
-
-最近历史规则还要求整份历史来源提取完整：数量/字节/节点限制若可能隐藏更新任务，停止从已读前缀推断最近任务，按故障策略处理；独立system/current_user确定证据保留。新增4097历史/4MiB/节点边界覆盖Messages、Chat、Responses与Gemini，历史序列和原标签均保留。既有来源上限单测改为断言不完整标记，避免保留无法确定身份的前缀。完整单元旧轮唯一该断言失败已记录，必须在最终源码完整重跑。
-
-最终任务身份回归新增纯图片用户任务：媒体只保留空文本任务边界，不读取图片字节做词语匹配，工具结果仍不冒充新用户任务；最近历史不会跳过新的媒体任务。旧关键词例外按词隔离错误并继续查其他词，两个词都有例外的前词超限反例也保留；会话资格只取真实Hit/Blocked，不因无关观察错误清零。以上新增回归通过，随后仍需完整固定版本复核与发布门禁。
-
-独立复核继续覆盖文件任务、精确耗尽预算和预览不完整：`input_file`/`file`/音视频类型均仅作为任务身份边界；每类scope单独有界扫描额度，恰好耗尽current_user预算不妨碍system确定证据；预览详情合并后以运行时旧关键词证明决定Blocked，检查失败时不能由部分命中重新变成违规。新增具体反例回归通过15.475s。总额度现为最多5类scope×各动作256MiB，另有有界门控/旧关键词预算；不是请求CPU时间保证。
-
-扫描预算最终按规则ID在所有来源间累计、每条规则独立256MiB；最多64规则，故规则扫描字节额度上限16GiB，另有有限预筛选/输入/门控开销。旧关键词例外按关键词独立256MiB、受例外总数256/条件总数512限制。这个选择用于隔离复杂规则和关键词检查故障，并保留其他可检查证据；不是实时CPU期限。必须记录最大配置的资源验证，不能把有限额度描述成请求总耗时保证。原预算矩阵改用单条规则自身可达上限的4MiB输入，避免依赖多条规则互相消耗预算。第十一轮一位独立复核超时600秒，另一位拒绝共享预算，均按held保留而非通过。
-
-最终当前任务门控预算也按规则隔离，新增8×16个未命中门控后仍能检查真正续写门控的2MiB反例（并验证调换顺序）。为降低实际近4MiB运维策略检查耗时，必需字面量改成单次自动机扫描得到精确成员集合；各规则/条件只查集合，后缀状态每个仅访问一次，保留原legacy Match优先级与Unicode契约。性能补测曾在52规则完整观察信号场景测到5.3509秒而held，原失败日志保留；新逻辑必须重新通过相同HTTP容量检查后发布。
-
-用户补充大图片不能受4MiB业务请求限制。核对业务多模态入口默认256MiB接收，4MiB是抽取文本额度；语义审核原始JSON16MiB能力边界超出时按failure allow记录，绝不当完整审核。管理预览原来连原始JSON也限4MiB，现分成32MiB JSON/4MiB纯文本；8MiB和20MiB图片旁带安全/明确风险文本的本地回归通过，图片字节不计文本。官方图片格式/像素/单图限制仍是独立上游能力，隔离合成载荷只验证本地链路。近4MiB实际HTTP容量补测修复后10项均低于5秒，最终候选完整观察约2.3419秒，原慢测失败留档。
-
-当前任务门控的OR条件也按确定证据优先：单个word条件候选超限后继续检查其他OR条件，另一项明确命中可满足门控；仅没有确定命中时保留检查未完成。条件顺序交换与纯失败对照回归通过1.994s。前一版一位独立复核批准但另一位找到该实质反例，前版仍未发布；以修复后的新复核为准。
-
-后续独立证据保留边界：普通OR条件候选失败继续检查其他条件，例外/NOT未完成不证明违规；同一规则的不同来源使用独立有限额度，单来源额度为min(256MiB,max(64KiB,64×文本字节))，来源总文本/数量仍有上限。Base64每段成功解码立即加入受限视图，后段失败返回已有视图和错误，local/legacy可保留已确认明文风险；旧关键词例外长度门禁不能覆盖plain关键词已经确认的证据。相关具体反例及纯失败对照留存。
-
-最终独立求证还按单位和OR分支隔离：某句/段的例外、NOT或all检查失败只令该单位未知，后续独立单位继续；普通OR每个条件拥有独立余量，长空白前缀导致正则重叠预算耗尽时不再饿死另一确定分支。失败单位不产生违规，后续真实命中保留。预算矩阵使用实际重叠正则单元超限反例，system证据校验只看非豁免block命中，避免将第一条豁免说明误当违规证据。
-
-解码器还需对称处理坏片段在前：超长片段记录encoded_text_limit后跳过该片段，在原长度/片段/解码总量边界内继续后续独立片段，返回已有view和error。两种顺序风险/安全对照及故障矩阵回归通过17.063s。观察构造样本`expected_observed=false`仅表示不要求特定观察命中，不表示已证明无观察命中；宽泛引用/否定仍可作observe，不处罚。只有true项强制检查观察证据，公开报告不将false解释成未命中证明。
-
-解码视图容量也按单片段隔离：大段放不进剩余额度时记decoded_text_limit并继续尝试可容纳的小片段，保留2MiB视图/256KiB单段/24段/3轮上限；不在已宣告的能力之外保证完整性。新增多个192KiB明文编码段占满视图前后的小风险/安全段顺序回归与副作用对照，避免视图容量失败吞掉剩余可求证证据。
-
-Gemini媒体能力预检统一识别inlineData/inline_data/fileData/file_data及mimeType/mime_type混用：非image附件都标记unsupported_media_input，未知MIME不假装图片审核成功；故障allow/block保持，独立明确文本命中仍优先。媒体失败矩阵使用keyword_and_api路径，keyword_only本来明确不调用语义/媒体审查，其允许行为保持。
-
-第二十一轮两位独立复核均拒绝发布，发现两个具体边界：Responses的未解析`item_reference`不能被静默当作完整历史；工具调用参数中的`type=file/audio/document`不能当真实附件。后续修复保留未解析引用的不完整标记，禁止从引用之前借用当前任务或确认最近历史，独立system/已确认文本证据仍可拦截；媒体预检只沿请求信封和真实内容字段遍历，跳过工具参数，但实际tool_result附件和Gemini多模态结果仍判不完整。新增真实审核桩计数验证正常工具请求走完整审核及缓存，另覆盖引用前后位置、两种故障策略、缓存/非缓存、无处罚/无风险哈希和实际49/52条策略；初版测试缺少OpenAI provider及误用Chat入口的instructions已纠正，失败日志留存。第二十一轮通过的完整测试不替代修复后固定源码的全量门禁。
-
-第二十二轮复核再指出两处真实边界并维持未发布：引用位于明确当前用户任务之前时，不能污染只检查current_user的完整性；Responses/CodexMemory结构化function_call_output等结果数组内文件仍需能力预检。后续按选区区分：只看current_user且已有引用后的明确任务可正常完整审核，依赖历史或引用在当前之后仍未知；只对明确的工具输出类型增加output内容遍历，调用参数仍不当附件。新增49/52策略及无规则的真实审核/缓存计数、五种工具输出容器/两协议/两故障策略/缓存/独立证据与副作用回归。v22本地lint曾因环境缺缓存目录、Go工具链不匹配及受限进程被杀而未完成，全部保持held，绝不把空日志当成功；最终源码须重新通过检查。
-
-第二十三轮主审批准、另一位指出audio_url/input_video未纳入媒体能力预检，整轮仍held。后续将任务身份与媒体能力共用同一类型表，图像三类仍交原审核图像能力处理，其余媒体明确不完整；新增九类非图像媒体的直接/结构化输出与真实审核桩零调用、缓存/故障矩阵，并扩展五类工具输出的文件/audio_url/input_video独立证据与副作用验证。额外16项HTTP验证实际工具参数正常审核/缓存与引用身份，正式镜像也必须重复。原拒绝收据完整保留，最终源码必须重跑复核及全部门禁。
-
-第二十四轮两份独立复核仍拒绝：媒体预检没有遵守文本选区，且只选tool_names时未解析引用未记录不完整。后续把媒体能力与图片集合接入同一来源提取器的可选检查模式；本地词法规则保持原文本合同。current_user不因历史/工具附件失败，user_context包含历史媒体，with_tools再包含工具结果；Gemini函数结果真实附件与普通任务分开，调用参数仍不当附件。支持图片也按同一选区收集，重复图片先去重、17张不同图片明确超限。Responses/CodexMemory未解析引用对历史、工具名/结果来源标记不完整；后置明确current_user和显式顶层instructions各自独立，不把未知历史污染其来源。新增五协议×三位置×三选区×两故障策略×缓存与KeywordScan复用真实审核桩，以及非用户引用block/observe、独立证明与无副作用、图片选区/去重回归。最初附件测试夹具误用协议/未选with_tools及过宽system引用标记导致原49/52当前任务测试失败，均修正并留存失败日志；最终必须新一轮代码复核和全量检查，不能使用第二十四轮已通过的36041项单元/18819项集成代替修复后检查。
-
-第二十五轮两份复核分别发现system引用来源仍未知、previous_response_id隐藏任务及原生mcp_call名字/输出遗漏，继续未发布。后续所有所选对话来源对未解析引用保留未知（包括system）；顶层instructions的独立证明仍可拦截，但不能代表隐藏system消息已全部检查。修正之前49/52规则“所有来源完整”的测试假设：实际策略含system规则，故未知引用下按故障策略；真正仅选current_user的规则/语义审核仍在明确新任务后执行。新增服务端previous_response_id/conversation、压缩/加密上下文及未知项目类型的选区完整性矩阵；字符串input的明确当前任务同样独立，其他隐藏来源未知。原生mcp_call/mcp_approval_request工具名及mcp_call实际output进入相应来源，arguments始终不充当任务/附件；legacy关键词仍排除工具结果，只补原生工具名。真实审核桩验证with_tools确实收到MCP输出及缓存。所引用批准或完整测试均须绑定这一最终实现，前轮通过不能替代。
-
-第二十六轮复核继续held：CodexMemory纯图片当前任务因空文本legacy回退混入历史；已知加密reasoning被错误当任意隐藏消息；Gemini cachedContent/cached_content及Responses prompt.id未纳入范围未知。后续仅非会话端点保留legacy文本回退，会话纯图片允许图片独立审核；已知reasoning保留助手身份、排除其不透明内容，compaction和未知item仍按真实未知处理；缓存/模板参照选中的system/history/tools来源报告不完整，明确当前任务独立。新增49/52策略纯图片+旧风险/超长Base64/工具名真实审核桩、缓存与KeywordScan、五类上下文引用及Gemini缓存选区、完整显式历史后加密reasoning续轮回归。最初Gemini system-only提前返回遗漏未知标记被新增回归抓到并修复；最终专项通过19.434秒。所有轮次失败和拒绝记录保留，未tag未部署，必须以修复后的完整测试、两份全新复核和正式镜像验证为准。
-
-第二十七轮两位指出已知原生web_search_call/file_search_call等助手工具被错当任意引用；尾引用时更早已确定历史被一并丢弃；System One扩展字段input/messages可抢占完整协议提取，仍拒绝发布。后续显式区分原生调用/结果与opaque引用，提取固定工具身份及实际results/outputs/stdout/stderr/logs，参数不当任务或附件；尾引用仍未知最近任务，但保留在另一个明确用户任务之前的确定历史；System One始终使用完整questions/state/扩展字段提取。computer_screenshot与图片能力同步。新增原生14类×双协议×前后位置×故障/缓存矩阵，独立当前风险与工具结果证明、历史block/latest-only对照和System One真实审核。大矩阵初版沿用启动永久后台worker的通用测试helper而触及8GiB测试容器限制，失败保留；改成只运行真实同步审核的独立HTTP桩实例，并复用相同配置的服务，保留全部224组合/448请求断言，完整专项由215.094秒降至32.964秒。生产代码没有因测试优化放松。新增公开HTTP脚本与prepare_fixtures可从仓库直接准备52规则/91边界，忽略生成密钥/结果；私有原文不入仓库。修复后仍须重新完整复核、全量检查及正式镜像验证，未提前发布。
+服务单元：`lanjie-k1-interception-watch.service`、`lanjie-k1-content-review.timer`、`lanjie-k1-rule-replay.timer`。B侧未发现启用直连K1入口，不证明所有客户端或内部路径都必经lanjie。故障/未知放行会保留部分请求触达上游的可能，不能保证Claude模型不被官方撤权。
