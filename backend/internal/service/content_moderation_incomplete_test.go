@@ -2446,7 +2446,7 @@ func TestLocalRulesOriginalWordExceptionBoundaryIsStable(t *testing.T) {
 }
 
 func TestLocalRulesFiniteFutureExceptionStartsNearExistingProof(t *testing.T) {
-	for _, pattern := range []string{`A{1000}SAFE LEGACY_RISK`, `(?:A{500}){2}SAFE LEGACY_RISK`, `甲{1000}SAFE LEGACY_RISK`} {
+	for _, pattern := range []string{`A{1000}SAFE LEGACY_RISK`, `(?:A{500}){2}SAFE LEGACY_RISK`, `甲{1000}SAFE LEGACY_RISK`, strings.Repeat(`A{1000}`, 5) + `SAFE LEGACY_RISK`, strings.Repeat(`A{1000}`, 8) + `SAFE LEGACY_RISK`} {
 		prefix := "A"
 		if strings.Contains(pattern, "甲") {
 			prefix = "甲"
@@ -2500,5 +2500,26 @@ func TestLocalRulesOverlapPrunesOnlyImpossibleAbsoluteBranches(t *testing.T) {
 		for _, text := range []string{"xBEGIN last END SAFE", "x\nBEGIN last END SAFE", "xSAFE", "xS much E", "éBEGIN END", "xSTART", "xBEGIN\nEND"} {
 			require.Equal(t, original.FindStringIndex(text), c.overlap.FindStringIndex(text), pattern+"/"+text)
 		}
+	}
+}
+
+func TestLocalRulesReverseFutureFrontierDoesNotRestartInsideRaw(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, raw string
+		possible     bool
+	}{
+		{`SAFE TOK$`, "SAFE TOK junk", false},
+		{`TOK[\s\S]*END$`, "TOK junk", true},
+		{`(?:SAFE TOK|TOK[\s\S]*END)$`, "TOK junk", true},
+		{`(?m)^TOK[\s\S]*END$`, "head\nTOK junk", true},
+		{`\ATOK[\s\S]*END$`, "head TOK junk", false},
+		{`A{1000}SAFE TOK.+END`, strings.Repeat("A", 1000) + "SAFE TOK ", true},
+		{`\bTOK[\s\S]*END$`, "xTOK junk", false},
+		{`\BTOK[\s\S]*END$`, "xTOK junk", true},
+	} {
+		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: tc.pattern})
+		require.NoError(t, err)
+		budget := maxLocalRuleScanBytes
+		require.Equal(t, tc.possible, c.mayExtendOriginalPrefix(tc.raw, strings.Index(tc.raw, "TOK"), &budget), tc.pattern+"/"+tc.raw)
 	}
 }

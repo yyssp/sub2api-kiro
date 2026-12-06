@@ -125,6 +125,7 @@ type localCondition struct {
 	literalMatcher  *contentModerationKeywordMatcher
 	absoluteStart   bool
 	program         *syntax.Prog
+	reverse         [][]uint32
 }
 type compiledLocalRule struct {
 	definition                  LocalContentRule
@@ -171,7 +172,13 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	if err != nil {
 		return localCondition{}, fmt.Errorf("正则无效: %w", err)
 	}
-	program, err := syntax.Compile(tree.Simplify())
+	// Compile simplifies in place and expands bounded repeats. Keep the
+	// original compact AST for width/anchor analysis and overlap serialization.
+	programTree, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return localCondition{}, fmt.Errorf("正则无效: %w", err)
+	}
+	program, err := syntax.Compile(programTree.Simplify())
 	if err != nil || len(program.Inst) > 8192 {
 		return localCondition{}, fmt.Errorf("正则编译复杂度超过上限")
 	}
@@ -185,13 +192,13 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	// Later starting positions cannot satisfy an absolute BeginText in any
 	// branch. Remove only those impossible paths for the overlap probe; the
 	// original regex and its normal branch priority remain unchanged.
-	overlapTree := localRegexWithoutBeginText(tree).Simplify()
+	overlapTree := localRegexWithoutBeginText(tree)
 	overlap, err := regexp.Compile(`\A(?s:.)` + "(?:" + overlapTree.String() + ")")
 	if err != nil {
 		return localCondition{}, err
 	}
 	required := localRequiredLiterals(tree)
-	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program}, nil
+	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program)}, nil
 }
 
 func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
@@ -270,104 +277,124 @@ func (e *localRuleEngine) legacyRawProofIndependent(keyword, text string, span l
 	return true
 }
 
-// This is an over-approximation of future coverage, not another matcher:
-// all regex branches remain possible regardless of their normal priority.
-// A false result proves no future suffix can complete a match starting before
-// the existing proof. Unsupported state or exhausted work always stays unknown.
+func localRegexReverseEdges(program *syntax.Prog) [][]uint32 {
+	reverse := make([][]uint32, len(program.Inst))
+	for pc, instruction := range program.Inst {
+		targets := []uint32{}
+		switch instruction.Op {
+		case syntax.InstAlt, syntax.InstAltMatch:
+			targets = append(targets, instruction.Out, instruction.Arg)
+		case syntax.InstCapture, syntax.InstNop, syntax.InstEmptyWidth, syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
+			targets = append(targets, instruction.Out)
+		}
+		for _, target := range targets {
+			if int(target) < len(reverse) {
+				reverse[target] = append(reverse[target], uint32(pc))
+			}
+		}
+	}
+	return reverse
+}
+
+// Work backwards from the unknown suffix frontier. Every program counter is
+// initially possible, including Match (an empty suffix); this over-approximates
+// every future suffix. No new frontier is introduced inside the known text.
+// Reaching Start before the proof means future coverage may exist. Only an
+// exhausted set of paths proves independence; uncertain work stays unknown.
 func (c localCondition) mayExtendOriginalPrefix(raw string, latestStart int, budget *int) bool {
-	if c.program == nil || len(raw) > maxLocalRuleTextBytes || latestStart < 0 || latestStart > len(raw) || !utf8.ValidString(raw) {
+	if c.program == nil || len(c.reverse) != len(c.program.Inst) || len(raw) > maxLocalRuleTextBytes || latestStart < 0 || latestStart > len(raw) || !utf8.ValidString(raw) {
 		return true
 	}
 	program := c.program
-	active, next, work := []uint32{}, []uint32{}, []uint32{}
-	visited := make([]uint32, len(program.Inst))
-	generation := uint32(0)
-	previous := rune(-1)
-	position := 0
+	lower := 0
 	if c.maxBytes < maxLocalRuleTextBytes {
-		// A match covering the existing proof must begin close enough to it.
-		// Earlier raw text cannot contribute even if a future suffix appears.
-		position = max(0, latestStart-c.maxBytes)
-		for position > 0 && !utf8.RuneStart(raw[position]) {
-			position--
-		}
-		if position > 0 {
-			previous, _ = utf8.DecodeLastRuneInString(raw[:position])
+		lower = max(0, latestStart-c.maxBytes)
+		for lower > 0 && !utf8.RuneStart(raw[lower]) {
+			lower--
 		}
 	}
-	for {
-		following, width := rune(-1), 0
+	active := make([]uint32, len(program.Inst))
+	for i := range active {
+		active[i] = uint32(i)
+	}
+	next, work, closure := []uint32{}, []uint32{}, []uint32{}
+	visited := make([]uint32, len(program.Inst))
+	generation := uint32(0)
+	for position := len(raw); ; {
+		previous, following := rune(-1), rune(-1)
+		previousWidth := 0
+		if position > 0 {
+			previous, previousWidth = utf8.DecodeLastRuneInString(raw[:position])
+		}
 		if position < len(raw) {
-			following, width = utf8.DecodeRuneInString(raw[position:])
+			following, _ = utf8.DecodeRuneInString(raw[position:])
 		}
-		work = append(work[:0], active...)
-		validStart := c.definition.Type != "word" || position == 0 || !localWordRune(previous)
-		if position <= latestStart && validStart && (c.definition.Type != "exact" || position == 0) {
-			work = append(work, uint32(program.Start))
-		}
-		next = next[:0]
-		generation++
 		context := syntax.EmptyOpContext(previous, following)
+		work = append(work[:0], active...)
+		closure = closure[:0]
+		generation++
 		for len(work) > 0 {
 			pc := work[len(work)-1]
 			work = work[:len(work)-1]
-			if int(pc) >= len(program.Inst) {
+			if int(pc) >= len(program.Inst) || budget == nil || *budget < utf8.UTFMax {
 				return true
 			}
 			if visited[pc] == generation {
 				continue
 			}
-			if budget == nil || *budget < utf8.UTFMax {
-				return true
-			}
-			*budget -= utf8.UTFMax
 			visited[pc] = generation
-			instruction := &program.Inst[pc]
-			switch instruction.Op {
-			case syntax.InstFail:
-			case syntax.InstAlt, syntax.InstAltMatch:
-				work = append(work, instruction.Out, instruction.Arg)
-			case syntax.InstCapture, syntax.InstNop:
-				work = append(work, instruction.Out)
-			case syntax.InstEmptyWidth:
-				required := syntax.EmptyOp(instruction.Arg)
-				// At this frontier the next rune is unknown, not necessarily EOF.
-				if position == len(raw) || required&context == required {
-					work = append(work, instruction.Out)
-				}
-			case syntax.InstMatch:
-				if position == len(raw) {
+			*budget -= utf8.UTFMax
+			closure = append(closure, pc)
+			for _, predecessor := range c.reverse[pc] {
+				instruction := &program.Inst[predecessor]
+				switch instruction.Op {
+				case syntax.InstAlt, syntax.InstAltMatch, syntax.InstCapture, syntax.InstNop:
+					work = append(work, predecessor)
+				case syntax.InstEmptyWidth:
+					required := syntax.EmptyOp(instruction.Arg)
+					if position == len(raw) || required&context == required {
+						work = append(work, predecessor)
+					}
+				case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
+				default:
 					return true
 				}
-			case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
-				if position == len(raw) {
+			}
+		}
+		validStart := c.definition.Type != "word" || position == 0 || !localWordRune(previous)
+		if position <= latestStart && validStart && (c.definition.Type != "exact" || position == 0) && visited[program.Start] == generation {
+			return true
+		}
+		if position <= lower {
+			return false
+		}
+		next = next[:0]
+		for _, pc := range closure {
+			for _, predecessor := range c.reverse[pc] {
+				if *budget < utf8.UTFMax {
 					return true
 				}
+				*budget -= utf8.UTFMax
+				instruction := &program.Inst[predecessor]
 				matches := false
 				switch instruction.Op {
 				case syntax.InstRune, syntax.InstRune1:
-					matches = instruction.MatchRune(following)
+					matches = instruction.MatchRune(previous)
 				case syntax.InstRuneAny:
 					matches = true
 				case syntax.InstRuneAnyNotNL:
-					matches = following != '\n'
+					matches = previous != '\n'
 				}
 				if matches {
-					next = append(next, instruction.Out)
+					next = append(next, predecessor)
 				}
-			default:
-				return true
 			}
 		}
-		if position == len(raw) {
-			return false
-		}
-		if len(next) == 0 && position >= latestStart {
+		if len(next) == 0 {
 			return false
 		}
 		active, next = next, active[:0]
-		previous = following
-		position += width
+		position -= previousWidth
 	}
 }
 

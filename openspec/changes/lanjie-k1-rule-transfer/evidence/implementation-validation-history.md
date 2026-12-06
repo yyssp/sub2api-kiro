@@ -260,3 +260,12 @@ v48双复核仍拒绝：有限重复例外从无关300KiB前缀启动状态导�
 v49对有限最大宽度条件从proof.start-maxBytes以内候选起点推进（比严格必要范围更宽），UTF8向左回退并恢复真实previous rune，保留空宽/Unicode/行边界原语境；无限或cap宽度仍按原预算未知。独立只读大重复/Unicode/锚定及1960性质对照通过，首轮有限宽度专项98.956秒通过。
 
 重叠探测用单独syntax树把不可能满足的BeginText路径替为NoMatch，显式折叠Concat/Alternate/量词等不可达分支，原正向regex及默认分支顺序保持。只对后续起点使用缩减树和其宽度计账；BeginLine、无锚分支仍保留。首轮仅调用Simplify没有消除不可达Concat，目标测试实际失败，独立审查准确指出；显式消除后，混合例外实际覆盖/末尾独立proof、overlapMaxBytes==16及原overlap匹配等价对照0.456秒通过，失败日志保留。完整独立复核、全部发布门禁重新绑定当前提交；实际HTTP两类各增6组合，合计451项。
+
+
+### 2026-12-06 v50 候选：从未知后缀边界逆推可延伸状态
+
+v49双复核给出5000/8000重复长有限例外，正向NFA即使裁剪仍可能耗尽辅助预算；本版改为从原文EOF未知后缀边界逆推。初始所有program PC为可能（含Match代表空suffix），只在该边界初始化；逆Rune消费实际前一rune、逆epsilon保留所有分支，仅EOF放宽未知EmptyWidth，内部使用完整原文前后文。只有在proof.start之前可达program.Start且符合word左界/exact起点才possible；无可达路径才证明未来不能覆盖。资源/UTF8/程序未知仍unknown；不在原文内部重新生成Match。有限起点下界仍保留。独立1960性质+5000/8000/Unicode/OR/真实未来suffix/boundary对照通过，大重复缺SAFE的独立辅助检查约0.3–0.4ms且预算保留，限这些构造不作CPU总期限保证。
+
+另外v49完整冻结回放及生产推荐规则HTTP实际发现，syntax.Compile(tree.Simplify())会展开/改写AST，随后String重序列化供overlap编译造成合法旧规则嵌套深度超限。v50以单独Parse的tree作program简化编译，保留原紧凑AST用于宽度/锚定与overlap文本；overlap缩减不再调用会展开重复的Simplify。新增/旧原锚、混合锚定、性质、原文、5000/8000及未来真正可延伸专项完整通过466.537秒（含大量实际完整例外扫描）；先前小范围目标105.913秒通过。单独debug测试与父同容器生命周期结束后exit137，保留为未完成诊断，不冒充独立成功。此前compact AST专项79.239秒通过。原文标签和budget上限未提高。
+
+HTTP补两个长repeat×failure×0/49/52组合12项，完整463项；仍需当前源码完整测试、完整双审、冻结回放、CI/Security、正式镜像与实际链路全门禁，未经通过不发布。
