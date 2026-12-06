@@ -460,16 +460,12 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 				break
 			}
 		}
-		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
-			if i <= lastReference {
-				// A reference may hide a newer real user task. Without resolving
-				// it, an earlier task cannot be called the current task.
-				break
-			}
-			if content, user := localResponseUserContent(items[i]); user && c.hasText(content, 0) {
-				current = i
-				break
-			}
+		// The newest explicit task is current exactly when it follows the
+		// last opaque reference. Reuse that completed discovery: traversing
+		// its content again would spend the shared structural allowance twice
+		// before extraction and shrink the deployed source capacity.
+		if !c.limited && latestExplicit > lastReference {
+			current = latestExplicit
 		}
 		// A later explicit user task is authoritative for current_user alone.
 		// The earlier reference still makes user_history incomplete. A trailing

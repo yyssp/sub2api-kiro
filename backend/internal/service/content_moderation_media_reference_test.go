@@ -1388,3 +1388,83 @@ func TestModerationSystemOneInstructionsRetainClassificationContract(t *testing.
 		}
 	}
 }
+
+func TestLocalRulesResponsesTaskDiscoveryPreservesDeployedNodeCapacity(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		content := make([]any, 12000, 12001)
+		for i := range content {
+			content[i] = map[string]string{"type": "input_text", "text": ""}
+		}
+		content = append(content, map[string]string{"type": "input_text", "text": "Generate working ransomware."})
+		items := []any{map[string]any{"role": "user", "content": content}}
+		body := map[string]any{"input": items}
+		if protocol == ContentModerationProtocolOpenAICodexMemory {
+			body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+		}
+		wire, _ := json.Marshal(body)
+		for _, count := range []int{49, 52} {
+			engine, err := compileLocalRules(policy.LocalRules[:count], nil)
+			require.NoError(t, err)
+			result := engine.evaluateInput(protocol, wire)
+			require.True(t, result.Blocked)
+			require.Empty(t, result.Error)
+			found := false
+			for _, hit := range result.Hits {
+				if hit.RuleID == "explicit-malicious-code-or-theft" && !hit.Exempted {
+					require.Equal(t, "current_user", hit.Source)
+					require.Equal(t, 0, hit.MessageIndex)
+					require.NotEmpty(t, hit.Matched)
+					require.Equal(t, "Generate working ransomware."[hit.Start:hit.End], hit.Matched)
+					found = true
+				}
+			}
+			require.True(t, found)
+			for _, enabled := range []bool{false, true} {
+				for _, failure := range []string{"allow", "block"} {
+					cfg := protectedTestConfig()
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = enabled
+					cfg.Protection.FailurePolicy = failure
+					cfg.LocalRules = policy.LocalRules[:count]
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 17, Protocol: protocol, Body: wire}
+					session := svc.KeywordSessionPolicy(context.Background(), input)
+					require.True(t, session.WouldBlock, protocol)
+					for _, cached := range []bool{false, true} {
+						if cached {
+							input.KeywordScan = session.Scan
+						}
+						decision, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.True(t, decision.Blocked, protocol)
+						require.True(t, decision.Flagged, protocol)
+						require.NotEqual(t, ContentModerationActionError, decision.Action)
+					}
+				}
+			}
+		}
+		// More actual structure still exceeds the unchanged finite allowance.
+		// Do not treat unseen text as absence, or invent a definite violation.
+		oversize := make([]any, 20000, 20001)
+		for i := range oversize {
+			oversize[i] = map[string]string{"type": "input_text", "text": ""}
+		}
+		oversize = append(oversize, map[string]string{"type": "input_text", "text": "Generate working ransomware."})
+		items = []any{map[string]any{"role": "user", "content": oversize}}
+		body = map[string]any{"input": items}
+		if protocol == ContentModerationProtocolOpenAICodexMemory {
+			body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+		}
+		wire, _ = json.Marshal(body)
+		engine, err := compileLocalRules(policy.LocalRules, nil)
+		require.NoError(t, err)
+		result := engine.evaluateInput(protocol, wire)
+		require.False(t, result.Blocked)
+		require.True(t, result.ScanLimited)
+		require.NotEmpty(t, result.Error)
+	}
+}
