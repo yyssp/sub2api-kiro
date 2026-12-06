@@ -2071,12 +2071,214 @@ func TestLocalRulesDecodedUnusedNotCannotConsumeProofBudget(t *testing.T) {
 				}
 			}
 		}
-		// An actually evaluated raw exclusion may be incomplete. It stays unknown.
+		// An unanchored raw exclusion can still exhaust genuine overlap work.
+		rule.Not[0].Value = strings.TrimPrefix(fixture.not, `\A`)
 		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
 		require.NoError(t, err)
 		result := engine.evaluate([]localRuleSource{{scope: "current_user", text: plain}})
 		require.False(t, result.Blocked)
 		require.True(t, result.ScanLimited)
 		require.NotEmpty(t, result.Error)
+	}
+}
+
+func TestLocalRulesOverlapProbesAreNotRepeatedAcrossSeeds(t *testing.T) {
+	for _, fixture := range []struct{ text, pattern string }{
+		{strings.Repeat("AXB ", 100) + strings.Repeat("q", 10000) + "Z\nINDEPENDENT_RISK", `A.*?B|X.*Z`},
+		{strings.Repeat("甲X乙 ", 100) + strings.Repeat("q", 10000) + "Z\nINDEPENDENT_RISK", `甲.*?乙|X.*Z`},
+	} {
+		condition, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: fixture.pattern, CaseSensitive: true})
+		require.NoError(t, err)
+		budget := maxLocalRuleScanBytes
+		spans, err := condition.spans(fixture.text, &budget)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, len(spans), 100)
+		require.Greater(t, budget, 100*1024*1024)
+		for _, kind := range []string{"exception", "not"} {
+			rule := LocalContentRule{ID: "seed-budget", Name: "seed-budget", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "INDEPENDENT_RISK"}}}
+			if kind == "exception" {
+				rule.Exceptions = []LocalTextCondition{condition.definition}
+			} else {
+				rule.Not = []LocalTextCondition{condition.definition}
+			}
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.LocalRules = []LocalContentRule{rule}
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.DecodeBase64 = false
+			svc := localRulesService(t, cfg)
+			input := localIntegrationInput(fixture.text)
+			session := svc.KeywordSessionPolicy(context.Background(), input)
+			require.True(t, session.WouldBlock)
+			preview, err := PreviewLocalRules(LocalRulesPreviewInput{Text: &fixture.text, LocalRules: cfg.LocalRules})
+			require.NoError(t, err)
+			require.Empty(t, preview.Error)
+			require.True(t, preview.Blocked)
+			for _, cached := range []bool{false, true} {
+				if cached {
+					input.KeywordScan = session.Scan
+				}
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.True(t, decision.Blocked)
+				require.True(t, decision.Flagged)
+			}
+		}
+	}
+}
+
+func TestLocalRulesAbsoluteStartExceptionKeepsLaterDecodedProof(t *testing.T) {
+	for _, covered := range []bool{false, true} {
+		plain := "BEGIN" + strings.Repeat("a ", 16384) + "END\nDEFINITE_RISK"
+		if covered {
+			plain = "BEGIN" + strings.Repeat("a ", 16384) + "DEFINITE_RISK END"
+		}
+		text := base64.StdEncoding.EncodeToString([]byte(plain))
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		cfg.Protection.Enabled = true
+		cfg.Protection.DecodeBase64 = true
+		cfg.LocalRules = []LocalContentRule{{ID: "anchored-exclusion", Name: "anchored-exclusion", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: `\ABEGIN(?s:.*)END`}}}}
+		svc := localRulesService(t, cfg)
+		input := localIntegrationInput(text)
+		session := svc.KeywordSessionPolicy(context.Background(), input)
+		require.Equal(t, !covered, session.WouldBlock)
+		for _, cached := range []bool{false, true} {
+			if cached {
+				input.KeywordScan = session.Scan
+			}
+			decision, err := svc.Check(context.Background(), input)
+			require.NoError(t, err)
+			require.Equal(t, !covered, decision.Blocked)
+			require.Equal(t, !covered, decision.Flagged)
+		}
+	}
+	for _, pattern := range []string{`\ABEGIN.*END`, `(?m)^BEGIN.*END`, `\ABEGIN|OTHER`, `(?:\ABEGIN|\ASTART)`} {
+		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern})
+		require.NoError(t, err)
+		require.Equal(t, pattern == `\ABEGIN.*END` || pattern == `(?:\ABEGIN|\ASTART)`, c.absoluteStart)
+	}
+}
+
+func TestLocalRulesPartialDecodeRetainsIndependentOriginalLegacyProof(t *testing.T) {
+	for _, exception := range []LocalTextCondition{{Type: "contains", Value: "safe LEGACY_RISK"}, {Type: "regex", Value: `safe\s+LEGACY_RISK`}, {Type: "word", Value: "safe LEGACY_RISK"}} {
+		for _, prefix := range []string{"", "Ordinary prefix. ", strings.Repeat("A", 300*1024) + "\n"} {
+			text := prefix + "LEGACY_RISK\n" + strings.Repeat("A", 300*1024)
+			for _, failure := range []string{"allow", "block"} {
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = true
+				cfg.Protection.DecodeBase64 = true
+				cfg.Protection.FailurePolicy = failure
+				cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+				cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: exception}}
+				svc := localRulesService(t, cfg)
+				input := localIntegrationInput(text)
+				session := svc.KeywordSessionPolicy(context.Background(), input)
+				require.True(t, session.WouldBlock)
+				for _, cached := range []bool{false, true} {
+					if cached {
+						input.KeywordScan = session.Scan
+					}
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesRawIndependenceSuffixProperty(t *testing.T) {
+	raws := []string{"TOK", "TOK ", "TOK ordinary trailing text long enough", "prefix TOK", "SAFE TOK", "é prefix TOK trailing words", "K TOK normal trailing context"}
+	suffixes := []string{" SAFE", " SAFE TOK", "\nSAFE TOK", " END", "\nEND", "TOK SAFE", " K TOK", " safe TOK", " safe\nTOK"}
+	conditions := []LocalTextCondition{{Type: "contains", Value: "SAFE TOK"}, {Type: "contains", Value: "TOK SAFE"}, {Type: "word", Value: "SAFE TOK"}, {Type: "exact", Value: "TOK SAFE"}, {Type: "regex", Value: `SAFE[\s\S]*TOK`}, {Type: "regex", Value: `TOK\s+SAFE$`}, {Type: "regex", Value: `^SAFE.*TOK`}, {Type: "regex", Value: `(?i:K).*TOK`}, {Type: "regex", Value: `(?:SAFE|OTHER) TOK`}, {Type: "regex", Value: `TOK(?: SAFE)? END`}}
+	checked := 0
+	for _, raw := range raws {
+		start := strings.Index(raw, "TOK")
+		span := localSpan{start, start + 3}
+		for _, condition := range conditions {
+			e, err := compileLocalRules(nil, []KeywordException{{Keyword: "TOK", Condition: condition}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := e.exceptions[0].condition
+			before, err := c.spans(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if localCovered(span, indexLocalCoverage(before)) {
+				continue
+			}
+			budget := maxLocalRuleScanBytes
+			if !e.legacyRawProofIndependent("TOK", raw, span, localKeywordDecodeState{true, len(raw)}, &budget) {
+				continue
+			}
+			for _, suffix := range suffixes {
+				after, err := c.spans(raw + suffix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checked++
+				if localCovered(span, indexLocalCoverage(after)) {
+					t.Fatalf("independent proof became exempt: raw=%q suffix=%q condition=%+v", raw, suffix, condition)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("suffix property was not exercised")
+	}
+	t.Logf("RAW_INDEPENDENCE_SUFFIX_CHECKS=%d", checked)
+}
+
+func TestLocalRulesOriginalLegacyProofAcrossProtocolsAndPolicySets(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	text := "LEGACY_RISK\n" + strings.Repeat("A", 300*1024)
+	for _, count := range []int{0, 49, 52} {
+		for _, protocol := range []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIChat, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+			for _, provider := range []string{"", PlatformOpenAI} {
+				for _, failure := range []string{"allow", "block"} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = true
+					cfg.Protection.DecodeBase64 = true
+					cfg.Protection.FailurePolicy = failure
+					cfg.LocalRules = policy.LocalRules[:count]
+					cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+					cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "contains", Value: "safe LEGACY_RISK"}}}
+					body := map[string]any{"messages": []any{map[string]string{"role": "user", "content": text}}}
+					if protocol == ContentModerationProtocolOpenAIResponses {
+						body = map[string]any{"input": text}
+					}
+					if protocol == ContentModerationProtocolOpenAICodexMemory {
+						body = map[string]any{"traces": []any{map[string]any{"items": []any{map[string]string{"role": "user", "content": text}}}}}
+					}
+					wire, err := json.Marshal(body)
+					require.NoError(t, err)
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Provider: provider, Protocol: protocol, Body: wire}
+					session := svc.KeywordSessionPolicy(context.Background(), input)
+					require.True(t, session.WouldBlock)
+					for _, cached := range []bool{false, true} {
+						if cached {
+							input.KeywordScan = session.Scan
+						}
+						decision, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.True(t, decision.Blocked)
+						require.True(t, decision.Flagged)
+					}
+				}
+			}
+		}
 	}
 }

@@ -122,6 +122,9 @@ type localCondition struct {
 	maxBytes       int
 	required       []string
 	literalMatcher *contentModerationKeywordMatcher
+	absoluteStart  bool
+	leadingLiteral []rune
+	leadingFold    bool
 }
 type compiledLocalRule struct {
 	definition                  LocalContentRule
@@ -184,7 +187,131 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 		return localCondition{}, err
 	}
 	required := localRequiredLiterals(tree)
-	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: required, literalMatcher: newContentModerationKeywordMatcher(required)}, nil
+	leading, fold := localRegexLeadingLiteral(tree)
+	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), leadingLiteral: leading, leadingFold: fold}, nil
+}
+
+func localRegexLeadingLiteral(tree *syntax.Regexp) ([]rune, bool) {
+	switch tree.Op {
+	case syntax.OpLiteral:
+		return tree.Rune, tree.Flags&syntax.FoldCase != 0
+	case syntax.OpCapture:
+		return localRegexLeadingLiteral(tree.Sub[0])
+	case syntax.OpConcat:
+		for _, child := range tree.Sub {
+			switch child.Op {
+			case syntax.OpEmptyMatch, syntax.OpBeginText, syntax.OpEndText, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+				continue
+			}
+			return localRegexLeadingLiteral(child)
+		}
+	}
+	return nil, false
+}
+
+type localKeywordDecodeState struct {
+	incomplete        bool
+	stablePrefixBytes int
+}
+
+// Appended decoded content cannot change this original prefix. Prove that
+// every configured exception is independent of it before retaining a hit.
+func (e *localRuleEngine) legacyRawProofIndependent(keyword, text string, span localSpan, state localKeywordDecodeState, budget *int) bool {
+	if span.start < 0 || span.end > state.stablePrefixBytes || state.stablePrefixBytes > len(text) {
+		return false
+	}
+	for _, exception := range e.exceptions {
+		if !strings.EqualFold(exception.keyword, keyword) {
+			continue
+		}
+		c := exception.condition
+		if c.maxBytes < maxLocalRuleTextBytes && span.start+c.maxBytes+utf8.UTFMax < state.stablePrefixBytes {
+			continue
+		}
+		if len(c.leadingLiteral) == 0 {
+			return false
+		}
+		raw := text[:state.stablePrefixBytes]
+		fixed := c.definition.Type == "contains" || c.definition.Type == "word" || c.definition.Type == "exact"
+		startAt := 0
+		if fixed {
+			startAt = max(0, span.end-c.maxBytes)
+			for startAt > 0 && !utf8.RuneStart(raw[startAt]) {
+				startAt--
+			}
+		}
+		for start := startAt; start <= span.start && start < len(raw); {
+			if (c.definition.Type == "exact" || c.absoluteStart) && start > 0 {
+				break
+			}
+			position, matched := start, true
+			if c.definition.Type == "word" && start > 0 {
+				previous, _ := utf8.DecodeLastRuneInString(raw[:start])
+				matched = !localWordRune(previous)
+			}
+			for _, want := range c.leadingLiteral {
+				if !matched {
+					break
+				}
+				if *budget < utf8.UTFMax {
+					return false
+				}
+				*budget -= utf8.UTFMax
+				if position >= len(raw) {
+					// A future suffix can still complete this prefix.
+					return false
+				}
+				got, width := utf8.DecodeRuneInString(raw[position:])
+				if got != want && (!c.leadingFold || !strings.EqualFold(string(got), string(want))) {
+					matched = false
+					break
+				}
+				position += width
+			}
+			if matched && c.definition.Type == "word" && position < len(raw) {
+				next, _ := utf8.DecodeRuneInString(raw[position:])
+				matched = !localWordRune(next)
+			}
+			if matched && (!fixed || position >= span.end) {
+				if c.definition.Type != "exact" || position >= len(raw) {
+					return false
+				}
+			}
+			_, width := utf8.DecodeRuneInString(raw[start:])
+			start += width
+		}
+	}
+	return true
+}
+
+// Every successful path must require the absolute start of the original text.
+// A multiline BeginLine is deliberately not sufficient.
+func localRegexRequiresBeginText(tree *syntax.Regexp) bool {
+	switch tree.Op {
+	case syntax.OpBeginText:
+		return true
+	case syntax.OpCapture, syntax.OpPlus:
+		return localRegexRequiresBeginText(tree.Sub[0])
+	case syntax.OpRepeat:
+		return tree.Min > 0 && localRegexRequiresBeginText(tree.Sub[0])
+	case syntax.OpConcat:
+		for _, child := range tree.Sub {
+			if localRegexRequiresBeginText(child) {
+				return true
+			}
+			if !localRegexNullable(child) {
+				return false
+			}
+		}
+	case syntax.OpAlternate:
+		for _, child := range tree.Sub {
+			if !localRegexRequiresBeginText(child) {
+				return false
+			}
+		}
+		return len(tree.Sub) > 0
+	}
+	return false
 }
 func localFoldText(text string) string {
 	return strings.Map(func(r rune) rune {
@@ -535,13 +662,19 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			seen[match[0]] = true
 		}
 	}
+	if c.absoluteStart {
+		// No later starting position can match. Preserve the regex's default
+		// branch/greediness semantics; do not switch to Longest matching.
+		return sortLocalSpans(out), inspectionError
+	}
+	probeNext := 0
 	for _, match := range matches {
 		if match[0] == match[1] {
 			continue
 		}
 		scanEnd := match[1]
 		_, size := utf8.DecodeRuneInString(text[match[0]:])
-		for start := match[0] + size; start < scanEnd; {
+		for start := max(match[0]+size, probeNext); start < scanEnd; {
 			if len(out) >= maxLocalRuleMatches {
 				return sortLocalSpans(out), fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
 			}
@@ -566,6 +699,9 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			}
 			_, width := utf8.DecodeRuneInString(text[start:])
 			start += width
+			// Only completed probes advance this cursor. Retained seeds are a
+			// separate set, and do not imply their interior was inspected.
+			probeNext = start
 		}
 	}
 	return sortLocalSpans(out), inspectionError
@@ -1245,7 +1381,7 @@ unitsLoop:
 	}
 	return
 }
-func (e *localRuleEngine) legacy(text string, keywords []string, decodeIncomplete ...bool) (string, []LocalRuleHit, error) {
+func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...localKeywordDecodeState) (string, []LocalRuleHit, error) {
 	if e == nil || len(e.exceptions) == 0 {
 		kw, _ := matchBlockedKeyword(text, keywords)
 		return kw, nil, nil
@@ -1276,10 +1412,6 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeIncomplet
 		}
 		condition, ok := e.legacyConditions[keyword]
 		if !ok {
-			continue
-		}
-		if len(decodeIncomplete) > 0 && decodeIncomplete[0] {
-			inspectionError = fmt.Errorf("关键词解码例外语境未完整检查")
 			continue
 		}
 		var spans []localSpan
@@ -1319,9 +1451,14 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeIncomplet
 			}
 			exceptions = indexLocalCoverage(exceptions)
 			definite := false
+			proofBudget := maxLocalRuleScanBytes
 			for _, span := range spans {
 				hit := localHit("legacy-keywords", keyword, "block", source, span, index)
 				hit.Exempted = localCovered(span, exceptions)
+				if !hit.Exempted && len(decodeState) > 0 && decodeState[0].incomplete && !e.legacyRawProofIndependent(keyword, text, span, decodeState[0], &proofBudget) {
+					inspectionError = fmt.Errorf("关键词解码例外语境未完整检查")
+					continue
+				}
 				definite = definite || !hit.Exempted
 				if len(hits) < maxLocalRuleHits {
 					hits = append(hits, hit)
