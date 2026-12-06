@@ -1114,6 +1114,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	}
 	var legacyKeyword string
 	var legacyHit bool
+	var legacyScanError string
 	if cfg.Mode == ContentModerationModePreBlock && cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 		var scanError string
 		if reusedScan != nil {
@@ -1127,14 +1128,15 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 		if scanError != "" {
 			slog.Warn("content_moderation.local_keyword_scan_limit", "user_id", input.UserID, "error", scanError)
-			if !input.riskControlLogOnly && (!protectedModerationEnabled(cfg) || cfg.Protection.FailurePolicy != "allow") {
-				s.recordPreBlockSyncMetric(0, ContentModerationActionError)
-				return &ContentModerationDecision{Blocked: true, Allowed: false, Action: ContentModerationActionError, StatusCode: 503, ErrorCode: "LOCAL_RULE_SCAN_LIMIT", Message: "本地规则检查达到处理上限，请缩小输入后重试"}, nil
-			}
+			legacyScanError = scanError
 		}
 	}
 	if decision := s.checkLocalRules(input, runtimeSnapshot, keywordText); decision != nil {
 		return decision, nil
+	}
+	// Definite local evidence takes precedence over an unrelated legacy failure.
+	if legacyScanError != "" && !input.riskControlLogOnly && protectedModerationEnabled(cfg) && cfg.Protection.FailurePolicy == "block" {
+		return protectionFailure(cfg, "moderation_input_incomplete"), nil
 	}
 	if !protectedModerationEnabled(cfg) && content.IsEmpty() && strings.TrimSpace(keywordText) == "" {
 		slog.Debug("content_moderation.skip_empty_input",

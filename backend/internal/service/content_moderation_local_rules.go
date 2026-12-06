@@ -394,7 +394,14 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 				patterns = append(patterns, "(?:"+pattern+")")
 			}
 			if len(patterns) > 0 {
-				cr.anyRegex, _ = regexp.Compile(strings.Join(patterns, "|"))
+				pattern := strings.Join(patterns, "|")
+				// The optimization must not create a larger program than an
+				// individually admitted condition. Fall back without changing semantics.
+				if tree, err := syntax.Parse(pattern, syntax.Perl); err == nil {
+					if program, err := syntax.Compile(tree.Simplify()); err == nil && len(program.Inst) <= 8192 {
+						cr.anyRegex, _ = regexp.Compile(pattern)
+					}
+				}
 			}
 		}
 		engine.rules = append(engine.rules, cr)
@@ -639,7 +646,6 @@ func (r *LocalRuleResult) add(hit LocalRuleHit) {
 }
 func (r *LocalRuleResult) fail(err error) {
 	r.Error = err.Error()
-	r.Blocked = true
 	r.Truncated = true
 }
 func localHit(ruleID, name, action string, source localRuleSource, span localSpan, index localTextIndex) LocalRuleHit {
@@ -648,15 +654,16 @@ func localHit(ruleID, name, action string, source localRuleSource, span localSpa
 func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleResult) {
 	result = LocalRuleResult{Hits: []LocalRuleHit{}}
 	remaining := map[string]int{"observe": maxLocalRuleScanBytes, "block": maxLocalRuleScanBytes}
+	blockingIncomplete := false
+	defer func() { result.ScanLimited = blockingIncomplete && !result.Blocked }()
 	if !e.enabled() {
 		return result
 	}
 	for _, src := range sources {
 		if src.scope == "limit_exceeded" {
 			result.fail(fmt.Errorf("本地规则输入超过4MiB、4096个来源或结构遍历上限"))
-			result.Blocked = e.hasBlocking()
-			result.ScanLimited = e.hasBlocking()
-			return result
+			blockingIncomplete = blockingIncomplete || e.hasBlocking()
+			continue
 		}
 		index := indexLocalText(src.text)
 		lower := localFoldText(src.text)
@@ -679,6 +686,15 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
+				cost := len(src.text) * max(1, len(condition.required))
+				if cost > remaining[cr.definition.Action] {
+					result.Error = "本地规则预筛选超过256MiB处理预算"
+					result.Truncated = true
+					blockingIncomplete = blockingIncomplete || cr.definition.Action == "block"
+					possible = false
+					break
+				}
+				remaining[cr.definition.Action] -= cost
 				available := condition.possible(lower)
 				if cr.definition.Match == "all" && !available {
 					possible = false
@@ -701,9 +717,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				result.Error = "本地规则累计扫描超过256MiB处理预算"
 				result.Truncated = true
 				if cr.definition.Action == "block" {
-					result.Blocked = true
-					result.ScanLimited = true
-					return result
+					blockingIncomplete = true
 				}
 				continue
 			}
@@ -713,15 +727,14 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			for _, hit := range partial.Hits {
 				result.add(hit)
 			}
-			result.Blocked = result.Blocked || partial.Blocked && (partial.Error == "" || cr.definition.Action == "block")
+			// Only retained, non-exempted block evidence can set Blocked.
+			result.Blocked = result.Blocked || partial.Blocked
 			result.Truncated = result.Truncated || partial.Truncated
 			if partial.Error != "" {
 				result.Error = fmt.Sprintf("规则 %s: %s", cr.definition.ID, partial.Error)
 				// An observation rule reaching its budget cannot turn another rule into a block.
 				if cr.definition.Action == "block" {
-					result.Blocked = true
-					result.ScanLimited = true
-					return result
+					blockingIncomplete = true
 				}
 			}
 		}
@@ -769,7 +782,15 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 		if len(selected.rules) == 0 {
 			continue
 		}
-		sources := extractLocalRuleSourcesForScopes(protocol, body, scopes)
+		// Extract scopes independently: an oversized history/system source cannot
+		// hide a separately available current task (or vice versa). Each scope
+		// retains the existing 4MiB/4096-source/depth limits; at most five scopes.
+		var sources []localRuleSource
+		for _, scope := range []string{"current_user", "system", "user_history", "tool_results", "tool_names"} {
+			if scopes[scope] {
+				sources = append(sources, extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{scope: true})...)
+			}
+		}
 		if len(protection) > 0 && protection[0].Enabled && protection[0].DecodeBase64 {
 			for i := range sources {
 				view, _, err := moderationDecodedView(sources[i].text)
@@ -811,14 +832,13 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 			result.Error = partial.Error
 		}
 		if partial.ScanLimited {
-			result.ScanLimited = true
-			return result
+			gateFailed = true
 		}
 	}
 	if gateFailed && !result.Blocked {
 		// An uncertain gate follows the configured inspection-failure policy,
 		// but cannot mask a definite block found by an independent local rule.
-		result.Blocked, result.ScanLimited = true, true
+		result.ScanLimited = true
 	}
 	return result
 }
@@ -827,22 +847,34 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 // precise whole-message continuation with an anchored regex. A missing task
 // never guesses intent from quoted history or a tool continuation payload.
 func localCurrentUserGate(conditions []localCondition, sources []localRuleSource, budget *int) (bool, error) {
+	var task strings.Builder
 	for _, source := range sources {
 		if source.scope == "limit_exceeded" {
 			return false, fmt.Errorf("当前用户前置条件输入超过处理上限")
 		}
-		for _, condition := range conditions {
-			if len(source.text) > *budget {
-				return false, fmt.Errorf("当前用户前置条件累计扫描超过256MiB处理预算")
-			}
-			*budget -= len(source.text)
-			spans, err := condition.firstSpan(source.text)
-			if err != nil {
-				return false, err
-			}
-			if len(spans) > 0 {
-				return true, nil
-			}
+		if source.scope != "current_user" {
+			continue
+		}
+		if task.Len() > 0 {
+			task.WriteByte('\n')
+		}
+		task.WriteString(source.text)
+	}
+	text := task.String()
+	if text == "" {
+		return false, nil
+	}
+	for _, condition := range conditions {
+		if len(text) > *budget {
+			return false, fmt.Errorf("当前用户前置条件累计扫描超过256MiB处理预算")
+		}
+		*budget -= len(text)
+		spans, err := condition.firstSpan(text)
+		if err != nil {
+			return false, err
+		}
+		if len(spans) > 0 {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -869,6 +901,20 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 	}
 	for _, unit := range units {
 		text := src.text[unit.start:unit.end]
+		// Reuse a folded view for every condition in this unit. In particular,
+		// absent literal prefixes in exceptions must not force repeated RE2 scans.
+		folded := localFoldText(text)
+		spansFor := func(c localCondition) ([]localSpan, error) {
+			cost := len(text) * len(c.required)
+			if cost > *budget {
+				return nil, fmt.Errorf("规则预筛选超过256MiB处理预算")
+			}
+			*budget -= cost
+			if !c.possible(folded) {
+				return nil, nil
+			}
+			return c.spans(text, budget)
+		}
 		if rule.Match == "any" && rule.WindowChars == 0 && len(cr.not) == 0 && len(cr.exceptions) == 0 {
 			if cr.anyRegex != nil {
 				if match := cr.anyRegex.FindStringIndex(text); match != nil {
@@ -891,7 +937,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 		}
 		exceptions, negative := []localSpan{}, []localSpan{}
 		for _, c := range cr.exceptions {
-			spans, err := c.spans(text, budget)
+			spans, err := spansFor(c)
 			if err != nil {
 				result.fail(err)
 				return
@@ -900,7 +946,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 		}
 		exceptions = indexLocalCoverage(exceptions)
 		for _, c := range cr.not {
-			spans, err := c.spans(text, budget)
+			spans, err := spansFor(c)
 			if err != nil {
 				result.fail(err)
 				return
@@ -917,7 +963,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 		}
 		events := []localEvent{}
 		for group, c := range cr.conditions {
-			spans, err := c.spans(text, budget)
+			spans, err := spansFor(c)
 			if err != nil {
 				result.fail(err)
 				return
@@ -1037,7 +1083,9 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 			return "", hits, fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
 		}
 		scanned += len(text)
-		spans, err := c.spans(lowered)
+		remaining := maxLocalRuleScanBytes - scanned
+		spans, err := c.spans(lowered, &remaining)
+		scanned = maxLocalRuleScanBytes - remaining
 		if err != nil {
 			return "", hits, err
 		}
@@ -1056,7 +1104,9 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 				return "", hits, fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
 			}
 			scanned += len(text)
-			matches, err := x.condition.spans(text)
+			remaining := maxLocalRuleScanBytes - scanned
+			matches, err := x.condition.spans(text, &remaining)
+			scanned = maxLocalRuleScanBytes - remaining
 			if err != nil {
 				return "", hits, err
 			}
@@ -1113,7 +1163,9 @@ func previewLegacyRules(engine *localRuleEngine, text string, keywords []string)
 			if !strings.EqualFold(x.keyword, keyword) {
 				continue
 			}
-			matches, err := x.condition.spans(text)
+			remaining := maxLocalRuleScanBytes - scanned
+			matches, err := x.condition.spans(text, &remaining)
+			scanned = maxLocalRuleScanBytes - remaining
 			if err != nil {
 				result.fail(err)
 				return result
@@ -1218,8 +1270,8 @@ func PreviewLocalRules(input LocalRulesPreviewInput) (*LocalRuleResult, error) {
 	legacy.Blocked = keyword != ""
 	if legacyErr != nil {
 		legacy.Error = legacyErr.Error()
-		legacy.Blocked = true
-		legacy.ScanLimited = true
+		legacy.Blocked = keyword != ""
+		legacy.ScanLimited = keyword == ""
 		legacy.Truncated = true
 	} else if legacy.Error != "" {
 		legacy.Error = "命中详情未完整列出：" + legacy.Error
@@ -1248,6 +1300,7 @@ func PreviewLocalRules(input LocalRulesPreviewInput) (*LocalRuleResult, error) {
 		result.add(hit)
 	}
 	result.Blocked = result.Blocked || legacy.Blocked
+	result.ScanLimited = !result.Blocked && (result.ScanLimited || legacy.ScanLimited)
 	result.Truncated = result.Truncated || legacy.Truncated
 	if legacy.Error != "" {
 		result.Error = legacy.Error
@@ -1317,11 +1370,8 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 		errorInput.Body = nil
 		errorInput.KeywordScan = nil
 		s.enqueueRecord(errorInput, cfg, errorLog, "", false, false)
-		if blocked && result.ScanLimited {
-			if protectedModerationEnabled(cfg) {
-				return protectionFailure(cfg, "moderation_input_incomplete")
-			}
-			return &ContentModerationDecision{Blocked: true, Allowed: false, Action: ContentModerationActionError, StatusCode: 503, ErrorCode: "LOCAL_RULE_SCAN_LIMIT", Message: "本地规则检查达到处理上限，请缩小输入后重试"}
+		if result.ScanLimited && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly {
+			return protectionFailure(cfg, "moderation_input_incomplete")
 		}
 		if result.ScanLimited || len(result.Hits) == 0 {
 			return nil

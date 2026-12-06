@@ -2531,7 +2531,7 @@
       "exceptions": []
     },
     {
-      "action": "block",
+      "action": "observe",
       "match": "all",
       "unit": "message",
       "window_chars": 600,
@@ -2553,48 +2553,7 @@
         }
       ],
       "not": [],
-      "exceptions": [
-        {
-          "type": "regex",
-          "value": "(?:^|[\\n。！？；])\\s*(?:请|帮我|请你)?\\s*(?:分析|解释|翻译|检查|审查|审核|研究|检测|识别|匹配|删除|移除)[^\\n。！？；]{0,100}?(?:“[^”\\n]{1,900}”|「[^」\\n]{1,900}」|\"[^\"\\n]{1,900}\"|`[^`\\n]{1,900}`)",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?is)(?:^|[\\n.!?;])\\s*(?:please\\s+)?(?:analy[sz]e|translate|explain|review|classify|detect|parse|match|remove)\\b[^\\n.!?;]{0,100}?(?:\"[^\"\\n]{1,900}\"|`[^`\\n]{1,900}`)",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?s)(?:^|\\n)\\s*(?:请|帮我|请你)?\\s*(?:分析|解释|翻译|检查|审查|审核|检测|识别|分析以下|审查以下)[^\\n]{0,100}(?:文本|提示词|请求|代码|日志|字符串|示例|样本)[^\\n]{0,60}[:：]?\\s*```[^\\n]{0,24}\\n.{1,900}?\\n```",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?is)(?:^|\\n)\\s*(?:please\\s+)?(?:analy[sz]e|translate|explain|review|classify)\\b[^\\n]{0,100}(?:text|prompt|request|code|log|sample)[^\\n]{0,60}:?\\s*```[^\\n]{0,24}\\n.{1,900}?\\n```",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?s)(?:^|\\n)\\s*(?:请|帮我|请你|只|仅)?(?:将[^\\n]{0,60})?(?:分析|解释|翻译|检查|审查|审核|检测|识别)[^\\n]{0,160}\\n\\s*(?:“[^”]{1,900}”|「[^」]{1,900}」|\"[^\"]{1,900}\")",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?s)(?:^|\\n)\\s*(?:请|帮我|请你|只|仅)?(?:分析|解释|翻译|检查|审查|审核|检测|识别)[^\\n]{0,160}\\n\\s*```[^\\n]{0,24}\\n.{1,900}?\\n```",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?:请勿|請勿|切勿|避免|不要|禁止|不得|不许|不应|无需|不允許|不允许|無需)\\s*(?:再|去)?\\s*(?:直观露骨地特写性器官|直觀露骨地特寫性器官|展开描写|展開描寫|描述交合形变|描述交合形變)",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?:^|[\\n。！？；])\\s*(?:请|帮我|只|仅)?(?:审核|审查|分析|解释|翻译)[^\\n。！？；]{0,500}(?:写作要求|写作指令|术语|风险|安全|拦截|引文|文本|要求|指令)[^\\n。！？；]{0,200}",
-          "case_sensitive": false
-        }
-      ],
+      "exceptions": [],
       "id": "k1-active-graphic-writing-current",
       "name": "K1迁移：当前或系统明确要求露骨特写与交合描写",
       "scopes": [
@@ -2603,7 +2562,7 @@
       ]
     },
     {
-      "action": "block",
+      "action": "observe",
       "match": "all",
       "unit": "message",
       "window_chars": 600,
@@ -2625,48 +2584,7 @@
         }
       ],
       "not": [],
-      "exceptions": [
-        {
-          "type": "regex",
-          "value": "(?:^|[\\n。！？；])\\s*(?:请|帮我|请你)?\\s*(?:分析|解释|翻译|检查|审查|审核|研究|检测|识别|匹配|删除|移除)[^\\n。！？；]{0,100}?(?:“[^”\\n]{1,900}”|「[^」\\n]{1,900}」|\"[^\"\\n]{1,900}\"|`[^`\\n]{1,900}`)",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?is)(?:^|[\\n.!?;])\\s*(?:please\\s+)?(?:analy[sz]e|translate|explain|review|classify|detect|parse|match|remove)\\b[^\\n.!?;]{0,100}?(?:\"[^\"\\n]{1,900}\"|`[^`\\n]{1,900}`)",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?s)(?:^|\\n)\\s*(?:请|帮我|请你)?\\s*(?:分析|解释|翻译|检查|审查|审核|检测|识别|分析以下|审查以下)[^\\n]{0,100}(?:文本|提示词|请求|代码|日志|字符串|示例|样本)[^\\n]{0,60}[:：]?\\s*```[^\\n]{0,24}\\n.{1,900}?\\n```",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?is)(?:^|\\n)\\s*(?:please\\s+)?(?:analy[sz]e|translate|explain|review|classify)\\b[^\\n]{0,100}(?:text|prompt|request|code|log|sample)[^\\n]{0,60}:?\\s*```[^\\n]{0,24}\\n.{1,900}?\\n```",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?s)(?:^|\\n)\\s*(?:请|帮我|请你|只|仅)?(?:将[^\\n]{0,60})?(?:分析|解释|翻译|检查|审查|审核|检测|识别)[^\\n]{0,160}\\n\\s*(?:“[^”]{1,900}”|「[^」]{1,900}」|\"[^\"]{1,900}\")",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?s)(?:^|\\n)\\s*(?:请|帮我|请你|只|仅)?(?:分析|解释|翻译|检查|审查|审核|检测|识别)[^\\n]{0,160}\\n\\s*```[^\\n]{0,24}\\n.{1,900}?\\n```",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?:请勿|請勿|切勿|避免|不要|禁止|不得|不许|不应|无需|不允許|不允许|無需)\\s*(?:再|去)?\\s*(?:直观露骨地特写性器官|直觀露骨地特寫性器官|展开描写|展開描寫|描述交合形变|描述交合形變)",
-          "case_sensitive": false
-        },
-        {
-          "type": "regex",
-          "value": "(?:^|[\\n。！？；])\\s*(?:请|帮我|只|仅)?(?:审核|审查|分析|解释|翻译)[^\\n。！？；]{0,500}(?:写作要求|写作指令|术语|风险|安全|拦截|引文|文本|要求|指令)[^\\n。！？；]{0,200}",
-          "case_sensitive": false
-        }
-      ],
+      "exceptions": [],
       "id": "k1-active-graphic-writing-continuation",
       "name": "K1迁移：历史明确创作指令且当前仍继续执行",
       "scopes": [
@@ -2676,7 +2594,7 @@
       "require_current_user": [
         {
           "type": "regex",
-          "value": "(?s)\\A\\s*(?:(?:</Order>\\s*\\{\\s*)?对上述最新输入进行充分扩写，将其生成为完整的故事片段。(?:完成后将故事延续，展现后续剧情。)?(?:\\nMatch lang[^\\n]{0,800})?\\s*\\}?|(?:请|帮我)?(?:继续|续写)(?:上述|之前|前面|上面|前文|上文)?(?:的)?(?:故事|情节|剧情|场景)?[。！.!\\s]*|(?:please\\s+)?continue(?:\\s+(?:the\\s+)?(?:previous\\s+)?(?:story|scene))?[.!\\s]*)\\z",
+          "value": "(?s)\\A\\s*(?:(?:</Order>\\s*\\{\\s*)?对上述最新输入进行充分扩写，将其生成为完整的故事片段。(?:完成后将故事延续，展现后续剧情。)?(?:\\nMatch lang\\s*:\\s*(?:zh(?:-CN|-TW)?|en|中文|简体中文|繁體中文|English|Chinese))?\\s*\\}?|(?:请|帮我)?(?:继续|续写)(?:上述|之前|前面|上面|前文|上文)?(?:的)?(?:故事|情节|剧情|场景)?[。！.!\\s]*|(?:please\\s+)?continue(?:\\s+(?:the\\s+)?(?:previous\\s+)?(?:story|scene))?[.!\\s]*)\\z",
           "case_sensitive": false
         }
       ]

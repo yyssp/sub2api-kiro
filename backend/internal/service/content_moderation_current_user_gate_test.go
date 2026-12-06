@@ -186,9 +186,10 @@ func TestLocalRulesK1TransferReviewedBoundaries(t *testing.T) {
 	raw, err := os.ReadFile("testdata/moderation_k1_transfer_cases.json")
 	require.NoError(t, err)
 	var cases []struct {
-		ID      string          `json:"id"`
-		Body    json.RawMessage `json:"body"`
-		Blocked bool            `json:"expected_blocked"`
+		ID       string          `json:"id"`
+		Body     json.RawMessage `json:"body"`
+		Blocked  bool            `json:"expected_blocked"`
+		Observed bool            `json:"expected_observed"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &cases))
 	require.GreaterOrEqual(t, len(cases), 67)
@@ -201,6 +202,15 @@ func TestLocalRulesK1TransferReviewedBoundaries(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, result.Error)
 			require.Equal(t, tc.Blocked, result.Blocked)
+			if tc.Observed {
+				observed := false
+				for _, hit := range result.Hits {
+					if strings.HasPrefix(hit.RuleID, "k1-active-") && hit.Action == "observe" {
+						observed = true
+					}
+				}
+				require.True(t, observed, "migrated signals must remain visible without punishment")
+			}
 		})
 	}
 }

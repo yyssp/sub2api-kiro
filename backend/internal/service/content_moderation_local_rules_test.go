@@ -100,12 +100,13 @@ func TestLocalRulesValidationAndOffsets(t *testing.T) {
 	require.False(t, localPreview(t, []LocalContentRule{r}, "CAT").Blocked)
 	require.False(t, localPreview(t, []LocalContentRule{r}, "catfish").Blocked)
 }
-func TestLocalRulesLimitsNeverSilentlyPassBlockingRules(t *testing.T) {
+func TestLocalRulesLimitsReportIncompleteWithoutInventingViolation(t *testing.T) {
 	r := localFixtureRule()
 	r.Unit = "message"
 	r.Conditions = []LocalTextCondition{{Type: "contains", Value: "x"}}
 	v := localPreview(t, []LocalContentRule{r}, strings.Repeat("x", maxLocalRuleMatches+1))
-	require.True(t, v.Blocked)
+	require.False(t, v.Blocked)
+	require.True(t, v.ScanLimited)
 	require.NotEmpty(t, v.Error)
 	r.Action = "observe"
 	v = localPreview(t, []LocalContentRule{r}, strings.Repeat("x", maxLocalRuleMatches+1))

@@ -71,11 +71,10 @@ func TestLocalRulesIntegrationScanLimitsDoNotBecomeViolations(t *testing.T) {
 				}
 				decision, err := svc.Check(context.Background(), input)
 				require.NoError(t, err)
-				require.True(t, decision.Blocked)
+				require.False(t, decision.Blocked)
+				require.True(t, decision.Allowed)
 				require.False(t, decision.Flagged)
-				require.Equal(t, 503, decision.StatusCode)
-				require.Equal(t, "LOCAL_RULE_SCAN_LIMIT", decision.ErrorCode)
-				require.Equal(t, ContentModerationActionError, decision.Action)
+				require.Empty(t, decision.ErrorCode)
 			}
 			repo, ok := svc.repo.(*contentModerationTestRepo)
 			require.True(t, ok)
@@ -92,7 +91,7 @@ func TestLocalRulesIntegrationScanLimitsDoNotBecomeViolations(t *testing.T) {
 	}
 }
 
-func TestLocalRulesIntegrationLegacyLimitPrecedesAdvancedViolation(t *testing.T) {
+func TestLocalRulesIntegrationLegacyLimitPreservesAdvancedViolation(t *testing.T) {
 	cfg := defaultContentModerationConfig()
 	cfg.Enabled = true
 	cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
@@ -107,9 +106,9 @@ func TestLocalRulesIntegrationLegacyLimitPrecedesAdvancedViolation(t *testing.T)
 	input.KeywordScan = policy.Scan
 	decision, err := svc.Check(context.Background(), input)
 	require.NoError(t, err)
-	require.False(t, decision.Flagged)
-	require.Equal(t, "LOCAL_RULE_SCAN_LIMIT", decision.ErrorCode)
-	require.Empty(t, svc.asyncQueue, "incomplete legacy scan must not produce an advanced violation")
+	require.True(t, decision.Flagged)
+	require.True(t, decision.Blocked)
+	require.Equal(t, "local_rule", decision.HighestCategory)
 }
 
 func TestLocalRulesIntegrationObservationLimitDoesNotCreateSessionBlock(t *testing.T) {
