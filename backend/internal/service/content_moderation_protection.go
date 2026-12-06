@@ -276,7 +276,7 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 		}
 	}
 	if localMediaContentType(kind) {
-		if kind != "image" && kind != "image_url" && kind != "input_image" {
+		if kind != "image" && kind != "image_url" && kind != "input_image" && kind != "computer_screenshot" {
 			m.unsupported = true
 			return
 		}

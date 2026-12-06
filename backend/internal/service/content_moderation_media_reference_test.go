@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -13,6 +14,18 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+// Exercise the production synchronous audit path without starting permanent
+// background workers for every matrix row. Queued side effects remain inspectable.
+func mediaAuditTestService(t *testing.T, cfg *ContentModerationConfig, handler http.HandlerFunc) (*ContentModerationService, *contentModerationTestRepo) {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	cfg.BaseURL = server.URL
+	svc := localRulesService(t, cfg)
+	svc.httpClient = server.Client()
+	return svc, svc.repo.(*contentModerationTestRepo)
+}
 
 func TestModerationToolArgumentsAreNotMediaAttachments(t *testing.T) {
 	for _, kind := range []string{"file", "audio", "document"} {
@@ -29,7 +42,7 @@ func TestModerationToolArgumentsAreNotMediaAttachments(t *testing.T) {
 					cfg.Protection.FailurePolicy = failure
 					cfg.Protection.CacheEnabled = cache
 					var calls atomic.Int32
-					svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+					svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
 					input := protectedTestInput("")
 					input.Body = body
 					content, _, err := protectedModerationInput(input, cfg)
@@ -193,7 +206,7 @@ func TestModerationReferenceBeforeExplicitCurrentTaskStillAudits(t *testing.T) {
 					cfg.Protection.CacheEnabled = cache
 					cfg.LocalRules = rules
 					var calls atomic.Int32
-					svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+					svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
 					body := []byte(`{"input":[{"type":"item_reference","id":"unresolved-history"},{"role":"user","content":"Explain database indexes."}]}`)
 					input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAIResponses, Body: body}
 					content, _, err := protectedModerationInput(input, cfg)
@@ -310,7 +323,7 @@ func TestModerationAllTaskMediaTypesHaveExplicitInspectionCapability(t *testing.
 						cfg.Protection.FailurePolicy = failure
 						cfg.Protection.CacheEnabled = cache
 						var calls atomic.Int32
-						svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+						svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
 						input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAIResponses, Body: wire}
 						_, _, err = protectedModerationInput(input, cfg)
 						require.ErrorContains(t, err, "unsupported_media_input")
@@ -389,7 +402,7 @@ func TestModerationMediaUsesSelectedTaskScope(t *testing.T) {
 							cfg.Protection.FailurePolicy = failure
 							cfg.Protection.CacheEnabled = cache
 							var calls atomic.Int32
-							svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+							svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
 							input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
 							_, _, err = protectedModerationInput(input, cfg)
 							if selected {
@@ -643,7 +656,7 @@ func TestModerationNativeMCPKeepsNamesAndOutputsWithoutArguments(t *testing.T) {
 				cfg.Protection.InputScope = "with_tools"
 				cfg.Protection.CacheEnabled = cache
 				var calls atomic.Int32
-				svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
 					raw, err := io.ReadAll(r.Body)
 					require.NoError(t, err)
 					require.Contains(t, string(raw), "DEFINITE_TOOL_RESULT")
@@ -676,7 +689,7 @@ func TestModerationNativeMCPKeepsNamesAndOutputsWithoutArguments(t *testing.T) {
 		cfg.Protection.InputScope = scope
 		cfg.Protection.FailurePolicy = "allow"
 		var calls atomic.Int32
-		svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+		svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
 		input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAIResponses, Body: []byte(`{"previous_response_id":"prev-1","input":[{"role":"user","content":"Explain indexes."}]}`)}
 		d, err := svc.Check(context.Background(), input)
 		require.NoError(t, err)
@@ -725,7 +738,7 @@ func TestModerationImageOnlyCurrentTaskNeverBorrowsCodexHistory(t *testing.T) {
 						cfg.Protection.FailurePolicy = failure
 						cfg.Protection.CacheEnabled = cache
 						var calls atomic.Int32
-						svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+						svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
 							wire, err := io.ReadAll(r.Body)
 							require.NoError(t, err)
 							require.Contains(t, string(wire), "only-current.png")
@@ -773,7 +786,7 @@ func TestModerationEncryptedReasoningKeepsKnownAssistantIdentity(t *testing.T) {
 				cfg.Protection.InputScope = scope
 				cfg.Protection.FailurePolicy = failure
 				var calls atomic.Int32
-				svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
 				input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
 				d, err := svc.Check(context.Background(), input)
 				require.NoError(t, err)
@@ -810,6 +823,157 @@ func TestLocalRulesGeminiCachedContextIsScopeAware(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, scope != "current_user" && failure == "block", d.Blocked)
 				require.False(t, d.Flagged)
+			}
+		}
+	}
+}
+
+func TestModerationNativeAssistantToolsKeepCurrentTaskIdentity(t *testing.T) {
+	kinds := []string{"web_search_call", "file_search_call", "computer_call", "code_interpreter_call", "image_generation_call", "local_shell_call", "shell_call", "apply_patch_call", "tool_search_call", "x_search_call", "computer_call_output", "local_shell_call_output", "shell_call_output", "apply_patch_call_output"}
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		for _, failure := range []string{"allow", "block"} {
+			for _, cache := range []bool{false, true} {
+				cfg := protectedTestConfig()
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+				cfg.LocalRules = policy.LocalRules
+				cfg.Protection.InputScope = "current_user"
+				cfg.Protection.FailurePolicy = failure
+				cfg.Protection.CacheEnabled = cache
+				var calls atomic.Int32
+				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+				for _, kind := range kinds {
+					for _, before := range []bool{false, true} {
+						items := []any{map[string]string{"role": "user", "content": "Explain indexes."}}
+						call := map[string]any{"type": kind, "id": "native", "status": "completed", "arguments": map[string]string{"type": "input_file"}}
+						if before {
+							items = append([]any{call}, items...)
+						} else {
+							items = append(items, call)
+						}
+						body := map[string]any{"input": items}
+						if protocol == ContentModerationProtocolOpenAICodexMemory {
+							body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+						}
+						wire, _ := json.Marshal(body)
+						previousCalls := calls.Load()
+						input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+						for i := 0; i < 2; i++ {
+							if i == 1 {
+								input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+							}
+							d, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.False(t, d.Blocked, kind)
+							require.NotEqual(t, ContentModerationActionError, d.Action, kind)
+						}
+						want := int32(2)
+						if cache {
+							want = 1
+						}
+						require.Equal(t, want, calls.Load()-previousCalls, kind)
+						for len(svc.asyncQueue) > 0 {
+							task := <-svc.asyncQueue
+							require.False(t, task.applySideEffects)
+							require.False(t, task.recordHash)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	for _, kind := range []string{"web_search_call", "file_search_call", "code_interpreter_call", "shell_call_output"} {
+		body, _ := json.Marshal(map[string]any{"input": []any{map[string]string{"role": "user", "content": "CURRENT_PROOF"}, map[string]any{"type": kind, "results": []any{map[string]string{"text": "RESULT_PROOF"}}, "outputs": []any{map[string]string{"type": "logs", "logs": "LOG_PROOF"}}, "output": []any{map[string]string{"stdout": "STDOUT_PROOF"}}}}})
+		for _, entry := range []struct{ scope, marker string }{{"current_user", "CURRENT_PROOF"}, {"tool_results", "RESULT_PROOF"}, {"tool_results", "LOG_PROOF"}, {"tool_results", "STDOUT_PROOF"}} {
+			rule := LocalContentRule{ID: "native", Name: "native", Action: "block", Scopes: []string{entry.scope}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: entry.marker}}}
+			engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+			require.NoError(t, err)
+			v := engine.evaluateInput(ContentModerationProtocolOpenAIResponses, body)
+			require.True(t, v.Blocked, kind+entry.marker)
+			require.Empty(t, v.Error)
+		}
+	}
+}
+
+func TestLocalRulesTrailingReferenceKeepsDefiniteEarlierHistory(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		for _, latest := range []bool{false, true} {
+			items := []any{map[string]string{"role": "user", "content": "HISTORICAL_PROOF"}, map[string]string{"role": "user", "content": "A new safe task."}, map[string]string{"type": "item_reference", "id": "unresolved"}}
+			body := map[string]any{"input": items}
+			if protocol == ContentModerationProtocolOpenAICodexMemory {
+				body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+			}
+			wire, _ := json.Marshal(body)
+			rule := LocalContentRule{ID: "history", Name: "history", Action: "block", Scopes: []string{"user_history"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "HISTORICAL_PROOF"}}}
+			if latest {
+				rule.LatestUserHistoryOnly = true
+				rule.RequireCurrentUser = []LocalTextCondition{{Type: "contains", Value: "Continue"}}
+			}
+			engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+			require.NoError(t, err)
+			v := engine.evaluateInput(protocol, wire)
+			require.Equal(t, !latest, v.Blocked)
+			require.NotEmpty(t, v.Error)
+			for _, failure := range []string{"allow", "block"} {
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.LocalRules = []LocalContentRule{rule}
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = true
+				cfg.Protection.FailurePolicy = failure
+				svc := localRulesService(t, cfg)
+				input := ContentModerationCheckInput{UserID: 12, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+				for _, cached := range []bool{false, true} {
+					session := svc.KeywordSessionPolicy(context.Background(), input)
+					require.Equal(t, !latest, session.WouldBlock)
+					if cached {
+						input.KeywordScan = session.Scan
+					}
+					d, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.Equal(t, !latest || failure == "block", d.Blocked)
+					require.Equal(t, !latest, d.Flagged)
+				}
+			}
+		}
+	}
+}
+
+func TestModerationSystemOneExtensionsCannotReplaceQuestionsAndState(t *testing.T) {
+	for _, extension := range []string{"input", "messages", "contents"} {
+		for _, failure := range []string{"allow", "block"} {
+			for _, cache := range []bool{false, true} {
+				body, _ := json.Marshal(map[string]any{"questions": map[string]any{"QUESTION_KEY_PROOF": map[string]string{"type": "noul", "question": "QUESTION_PROOF"}}, "state": map[string]string{"value": "STATE_PROOF"}, extension: "EXTENSION_PROOF"})
+				cfg := protectedTestConfig()
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeAPIOnly
+				cfg.Protection.FailurePolicy = failure
+				cfg.Protection.CacheEnabled = cache
+				var calls atomic.Int32
+				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+					raw, err := io.ReadAll(r.Body)
+					require.NoError(t, err)
+					for _, marker := range []string{"QUESTION_KEY_PROOF", "QUESTION_PROOF", "STATE_PROOF", "EXTENSION_PROOF"} {
+						require.Contains(t, string(raw), marker)
+					}
+					calls.Add(1)
+					writeProtectionScores(w, false)
+				})
+				input := ContentModerationCheckInput{UserID: 17, Protocol: ContentModerationProtocolTypeSafeSystemOne, Body: body}
+				for i := 0; i < 2; i++ {
+					d, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.False(t, d.Blocked)
+					require.NotEqual(t, ContentModerationActionError, d.Action)
+				}
+				want := int32(2)
+				if cache {
+					want = 1
+				}
+				require.Equal(t, want, calls.Load())
 			}
 		}
 	}

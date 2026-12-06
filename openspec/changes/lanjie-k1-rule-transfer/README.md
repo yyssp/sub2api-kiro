@@ -47,8 +47,15 @@ docker build --build-arg VERSION=lanjie-rule-transfer-validation -t local/lanjie
 cd openspec/changes/lanjie-k1-rule-transfer/tests
 export FRONT_TEST_IMAGE='需要验证的sub2api-b镜像'
 docker compose -p lanjie-rule-transfer-validation up -d
+python3 prepare_fixtures.py
 python3 verify_migration.py
 python3 verify_chain.py
+python3 verify_large_media.py
+python3 verify_resource_http.py
+python3 verify_media_reference_http.py
+python3 verify_media_scope_http.py
+python3 verify_server_context_http.py
+python3 verify_image_current_http.py
 docker compose -p lanjie-rule-transfer-validation down
 ```
 
@@ -109,3 +116,5 @@ Gemini媒体能力预检统一识别inlineData/inline_data/fileData/file_data及
 第二十五轮两份复核分别发现system引用来源仍未知、previous_response_id隐藏任务及原生mcp_call名字/输出遗漏，继续未发布。后续所有所选对话来源对未解析引用保留未知（包括system）；顶层instructions的独立证明仍可拦截，但不能代表隐藏system消息已全部检查。修正之前49/52规则“所有来源完整”的测试假设：实际策略含system规则，故未知引用下按故障策略；真正仅选current_user的规则/语义审核仍在明确新任务后执行。新增服务端previous_response_id/conversation、压缩/加密上下文及未知项目类型的选区完整性矩阵；字符串input的明确当前任务同样独立，其他隐藏来源未知。原生mcp_call/mcp_approval_request工具名及mcp_call实际output进入相应来源，arguments始终不充当任务/附件；legacy关键词仍排除工具结果，只补原生工具名。真实审核桩验证with_tools确实收到MCP输出及缓存。所引用批准或完整测试均须绑定这一最终实现，前轮通过不能替代。
 
 第二十六轮复核继续held：CodexMemory纯图片当前任务因空文本legacy回退混入历史；已知加密reasoning被错误当任意隐藏消息；Gemini cachedContent/cached_content及Responses prompt.id未纳入范围未知。后续仅非会话端点保留legacy文本回退，会话纯图片允许图片独立审核；已知reasoning保留助手身份、排除其不透明内容，compaction和未知item仍按真实未知处理；缓存/模板参照选中的system/history/tools来源报告不完整，明确当前任务独立。新增49/52策略纯图片+旧风险/超长Base64/工具名真实审核桩、缓存与KeywordScan、五类上下文引用及Gemini缓存选区、完整显式历史后加密reasoning续轮回归。最初Gemini system-only提前返回遗漏未知标记被新增回归抓到并修复；最终专项通过19.434秒。所有轮次失败和拒绝记录保留，未tag未部署，必须以修复后的完整测试、两份全新复核和正式镜像验证为准。
+
+第二十七轮两位指出已知原生web_search_call/file_search_call等助手工具被错当任意引用；尾引用时更早已确定历史被一并丢弃；System One扩展字段input/messages可抢占完整协议提取，仍拒绝发布。后续显式区分原生调用/结果与opaque引用，提取固定工具身份及实际results/outputs/stdout/stderr/logs，参数不当任务或附件；尾引用仍未知最近任务，但保留在另一个明确用户任务之前的确定历史；System One始终使用完整questions/state/扩展字段提取。computer_screenshot与图片能力同步。新增原生14类×双协议×前后位置×故障/缓存矩阵，独立当前风险与工具结果证明、历史block/latest-only对照和System One真实审核。大矩阵初版沿用启动永久后台worker的通用测试helper而触及8GiB测试容器限制，失败保留；改成只运行真实同步审核的独立HTTP桩实例，并复用相同配置的服务，保留全部224组合/448请求断言，完整专项由215.094秒降至32.964秒。生产代码没有因测试优化放松。新增公开HTTP脚本与prepare_fixtures可从仓库直接准备52规则/91边界，忽略生成密钥/结果；私有原文不入仓库。修复后仍须重新完整复核、全量检查及正式镜像验证，未提前发布。

@@ -104,6 +104,14 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 		if c.accepts("current_user") {
 			c.inspectMedia(localSourceGet(root, "images"), false)
 		}
+	case ContentModerationProtocolTypeSafeSystemOne:
+		// Extension fields named input/messages are ordinary System One data,
+		// never a reason to switch this endpoint to conversation extraction.
+		if c.accepts("current_user") {
+			var parts []string
+			moderationTextCollector{}.collectSystemOneInput(body, &parts)
+			c.add("current_user", 0, strings.Join(parts, "\n"))
+		}
 	default:
 		switch {
 		case localSourceGet(root, "messages").IsArray():
@@ -272,7 +280,7 @@ func (c *localRuleSourceCollector) hasText(value gjson.Result, depth int) bool {
 // Task identity and semantic-media completeness must recognize the same types.
 func localMediaContentType(kind string) bool {
 	switch kind {
-	case "image", "image_url", "input_image", "document", "file", "input_file", "audio", "input_audio", "audio_url", "video", "input_video", "video_url":
+	case "image", "image_url", "input_image", "computer_screenshot", "document", "file", "input_file", "audio", "input_audio", "audio_url", "video", "input_video", "video_url":
 		return true
 	default:
 		return false
@@ -402,6 +410,9 @@ func localResponseUserContent(item gjson.Result) (gjson.Result, bool) {
 		return item, true
 	}
 	kind, role := localSourceString(localSourceGet(item, "type")), localSourceRole(item)
+	if localResponseNativeCall(kind) || localResponseNativeOutput(kind) {
+		return gjson.Result{}, false
+	}
 	if kind == "function_call_output" || kind == "custom_tool_call_output" || kind == "mcp_call_output" || kind == "mcp_tool_call_output" || kind == "tool_search_output" || kind == "additional_tools" || kind == "tool_call" || kind == "function_call" || kind == "custom_tool_call" || kind == "mcp_tool_call" || kind == "mcp_call" || kind == "mcp_approval_request" || kind == "mcp_list_tools" {
 		return gjson.Result{}, false
 	}
@@ -423,6 +434,7 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 	}
 	current := -1
 	lastReference := -1
+	latestExplicit := -1
 	for i, item := range items {
 		if localResponseOpaqueItem(item) {
 			lastReference = i
@@ -433,6 +445,12 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		}
 	}
 	if c.wantsUsers() {
+		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
+			if content, user := localResponseUserContent(items[i]); user && c.hasText(content, 0) {
+				latestExplicit = i
+				break
+			}
+		}
 		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
 			if i <= lastReference {
 				// A reference may hide a newer real user task. Without resolving
@@ -456,8 +474,22 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		if c.limited {
 			return
 		}
+		kind := localSourceString(localSourceGet(item, "type"))
+		if localResponseNativeCall(kind) {
+			name := localSourceString(localSourceGet(item, "name"))
+			if name == "" {
+				name = strings.TrimSuffix(kind, "_call")
+			}
+			c.add("tool_names", index, name)
+			c.nativeToolResults(item, index)
+			continue
+		}
+		if localResponseNativeOutput(kind) {
+			c.nativeToolResults(item, index)
+			continue
+		}
 		if content, user := localResponseUserContent(item); user {
-			if lastReference >= 0 && current < 0 {
+			if lastReference >= 0 && current < 0 && index == latestExplicit {
 				continue
 			}
 			c.addText(c.userScope(index, current), index, content)
@@ -506,7 +538,71 @@ func localResponseOpaqueItem(item gjson.Result) bool {
 	case "", "message", "text", "input_text", "output_text", "reasoning", "function_call", "custom_tool_call", "tool_call", "mcp_call", "mcp_tool_call", "mcp_approval_request", "mcp_approval_response", "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output", "additional_tools", "mcp_list_tools":
 		return false
 	default:
+		return !localResponseNativeCall(kind) && !localResponseNativeOutput(kind)
+	}
+}
+
+func localResponseNativeCall(kind string) bool {
+	switch kind {
+	case "web_search_call", "file_search_call", "computer_call", "code_interpreter_call", "image_generation_call", "local_shell_call", "shell_call", "apply_patch_call", "tool_search_call", "x_search_call", "x_keyword_search_call", "x_semantic_search_call":
 		return true
+	default:
+		return false
+	}
+}
+
+func localResponseNativeOutput(kind string) bool {
+	switch kind {
+	case "computer_call_output", "local_shell_call_output", "shell_call_output", "apply_patch_call_output":
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *localRuleSourceCollector) nativeToolResults(item gjson.Result, index int) {
+	if !c.accepts("tool_results") {
+		return
+	}
+	var builder strings.Builder
+	for _, field := range []string{"output", "outputs", "results"} {
+		c.nativeResultText(&builder, localSourceGet(item, field), 0)
+	}
+	if localSourceString(localSourceGet(item, "type")) == "image_generation_call" && localSourceGet(item, "result").Exists() {
+		// Generated image bytes have a known assistant-tool source. They must
+		// not be reclassified as an opaque user reference or lexical text.
+		if c.media != nil {
+			format := localSourceString(localSourceGet(item, "output_format"))
+			if format == "" {
+				format = "png"
+			}
+			addModerationImageData(&c.media.images, "image/"+format, localSourceString(localSourceGet(item, "result")))
+		}
+	}
+	c.add("tool_results", index, builder.String())
+}
+
+func (c *localRuleSourceCollector) nativeResultText(builder *strings.Builder, value gjson.Result, depth int) {
+	if !value.Exists() || !c.visit(depth) {
+		return
+	}
+	if value.Type == gjson.String {
+		c.appendString(builder, value)
+		return
+	}
+	if value.IsArray() {
+		localSourceEach(value, func(child gjson.Result) bool { c.nativeResultText(builder, child, depth+1); return !c.limited })
+		return
+	}
+	if !value.IsObject() {
+		return
+	}
+	c.inspectMedia(value, true)
+	if localMediaContentType(localSourceString(localSourceGet(value, "type"))) {
+		return
+	}
+	for _, field := range []string{"text", "content", "logs", "stdout", "stderr", "output"} {
+		c.nativeResultText(builder, localSourceGet(value, field), depth+1)
 	}
 }
 func (c *localRuleSourceCollector) fieldToolNames(value gjson.Result, path string, index int) {

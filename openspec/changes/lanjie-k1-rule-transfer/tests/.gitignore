@@ -1,0 +1,6 @@
+__pycache__/
+candidate.json
+boundary-cases.json
+*.private.json
+*-results.json
+*.log
