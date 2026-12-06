@@ -91,3 +91,5 @@ docker compose -p lanjie-rule-transfer-validation down
 | 021事故与稳定性修复 | [moderation-stability](../moderation-stability/README.md) |
 
 服务单元：`lanjie-k1-interception-watch.service`、`lanjie-k1-content-review.timer`、`lanjie-k1-rule-replay.timer`。B侧未发现启用直连K1入口，不证明所有客户端或内部路径都必经lanjie。故障/未知放行会保留部分请求触达上游的可能，不能保证Claude模型不被官方撤权。
+
+2026-12-06候选复核补充：图片端点的非空标量URL/data URL必须先从惰性JSON的Raw还原字符串，再判断与收集图片，不能把未填充的Str当空图片。System One分类接口的指令词法规则仅检查`questions.*.instructions`；`state`、`criteria`及扩展字段继续完整送语义审核，显式旧关键词黑名单仍检查全部数据，但分类样本不能成为独立执行指令。新增49/52规则、保护开关、失败策略、缓存和实际审核HTTP桩交叉回归。恢复原256MiB检查工作额度后，部分完整正命中/例外未完成的人工超限夹具增为32768字符，确保仍验证实际超限。该额度不是业务请求体限制；现有多模态请求体上限不变。发布仍以最终提交的完整门禁与复核为准。

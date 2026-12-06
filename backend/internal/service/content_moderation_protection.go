@@ -257,7 +257,11 @@ type moderationMediaInspection struct {
 }
 
 func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth int) {
-	if !value.Exists() || value.Type == gjson.Null || value.Type == gjson.String && strings.TrimSpace(value.String()) == "" {
+	var imageText string
+	if value.Type == gjson.String {
+		imageText = localSourceString(value)
+	}
+	if !value.Exists() || value.Type == gjson.Null || value.Type == gjson.String && strings.TrimSpace(imageText) == "" {
 		return
 	}
 	m.nodes++
@@ -284,7 +288,7 @@ func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth 
 	}
 	before := len(m.images)
 	if value.Type == gjson.String {
-		addModerationImage(&m.images, value.String())
+		addModerationImage(&m.images, imageText)
 	} else {
 		var ignored []string
 		moderationTextCollector{}.collectContentValue(value, &ignored, &m.images)
