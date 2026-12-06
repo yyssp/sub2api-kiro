@@ -685,7 +685,6 @@ func localHit(ruleID, name, action string, source localRuleSource, span localSpa
 }
 func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleResult) {
 	result = LocalRuleResult{Hits: []LocalRuleHit{}}
-	ruleBudgets := map[string]int{}
 	blockingIncomplete := false
 	defer func() { result.ScanLimited = blockingIncomplete && !result.Blocked }()
 	if !e.enabled() {
@@ -722,13 +721,9 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			if !selected {
 				continue
 			}
-			// Each configured rule has a finite independent budget across
-			// all its sources; a complex rule cannot starve another rule.
-			budgetKey := cr.definition.ID
-			remainingBudget, exists := ruleBudgets[budgetKey]
-			if !exists {
-				remainingBudget = maxLocalRuleScanBytes
-			}
+			// Source-specific finite work allowance. A complex source cannot
+			// consume the allowance for another source checked by this rule.
+			remainingBudget := min(maxLocalRuleScanBytes, max(64*1024, 64*len(src.text)))
 			remaining := map[string]int{cr.definition.Action: remainingBudget}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
@@ -753,7 +748,6 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				}
 			}
 			if !possible {
-				ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 				continue
 			}
 			conditions := len(cr.conditions) + len(cr.not) + len(cr.exceptions)
@@ -767,7 +761,6 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				if cr.definition.Action == "block" {
 					blockingIncomplete = true
 				}
-				ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 				continue
 			}
 			budget := remaining[cr.definition.Action] - cost
@@ -786,7 +779,6 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 					blockingIncomplete = true
 				}
 			}
-			ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 		}
 	}
 	return result
@@ -853,6 +845,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 		if len(protection) > 0 && protection[0].Enabled && protection[0].DecodeBase64 {
 			for i := range sources {
 				view, _, err := moderationDecodedView(sources[i].text)
+				sources[i].text = view
 				if err != nil {
 					// Keep the original source available to definite local rules.
 					// A decoding failure is incomplete inspection, not a reason
@@ -991,7 +984,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 				spans, err := condition.firstSpan(text)
 				if err != nil {
 					result.fail(err)
-					return
+					continue
 				}
 				if len(spans) > 0 {
 					span := spans[0]
@@ -1031,6 +1024,9 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 			spans, err := spansFor(c)
 			if err != nil {
 				result.fail(err)
+				if rule.Match == "any" {
+					continue
+				}
 				return
 			}
 			for _, span := range spans {
@@ -1046,7 +1042,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 				}
 				events = append(events, localEvent{span, group})
 			}
-			if len(events) > maxLocalRuleMatches {
+			if rule.Match != "any" && len(events) > maxLocalRuleMatches {
 				result.fail(fmt.Errorf("单条规则的命中超过%d处", maxLocalRuleMatches))
 				return
 			}
@@ -1120,7 +1116,11 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 		kw, _ := matchBlockedKeyword(text, keywords)
 		return kw, nil, nil
 	}
+	plainFirst, _ := e.legacyPlain.Match(text)
 	if len(text) > maxLocalRuleTextBytes {
+		if plainFirst != "" {
+			return plainFirst, nil, nil
+		}
 		return "", nil, fmt.Errorf("关键词例外检查输入超过4MiB")
 	}
 	if e.legacyAll != nil {
@@ -1130,7 +1130,6 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 	}
 
 	hits := []LocalRuleHit{}
-	plainFirst, _ := e.legacyPlain.Match(text)
 	source := localRuleSource{scope: "legacy", messageIndex: -1, text: text}
 	index := indexLocalText(text)
 	lowered := strings.ToLower(text)

@@ -178,7 +178,7 @@ func moderationDecodedView(text string) (string, int, error) {
 				continue
 			}
 			if len(run) > 256*1024 {
-				return "", total, errors.New("encoded_text_limit")
+				return view, total, errors.New("encoded_text_limit")
 			}
 			var decoded []byte
 			var err error
@@ -212,17 +212,21 @@ func moderationDecodedView(text string) (string, int, error) {
 			}
 			total++
 			if total > 24 {
-				return "", total, errors.New("encoded_segment_limit")
+				return view, total, errors.New("encoded_segment_limit")
 			}
+			addition := "\n[decoded text for safety inspection]\n" + string(decoded)
+			if len(view)+len(addition) > 2*1024*1024 {
+				return view, total, errors.New("decoded_text_limit")
+			}
+			view += addition
 			additions = append(additions, string(decoded))
 		}
 		if len(additions) == 0 {
 			break
 		}
 		current = strings.Join(additions, "\n")
-		view += "\n[decoded text for safety inspection]\n" + current
 		if len(view) > 2*1024*1024 {
-			return "", total, errors.New("decoded_text_limit")
+			return view, total, errors.New("decoded_text_limit")
 		}
 	}
 	return view, total, nil

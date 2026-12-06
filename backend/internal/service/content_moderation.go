@@ -1105,7 +1105,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		// Keyword policy keeps its original task view. Wider semantic scopes
 		// must not turn a quoted history/system token into a new raw-word ban.
 		if cfg.Protection.DecodeBase64 {
-			if view, _, decodeErr := moderationDecodedView(keywordText); decodeErr == nil {
+			if view, _, _ := moderationDecodedView(keywordText); view != "" {
 				keywordText = view
 			}
 		}
@@ -2158,7 +2158,7 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 		keywordText = extractContentModerationKeywordText(input.Protocol, input.Body)
 	}
 	if protectedModerationEnabled(cfg) && cfg.Protection.DecodeBase64 {
-		if view, _, decodeErr := moderationDecodedView(keywordText); decodeErr == nil {
+		if view, _, _ := moderationDecodedView(keywordText); view != "" {
 			keywordText = view
 		}
 	}
