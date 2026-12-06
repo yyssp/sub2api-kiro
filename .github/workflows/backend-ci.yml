@@ -23,8 +23,39 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [unit, integration]
+    services:
+      postgres:
+        image: postgres:18.1-alpine3.23
+        env:
+          POSTGRES_USER: sandbox
+          POSTGRES_PASSWORD: ci-fixture-only
+          POSTGRES_DB: prompt_audit
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U sandbox -d prompt_audit"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      redis:
+        image: redis:8.4-alpine
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
       - name: Check Docker Compose simple mode environment
         run: /bin/sh deploy/tests/docker-compose-simple-mode-env-test.sh
       - uses: actions/setup-go@v6
@@ -34,14 +65,23 @@ jobs:
           cache: true
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: |
-          go version | grep -q 'go1.27.4'
-      - name: Unit tests
+        run: go version | grep -q 'go1.27.4'
+      - name: Full tests with audited discovery
         working-directory: backend
-        run: make test-unit
-      - name: Integration tests
-        working-directory: backend
-        run: make test-integration
+        env:
+          CI: 'true'
+          PROMPT_AUDIT_TEST_POSTGRES_DSN: postgres://sandbox:ci-fixture-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/prompt_audit?sslmode=disable
+          PROMPT_AUDIT_TEST_REDIS_ADDR: 127.0.0.1:${{ job.services.redis.ports[6379] }}
+        run: python3 scripts/ci_test_suite.py --tag ${{ matrix.tag }} --shards 8 --workers 4 --timeout 35m
+      - name: Upload exact discovery and test receipts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-tests-${{ matrix.tag }}-${{ github.sha }}
+          path: |
+            backend/test-results/${{ matrix.tag }}/
+            !backend/test-results/${{ matrix.tag }}/service.test
+          if-no-files-found: error
 
   frontend:
     runs-on: ubuntu-latest

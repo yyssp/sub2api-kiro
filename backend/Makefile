@@ -1,5 +1,8 @@
 .PHONY: build generate test test-unit test-integration test-e2e
 
+# Full local package runs retain every test with an explicit configurable budget.
+GO_TEST_TIMEOUT ?= 90m
+
 VERSION ?= $(shell ./scripts/resolve-version.sh)
 LDFLAGS ?= -s -w -X main.Version=$(VERSION)
 
@@ -15,10 +18,10 @@ test:
 	golangci-lint run ./...
 
 test-unit:
-	go test -tags=unit ./...
+	go test -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=unit ./...
 
 test-integration:
-	go test -tags=integration ./...
+	go test -count=1 -timeout=$(GO_TEST_TIMEOUT) -tags=integration ./...
 
 test-e2e:
 	./scripts/e2e-test.sh

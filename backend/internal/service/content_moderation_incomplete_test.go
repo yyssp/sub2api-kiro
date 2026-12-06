@@ -2379,7 +2379,7 @@ func TestLocalRulesRawIndependenceSuffixProperty(t *testing.T) {
 			}
 			budget := maxLocalRuleScanBytes
 			prefixBudget := maxLocalRuleTextBytes * 8
-			if !e.legacyRawProofIndependent("TOK", raw, span, localKeywordDecodeState{true, len(raw)}, &budget, &prefixBudget) {
+			if !e.legacyRawProofIndependent("TOK", raw, span, localKeywordDecodeState{incomplete: true, stablePrefixBytes: len(raw)}, &budget, &prefixBudget) {
 				continue
 			}
 			for _, suffix := range suffixes {
@@ -2398,6 +2398,64 @@ func TestLocalRulesRawIndependenceSuffixProperty(t *testing.T) {
 		t.Fatal("suffix property was not exercised")
 	}
 	t.Logf("RAW_INDEPENDENCE_SUFFIX_CHECKS=%d", checked)
+}
+
+func TestLocalRulesPartialDecodeCannotInventCrossFragmentLegacyKeyword(t *testing.T) {
+	encode := func(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
+	left, right := "ordinary fragment ends LEFT", "RIGHT starts ordinary fragment"
+	missing := encode(strings.Repeat("MIDDLE ", 40000))
+	for _, exceptionMode := range []string{"none", "unrelated", "matching-keyword"} {
+		for _, failure := range []string{"allow", "block"} {
+			for _, proof := range []string{"cross-only", "original", "decoded"} {
+				for _, complete := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%s/%s/complete=%v", exceptionMode, failure, proof, complete), func(t *testing.T) {
+						middle := missing
+						if complete {
+							middle = "ordinary separator"
+						}
+						text := encode(left) + " " + middle + " " + encode(right)
+						switch proof {
+						case "original":
+							text += " REAL_PROOF"
+						case "decoded":
+							text += " " + encode("ordinary independent REAL_PROOF fragment")
+						}
+						cfg := defaultContentModerationConfig()
+						cfg.Enabled = true
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+						cfg.Protection.Enabled = true
+						cfg.Protection.DecodeBase64 = true
+						cfg.Protection.FailurePolicy = failure
+						cfg.BlockedKeywords = []string{"LEFT\nRIGHT", "REAL_PROOF"}
+						switch exceptionMode {
+						case "unrelated":
+							cfg.KeywordExceptions = []KeywordException{{Keyword: "OTHER", Condition: LocalTextCondition{Type: "contains", Value: "safe OTHER"}}}
+						case "matching-keyword":
+							cfg.KeywordExceptions = []KeywordException{{Keyword: "LEFT\nRIGHT", Condition: LocalTextCondition{Type: "contains", Value: "safe LEFT\nRIGHT"}}}
+						}
+						svc := localRulesService(t, cfg)
+						input := localIntegrationInput(text)
+						policy := svc.KeywordSessionPolicy(context.Background(), input)
+						definite := complete || proof != "cross-only"
+						require.Equal(t, definite, policy.WouldBlock)
+						require.Equal(t, definite, policy.Scan.Hit)
+						if definite && !complete {
+							require.Equal(t, "REAL_PROOF", policy.Scan.Keyword, "an earlier invented keyword cannot hide a real later one")
+						}
+						for _, cached := range []bool{false, true} {
+							if cached {
+								input.KeywordScan = policy.Scan
+							}
+							decision, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.Equal(t, definite || failure == "block", decision.Blocked)
+							require.Equal(t, definite, decision.Flagged)
+						}
+					})
+				}
+			}
+		}
+	}
 }
 
 func TestLocalRulesOriginalLegacyProofAcrossProtocolsAndPolicySets(t *testing.T) {

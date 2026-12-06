@@ -263,6 +263,56 @@ func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
 type localKeywordDecodeState struct {
 	incomplete        bool
 	stablePrefixBytes int
+	decodedRanges     []localSpan
+}
+
+// A partial merged view is exclusion context, not a new positive source. In
+// particular, skipping one decoded fragment must not join its neighbours into
+// a keyword that never occurred in the original or any accepted fragment.
+func (s localKeywordDecodeState) acceptsPositive(span localSpan) bool {
+	if !s.incomplete {
+		return true
+	}
+	if span.start >= 0 && span.end <= s.stablePrefixBytes {
+		return true
+	}
+	for _, source := range s.decodedRanges {
+		if span.start >= source.start && span.end <= source.end {
+			return true
+		}
+	}
+	return false
+}
+
+func (s localKeywordDecodeState) match(matcher *contentModerationKeywordMatcher, text string) (string, bool) {
+	if !s.incomplete {
+		return matcher.Match(text)
+	}
+	if matcher == nil {
+		return "", false
+	}
+	best := len(matcher.keywords)
+	inspect := func(start, end int) {
+		if start < 0 || end < start || end > len(text) {
+			return
+		}
+		if keyword, found := matcher.Match(text[start:end]); found {
+			for i, candidate := range matcher.keywords {
+				if candidate == keyword {
+					best = min(best, i)
+					break
+				}
+			}
+		}
+	}
+	inspect(0, s.stablePrefixBytes)
+	for _, source := range s.decodedRanges {
+		inspect(source.start, source.end)
+	}
+	if best == len(matcher.keywords) {
+		return "", false
+	}
+	return matcher.keywords[best], true
 }
 
 // Only original-prefix spans are stable when skipped decoded fragments might
@@ -1768,11 +1818,19 @@ unitsLoop:
 	return
 }
 func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...localKeywordDecodeState) (string, []LocalRuleHit, error) {
+	state := localKeywordDecodeState{}
+	if len(decodeState) > 0 {
+		state = decodeState[0]
+	}
 	if e == nil || len(e.exceptions) == 0 {
+		if state.incomplete {
+			keyword, _ := state.match(newContentModerationKeywordMatcher(keywords), text)
+			return keyword, nil, nil
+		}
 		kw, _ := matchBlockedKeyword(text, keywords)
 		return kw, nil, nil
 	}
-	plainFirst, _ := e.legacyPlain.Match(text)
+	plainFirst, _ := state.match(e.legacyPlain, text)
 	if len(text) > maxLocalRuleTextBytes {
 		if plainFirst != "" {
 			return plainFirst, nil, nil
@@ -1853,6 +1911,10 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...
 			// cannot take capacity away from the existing reverse proof.
 			prefixBudget := maxLocalRuleTextBytes * 8
 			for _, span := range spans {
+				if !state.acceptsPositive(span) {
+					inspectionError = fmt.Errorf("关键词跨越未完整解码的来源边界")
+					continue
+				}
 				hit := localHit("legacy-keywords", keyword, "block", source, span, index)
 				hit.Exempted = localCovered(span, exceptions)
 				if !hit.Exempted && span.start >= exceptionCompleteBefore {

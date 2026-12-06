@@ -1104,16 +1104,21 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	}
 	keywordStablePrefix := len(keywordText)
+	keywordDecodeState := localKeywordDecodeState{stablePrefixBytes: keywordStablePrefix}
 	var keywordDecodeError error
 	if protectedModerationEnabled(cfg) {
 		// Keyword policy keeps its original task view. Wider semantic scopes
 		// must not turn a quoted history/system token into a new raw-word ban.
 		if cfg.Protection.DecodeBase64 {
-			view, _, decodeErr := moderationDecodedView(keywordText)
+			view, segments, _, decodeErr := moderationDecodedSegments(keywordText)
 			if view != "" {
 				keywordText = view
 			}
 			keywordDecodeError = decodeErr
+			keywordDecodeState.incomplete = decodeErr != nil
+			for _, segment := range segments {
+				keywordDecodeState.decodedRanges = append(keywordDecodeState.decodedRanges, localSpan{segment.start, segment.start + len(segment.text)})
+			}
 		}
 		reusedScan = nil
 		input.KeywordScan = nil
@@ -1130,7 +1135,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			legacyKeyword, legacyHit, scanError = reusedScan.Keyword, reusedScan.Hit, reusedScan.ScanError
 		} else {
 			var scanErr error
-			legacyKeyword, legacyHit, scanErr = runtimeSnapshot.scanBlockedKeyword(keywordText, localKeywordDecodeState{keywordDecodeError != nil, keywordStablePrefix})
+			legacyKeyword, legacyHit, scanErr = runtimeSnapshot.scanBlockedKeyword(keywordText, keywordDecodeState)
 			if scanErr != nil {
 				scanError = scanErr.Error()
 			}
@@ -2135,6 +2140,10 @@ func (s *contentModerationRuntimeSnapshot) scanBlockedKeyword(text string, decod
 		return keyword, keyword != "", nil
 	}
 	if s.keywordMatcher != nil {
+		if len(decodeState) > 0 && decodeState[0].incomplete {
+			keyword, hit := decodeState[0].match(s.keywordMatcher, text)
+			return keyword, hit, nil
+		}
 		keyword, hit := s.keywordMatcher.Match(text)
 		return keyword, hit, nil
 	}
@@ -2167,15 +2176,20 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 		keywordText = extractContentModerationKeywordText(input.Protocol, input.Body)
 	}
 	keywordStablePrefix := len(keywordText)
+	keywordDecodeState := localKeywordDecodeState{stablePrefixBytes: keywordStablePrefix}
 	var keywordDecodeError error
 	if protectedModerationEnabled(cfg) && cfg.Protection.DecodeBase64 {
-		view, _, decodeErr := moderationDecodedView(keywordText)
+		view, segments, _, decodeErr := moderationDecodedSegments(keywordText)
 		if view != "" {
 			keywordText = view
 		}
 		keywordDecodeError = decodeErr
+		keywordDecodeState.incomplete = decodeErr != nil
+		for _, segment := range segments {
+			keywordDecodeState.decodedRanges = append(keywordDecodeState.decodedRanges, localSpan{segment.start, segment.start + len(segment.text)})
+		}
 	}
-	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText, localKeywordDecodeState{keywordDecodeError != nil, keywordStablePrefix})
+	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText, keywordDecodeState)
 	scan := &ContentModerationKeywordScan{Version: version, Text: keywordText, Keyword: keyword, Hit: hit}
 	if scanErr != nil {
 		scan.ScanError = scanErr.Error()
