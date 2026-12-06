@@ -256,9 +256,11 @@ func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
 	if !root.IsObject() {
 		return false
 	}
-	switch root.Get("type").String() {
-	case "input_audio", "audio", "input_file", "file", "document", "video", "video_url":
+	kind := root.Get("type").String()
+	if localMediaContentType(kind) && kind != "image" && kind != "image_url" && kind != "input_image" {
 		return true
+	}
+	switch kind {
 	case "tool_use", "server_tool_use", "function_call", "custom_tool_call", "tool_call", "mcp_call", "mcp_tool_call":
 		// Tool arguments are application data, even when they contain fields
 		// named input/content or values such as type=file. They are not media

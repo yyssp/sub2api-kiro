@@ -219,19 +219,74 @@ func TestModerationReferenceBeforeExplicitCurrentTaskStillAudits(t *testing.T) {
 }
 
 func TestModerationStructuredToolOutputMediaIsIncomplete(t *testing.T) {
-	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
-		for _, kind := range []string{"function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output"} {
-			for _, proof := range []string{"none", "local", "legacy"} {
-				for _, failure := range []string{"allow", "block"} {
-					t.Run(fmt.Sprintf("%s/%s/%s/%s", protocol, kind, proof, failure), func(t *testing.T) {
-						text := "Describe the file."
-						if proof != "none" {
-							text = "DEFINITE_PROOF"
-						}
-						items := []any{map[string]string{"role": "user", "content": text}, map[string]any{"type": kind, "call_id": "t", "output": []any{map[string]string{"type": "input_file", "file_id": "file-1"}}}}
-						body := map[string]any{"input": items}
-						if protocol == ContentModerationProtocolOpenAICodexMemory {
-							body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+	for _, mediaKind := range []string{"input_file", "audio_url", "input_video"} {
+		for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+			for _, kind := range []string{"function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output"} {
+				for _, proof := range []string{"none", "local", "legacy"} {
+					for _, failure := range []string{"allow", "block"} {
+						t.Run(fmt.Sprintf("%s/%s/%s/%s/%s", mediaKind, protocol, kind, proof, failure), func(t *testing.T) {
+							text := "Describe the file."
+							if proof != "none" {
+								text = "DEFINITE_PROOF"
+							}
+							items := []any{map[string]string{"role": "user", "content": text}, map[string]any{"type": kind, "call_id": "t", "output": []any{map[string]string{"type": mediaKind, "file_id": "file-1"}}}}
+							body := map[string]any{"input": items}
+							if protocol == ContentModerationProtocolOpenAICodexMemory {
+								body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+							}
+							wire, err := json.Marshal(body)
+							require.NoError(t, err)
+							cfg := protectedTestConfig()
+							cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+							cfg.Protection.InputScope = "with_tools"
+							cfg.Protection.FailurePolicy = failure
+							if proof == "local" {
+								cfg.LocalRules = []LocalContentRule{{ID: "proof", Name: "proof", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_PROOF"}}}}
+							}
+							if proof == "legacy" {
+								cfg.BlockedKeywords = []string{"DEFINITE_PROOF"}
+							}
+							svc := localRulesService(t, cfg)
+							input := ContentModerationCheckInput{UserID: 12, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+							_, _, err = protectedModerationInput(input, cfg)
+							require.ErrorContains(t, err, "unsupported_media_input")
+							for _, cached := range []bool{false, true} {
+								if cached {
+									input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+								}
+								d, err := svc.Check(context.Background(), input)
+								require.NoError(t, err)
+								require.Equal(t, proof != "none" || failure == "block", d.Blocked)
+								require.Equal(t, proof != "none", d.Flagged)
+								if proof == "none" {
+									for len(svc.asyncQueue) > 0 {
+										task := <-svc.asyncQueue
+										require.False(t, task.applySideEffects)
+										require.False(t, task.recordHash)
+									}
+								}
+							}
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestModerationAllTaskMediaTypesHaveExplicitInspectionCapability(t *testing.T) {
+	for _, kind := range []string{"audio_url", "input_video", "input_audio", "audio", "input_file", "file", "document", "video", "video_url"} {
+		require.True(t, localMediaContentType(kind))
+		for _, tool := range []bool{false, true} {
+			for _, failure := range []string{"allow", "block"} {
+				for _, cache := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/tool=%v/%s/cache=%v", kind, tool, failure, cache), func(t *testing.T) {
+						media := map[string]any{"type": kind, "url": "https://invalid.example/fixture-only", "data": "AA=="}
+						var body map[string]any
+						if tool {
+							body = map[string]any{"input": []any{map[string]string{"role": "user", "content": "Describe the attachment."}, map[string]any{"type": "function_call_output", "call_id": "t", "output": []any{media}}}}
+						} else {
+							body = map[string]any{"input": []any{map[string]any{"role": "user", "content": []any{map[string]string{"type": "input_text", "text": "Describe the attachment."}, media}}}}
 						}
 						wire, err := json.Marshal(body)
 						require.NoError(t, err)
@@ -239,32 +294,23 @@ func TestModerationStructuredToolOutputMediaIsIncomplete(t *testing.T) {
 						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
 						cfg.Protection.InputScope = "with_tools"
 						cfg.Protection.FailurePolicy = failure
-						if proof == "local" {
-							cfg.LocalRules = []LocalContentRule{{ID: "proof", Name: "proof", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_PROOF"}}}}
-						}
-						if proof == "legacy" {
-							cfg.BlockedKeywords = []string{"DEFINITE_PROOF"}
-						}
-						svc := localRulesService(t, cfg)
-						input := ContentModerationCheckInput{UserID: 12, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+						cfg.Protection.CacheEnabled = cache
+						var calls atomic.Int32
+						svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+						input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAIResponses, Body: wire}
 						_, _, err = protectedModerationInput(input, cfg)
 						require.ErrorContains(t, err, "unsupported_media_input")
-						for _, cached := range []bool{false, true} {
-							if cached {
+						for i := 0; i < 2; i++ {
+							if i == 1 {
 								input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
 							}
 							d, err := svc.Check(context.Background(), input)
 							require.NoError(t, err)
-							require.Equal(t, proof != "none" || failure == "block", d.Blocked)
-							require.Equal(t, proof != "none", d.Flagged)
-							if proof == "none" {
-								for len(svc.asyncQueue) > 0 {
-									task := <-svc.asyncQueue
-									require.False(t, task.applySideEffects)
-									require.False(t, task.recordHash)
-								}
-							}
+							require.Equal(t, failure == "block", d.Blocked)
+							require.False(t, d.Flagged)
+							require.Equal(t, ContentModerationActionError, d.Action)
 						}
+						require.Zero(t, calls.Load(), "uninspected media must not be reported as a successful text audit")
 					})
 				}
 			}

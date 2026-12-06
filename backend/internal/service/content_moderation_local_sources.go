@@ -232,15 +232,27 @@ func (c *localRuleSourceCollector) hasText(value gjson.Result, depth int) bool {
 		localSourceEach(value, func(item gjson.Result) bool { found = c.hasText(item, depth+1); return !found && !c.limited })
 		return found
 	case value.IsObject():
-		switch localSourceString(localSourceGet(value, "type")) {
-		case "image", "image_url", "input_image", "document", "file", "input_file", "audio", "input_audio", "audio_url", "video", "input_video", "video_url":
+		kind := localSourceString(localSourceGet(value, "type"))
+		if localMediaContentType(kind) {
 			return true
+		}
+		switch kind {
 		case "", "text", "input_text", "output_text", "message":
 			text := localSourceGet(value, "text")
 			return text.Type == gjson.String && localSourceHasText(text.Raw) || c.hasText(localSourceGet(value, "content"), depth+1)
 		}
 	}
 	return false
+}
+
+// Task identity and semantic-media completeness must recognize the same types.
+func localMediaContentType(kind string) bool {
+	switch kind {
+	case "image", "image_url", "input_image", "document", "file", "input_file", "audio", "input_audio", "audio_url", "video", "input_video", "video_url":
+		return true
+	default:
+		return false
+	}
 }
 func (c *localRuleSourceCollector) visit(depth int) bool {
 	if c.limited {
