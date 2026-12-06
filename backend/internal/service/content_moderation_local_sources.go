@@ -251,6 +251,10 @@ func (c *localRuleSourceCollector) messages(value gjson.Result) {
 		return
 	}
 	items := c.items(value)
+	if c.itemsLimited && c.wantsUsers() {
+		c.limited = true
+		return
+	}
 	current := -1
 	if c.wantsUsers() {
 		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
@@ -349,6 +353,10 @@ func localResponseUserContent(item gjson.Result) (gjson.Result, bool) {
 	return localSourceGet(item, "content"), true
 }
 func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
+	if c.itemsLimited && c.wantsUsers() {
+		c.limited = true
+		return
+	}
 	current := -1
 	if c.wantsUsers() {
 		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
@@ -428,6 +436,10 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 		return
 	}
 	items := c.items(localSourceGet(root, "contents"))
+	if c.itemsLimited && c.wantsUsers() {
+		c.limited = true
+		return
+	}
 	current := -1
 	if c.wantsUsers() {
 		for i := len(items) - 1; i >= 0 && !c.limited; i-- {

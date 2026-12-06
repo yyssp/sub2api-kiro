@@ -115,11 +115,12 @@ type LocalRulesPreviewInput struct {
 	Text              *string            `json:"text"`
 }
 type localCondition struct {
-	definition LocalTextCondition
-	regex      *regexp.Regexp
-	overlap    *regexp.Regexp
-	maxBytes   int
-	required   []string
+	definition     LocalTextCondition
+	regex          *regexp.Regexp
+	overlap        *regexp.Regexp
+	maxBytes       int
+	required       []string
+	literalMatcher *contentModerationKeywordMatcher
 }
 type compiledLocalRule struct {
 	definition                  LocalContentRule
@@ -127,6 +128,7 @@ type compiledLocalRule struct {
 	anyRegex                    *regexp.Regexp
 	requireCurrentUser          []localCondition
 	latestHistoryIndex          int
+	requiredMatcher             *contentModerationKeywordMatcher
 }
 type localKeywordException struct {
 	keyword   string
@@ -180,7 +182,8 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	if err != nil {
 		return localCondition{}, err
 	}
-	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: localRequiredLiterals(tree)}, nil
+	required := localRequiredLiterals(tree)
+	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: required, literalMatcher: newContentModerationKeywordMatcher(required)}, nil
 }
 func localFoldText(text string) string {
 	return strings.Map(func(r rune) rune {
@@ -239,6 +242,10 @@ func localRequiredLiterals(tree *syntax.Regexp) []string {
 func (c localCondition) possible(lower string) bool {
 	if len(c.required) == 0 {
 		return true
+	}
+	if len(c.required) > 1 && c.literalMatcher != nil {
+		_, present := c.literalMatcher.Match(lower)
+		return present
 	}
 	for _, literal := range c.required {
 		if strings.Contains(lower, literal) {
@@ -405,6 +412,11 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 				}
 			}
 		}
+		ruleLiterals := []string{}
+		for _, condition := range cr.conditions {
+			ruleLiterals = append(ruleLiterals, condition.required...)
+		}
+		cr.requiredMatcher = newContentModerationKeywordMatcher(ruleLiterals)
 		engine.rules = append(engine.rules, cr)
 	}
 	for _, e := range exceptions {
@@ -714,16 +726,29 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			if !selected {
 				continue
 			}
+			requiredAbsent := allRequiredAbsent[cr.definition.Action]
+			if !requiredAbsent && cr.requiredMatcher != nil {
+				cost := len(lower)
+				if cost > remaining[cr.definition.Action] {
+					result.Error = "规则字面量预筛选超过256MiB处理预算"
+					result.Truncated = true
+					blockingIncomplete = blockingIncomplete || cr.definition.Action == "block"
+					continue
+				}
+				remaining[cr.definition.Action] -= cost
+				_, present := cr.requiredMatcher.Match(lower)
+				requiredAbsent = !present
+			}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
-				if allRequiredAbsent[cr.definition.Action] && len(condition.required) > 0 {
+				if requiredAbsent && len(condition.required) > 0 {
 					if cr.definition.Match == "all" {
 						possible = false
 						break
 					}
 					continue
 				}
-				cost := len(src.text) * max(1, len(condition.required))
+				cost := len(src.text)
 				if cost > remaining[cr.definition.Action] {
 					result.Error = "本地规则预筛选超过256MiB处理预算"
 					result.Truncated = true
@@ -942,7 +967,10 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 		// absent literal prefixes in exceptions must not force repeated RE2 scans.
 		folded := localFoldText(text)
 		spansFor := func(c localCondition) ([]localSpan, error) {
-			cost := len(text) * len(c.required)
+			cost := 0
+			if len(c.required) > 0 {
+				cost = len(text)
+			}
 			if cost > *budget {
 				return nil, fmt.Errorf("规则预筛选超过256MiB处理预算")
 			}
@@ -1102,6 +1130,12 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 	}
 	hits := []LocalRuleHit{}
 	plainFirst, _ := e.legacyPlain.Match(text)
+	knownOrFailure := func(err error) (string, []LocalRuleHit, error) {
+		if plainFirst != "" {
+			return plainFirst, hits, nil
+		}
+		return "", hits, err
+	}
 	first := ""
 	source := localRuleSource{scope: "legacy", messageIndex: -1, text: text}
 	index := indexLocalText(text)
@@ -1117,14 +1151,14 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 			continue
 		}
 		if len(text) > maxLocalRuleScanBytes-scanned {
-			return "", hits, fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
+			return knownOrFailure(fmt.Errorf("关键词例外累计扫描超过256MiB处理预算"))
 		}
 		scanned += len(text)
 		remaining := maxLocalRuleScanBytes - scanned
 		spans, err := c.spans(lowered, &remaining)
 		scanned = maxLocalRuleScanBytes - remaining
 		if err != nil {
-			return "", hits, err
+			return knownOrFailure(err)
 		}
 		for i, span := range spans {
 			spans[i] = localSpan{index.byteAt(loweredIndex.runeAt(span.start)), index.byteAt(loweredIndex.runeAt(span.end))}
@@ -1138,14 +1172,14 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 				continue
 			}
 			if len(text) > maxLocalRuleScanBytes-scanned {
-				return "", hits, fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
+				return knownOrFailure(fmt.Errorf("关键词例外累计扫描超过256MiB处理预算"))
 			}
 			scanned += len(text)
 			remaining := maxLocalRuleScanBytes - scanned
 			matches, err := x.condition.spans(text, &remaining)
 			scanned = maxLocalRuleScanBytes - remaining
 			if err != nil {
-				return "", hits, err
+				return knownOrFailure(err)
 			}
 			exceptions = append(exceptions, matches...)
 		}

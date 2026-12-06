@@ -321,7 +321,7 @@ func TestLocalRulesObservationsCannotChangeBlockingPrefilterBudget(t *testing.T)
 			require.NoError(t, err)
 			result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
 			require.False(t, result.Blocked)
-			require.False(t, result.ScanLimited)
+			require.False(t, result.ScanLimited, "literal=%s rules=%d error=%s", literal, len(rules), result.Error)
 			require.Empty(t, result.Error)
 		}
 	}
@@ -364,6 +364,78 @@ func TestLocalRulesObservationsCannotChangeBlockingPrefilterBudget(t *testing.T)
 					require.NoError(t, err)
 					require.True(t, decision.Blocked)
 					require.True(t, decision.Flagged)
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesTruncatedConversationCannotPromoteOldTask(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolGemini} {
+		items := []any{}
+		switch protocol {
+		case ContentModerationProtocolGemini:
+			items = append(items, map[string]any{"role": "user", "parts": []any{map[string]string{"text": "DEFINITE_RISK"}}})
+			for i := 0; i < maxLocalRuleTextNodes-1; i++ {
+				items = append(items, map[string]any{"role": "model", "parts": []any{map[string]string{"text": "old"}}})
+			}
+			items = append(items, map[string]any{"role": "user", "parts": []any{map[string]string{"text": "Explain indexes."}}})
+		default:
+			items = append(items, map[string]string{"role": "user", "content": "DEFINITE_RISK"})
+			for i := 0; i < maxLocalRuleTextNodes-1; i++ {
+				items = append(items, map[string]string{"role": "assistant", "content": "old"})
+			}
+			items = append(items, map[string]string{"role": "user", "content": "Explain indexes."})
+		}
+		body := map[string]any{}
+		switch protocol {
+		case ContentModerationProtocolAnthropicMessages:
+			body["messages"] = items
+		case ContentModerationProtocolOpenAIResponses:
+			body["input"] = items
+		case ContentModerationProtocolGemini:
+			body["contents"] = items
+		}
+		wire, err := json.Marshal(body)
+		require.NoError(t, err)
+		for _, policy := range []string{"allow", "block"} {
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.FailurePolicy = policy
+			cfg.LocalRules = []LocalContentRule{{ID: "risk", Name: "risk", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}}
+			svc := localRulesService(t, cfg)
+			decision, err := svc.Check(context.Background(), ContentModerationCheckInput{UserID: 12, Protocol: protocol, Body: wire})
+			require.NoError(t, err)
+			require.Equal(t, policy == "block", decision.Blocked, protocol)
+			require.False(t, decision.Flagged)
+		}
+	}
+}
+
+func TestLocalRulesLegacyPlainHitSurvivesEarlierExceptionOverflow(t *testing.T) {
+	for _, keywords := range [][]string{{"x", "z"}, {"z", "x"}} {
+		for _, enabled := range []bool{false, true} {
+			for _, policy := range []string{"allow", "block"} {
+				for _, cached := range []bool{false, true} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = enabled
+					cfg.Protection.FailurePolicy = policy
+					cfg.BlockedKeywords = keywords
+					cfg.KeywordExceptions = []KeywordException{{Keyword: "x", Condition: LocalTextCondition{Type: "contains", Value: "safe x"}}}
+					svc := localRulesService(t, cfg)
+					input := localIntegrationInput(strings.Repeat("safe x ", maxLocalRuleMatches+1) + "z")
+					if cached {
+						input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+					}
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+					require.Equal(t, ContentModerationActionKeywordBlock, decision.Action)
 				}
 			}
 		}
