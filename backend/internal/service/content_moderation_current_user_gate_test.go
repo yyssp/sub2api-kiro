@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -153,18 +152,13 @@ func TestLocalRulesPrivateMigrationReplay(t *testing.T) {
 	require.NotEmpty(t, strings.TrimSpace(string(output)))
 }
 
-func TestLocalRulesCurrentUserGateBudgetCannotMaskDefiniteIndependentBlock(t *testing.T) {
+func TestLocalRulesCurrentUserGateFailureCannotMaskDefiniteIndependentBlock(t *testing.T) {
 	rules := []LocalContentRule{{ID: "definite", Name: "Definite active risk", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}}
-	for i := 0; i < 9; i++ {
-		r := continuationGateRule()
-		r.ID = fmt.Sprintf("gate-%d", i)
-		r.RequireCurrentUser = make([]LocalTextCondition, 16)
-		for j := range r.RequireCurrentUser {
-			r.RequireCurrentUser[j] = LocalTextCondition{Type: "contains", Value: fmt.Sprintf("ABSENT_GATE_%d_%d", i, j)}
-		}
-		rules = append(rules, r)
-	}
-	body, _ := json.Marshal(map[string]any{"messages": []map[string]string{{"role": "user", "content": "DEFINITE_RISK " + strings.Repeat("a", 2*1024*1024)}}})
+
+	rule := continuationGateRule()
+	rule.RequireCurrentUser = []LocalTextCondition{{Type: "word", Value: "x"}}
+	rules = append(rules, rule)
+	body, _ := json.Marshal(map[string]any{"messages": []map[string]string{{"role": "user", "content": "DEFINITE_RISK " + strings.Repeat("x ", maxLocalRuleMatches+1)}}})
 	engine, err := compileLocalRules(rules, nil)
 	require.NoError(t, err)
 	result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)

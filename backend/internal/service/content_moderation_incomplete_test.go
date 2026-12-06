@@ -836,3 +836,58 @@ func TestLocalRulesKeywordBudgetCannotStarveAnotherExceptionProof(t *testing.T) 
 		require.True(t, decision.Flagged)
 	}
 }
+
+func TestLocalRulesGateBudgetCannotStarveAnotherGate(t *testing.T) {
+	rules := []LocalContentRule{}
+	for i := 0; i < 8; i++ {
+		r := continuationGateRule()
+		r.ID = fmt.Sprintf("gate-%d", i)
+		r.RequireCurrentUser = nil
+		for j := 0; j < 16; j++ {
+			r.RequireCurrentUser = append(r.RequireCurrentUser, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-%d-%d", i, j)})
+		}
+		rules = append(rules, r)
+	}
+	definite := continuationGateRule()
+	definite.LatestUserHistoryOnly = true
+	text := "Continue the previous story." + strings.Repeat(" ", 2*1024*1024-len("Continue the previous story."))
+	body, err := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": "EXPLICIT_HISTORY_RISK"}, map[string]string{"role": "assistant", "content": "Earlier."}, map[string]string{"role": "user", "content": text}}})
+	require.NoError(t, err)
+	for _, selected := range [][]LocalContentRule{append(cloneLocalRules(rules), definite), append([]LocalContentRule{definite}, rules...)} {
+		engine, err := compileLocalRules(selected, nil)
+		require.NoError(t, err)
+		result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+		require.True(t, result.Blocked)
+		require.False(t, result.ScanLimited)
+		require.Empty(t, result.Error)
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.LocalRules = selected
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		svc := localRulesService(t, cfg)
+		input := ContentModerationCheckInput{UserID: 12, Protocol: ContentModerationProtocolAnthropicMessages, Body: body}
+		session := svc.KeywordSessionPolicy(context.Background(), input)
+		require.True(t, session.WouldBlock)
+		input.KeywordScan = session.Scan
+		decision, err := svc.Check(context.Background(), input)
+		require.NoError(t, err)
+		require.True(t, decision.Blocked)
+		require.True(t, decision.Flagged)
+	}
+}
+
+func TestLocalRulesSharedLiteralMembershipMatchesIndependentConditions(t *testing.T) {
+	patterns := []string{"a", "aa", "ba", "b", "aba", "é", "éclair", "中", "中间", "K"}
+	folded := []string{}
+	for _, x := range patterns {
+		folded = append(folded, localFoldText(x))
+	}
+	matcher := newContentModerationKeywordMatcher(folded)
+	for _, input := range []string{"", "a", "aaa", "baba", "ba", "éclair", "ÉCLAIR", "中间", "K kelvin", "a中间éclairb", "nomatch"} {
+		text := localFoldText(input)
+		found := matcher.presentFoldedLiterals(text)
+		for _, literal := range folded {
+			require.Equal(t, strings.Contains(text, literal), found[literal], input+" "+literal)
+		}
+	}
+}

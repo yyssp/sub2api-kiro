@@ -252,3 +252,32 @@ func (m *contentModerationKeywordMatcher) next(state int32, label byte) int32 {
 	}
 	return 0
 }
+
+// presentFoldedLiterals scans a pre-folded local-rule source once and returns
+// exact membership for every configured literal. A visited failure state is
+// expanded only once, bounding work by input bytes plus automaton size.
+// Match retains its historical first-keyword/lowercase semantics unchanged.
+func (m *contentModerationKeywordMatcher) presentFoldedLiterals(text string) map[string]bool {
+	present := map[string]bool{}
+	if m == nil || len(m.nodes) == 0 {
+		return present
+	}
+	seen := make([]bool, len(m.nodes))
+	state := int32(0)
+	for i := 0; i < len(text); i++ {
+		state = m.step(state, text[i])
+		for at := state; at != 0 && !seen[at]; at = m.nodes[at].failure {
+			seen[at] = true
+		}
+	}
+	for _, keyword := range m.keywords {
+		at := int32(0)
+		for i := 0; i < len(keyword); i++ {
+			at = m.next(at, keyword[i])
+		}
+		if at != 0 && seen[at] {
+			present[keyword] = true
+		}
+	}
+	return present
+}

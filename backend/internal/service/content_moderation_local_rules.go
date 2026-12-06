@@ -701,13 +701,9 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 		lower := localFoldText(src.text)
 		// A shared linear scan proves that no required literal occurs. Avoid
 		// charging/scanning a 4MiB benign message once per absent alternative.
-		allRequiredAbsent := map[string]bool{}
+		literalPresence := map[string]map[string]bool{}
 		for action, matcher := range e.requiredMatchers {
-			if matcher != nil {
-				_, present := matcher.Match(lower)
-				allRequiredAbsent[action] = !present
-
-			}
+			literalPresence[action] = matcher.presentFoldedLiterals(lower)
 		}
 		for _, cr := range e.rules {
 			if cr.definition.LatestUserHistoryOnly && (src.scope != "user_history" || src.messageIndex != cr.latestHistoryIndex) {
@@ -734,40 +730,19 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				remainingBudget = maxLocalRuleScanBytes
 			}
 			remaining := map[string]int{cr.definition.Action: remainingBudget}
-			requiredAbsent := allRequiredAbsent[cr.definition.Action]
-			if !requiredAbsent && cr.requiredMatcher != nil {
-				cost := len(lower)
-				if cost > remaining[cr.definition.Action] {
-					result.Error = "规则字面量预筛选超过256MiB处理预算"
-					result.Truncated = true
-					blockingIncomplete = blockingIncomplete || cr.definition.Action == "block"
-					ruleBudgets[budgetKey] = remaining[cr.definition.Action]
-					continue
-				}
-				remaining[cr.definition.Action] -= cost
-				_, present := cr.requiredMatcher.Match(lower)
-				requiredAbsent = !present
-			}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
-				if requiredAbsent && len(condition.required) > 0 {
-					if cr.definition.Match == "all" {
-						possible = false
+				available := len(condition.required) == 0
+				if e.requiredMatchers == nil {
+					available = condition.possible(lower)
+				}
+				for _, literal := range condition.required {
+					if literalPresence[cr.definition.Action][literal] {
+						available = true
 						break
 					}
-					ruleBudgets[budgetKey] = remaining[cr.definition.Action]
-					continue
 				}
-				cost := len(src.text)
-				if cost > remaining[cr.definition.Action] {
-					result.Error = "本地规则预筛选超过256MiB处理预算"
-					result.Truncated = true
-					blockingIncomplete = blockingIncomplete || cr.definition.Action == "block"
-					possible = false
-					break
-				}
-				remaining[cr.definition.Action] -= cost
-				available := condition.possible(lower)
+
 				if cr.definition.Match == "all" && !available {
 					possible = false
 					break
@@ -825,7 +800,6 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 	gateLoaded := false
 	gateFailed := false
 	for _, action := range []string{"block", "observe"} {
-		gateBudget := maxLocalRuleScanBytes
 		scopes := map[string]bool{}
 		selected := &localRuleEngine{requiredMatchers: e.requiredMatchers}
 		for _, rule := range e.rules {
@@ -835,6 +809,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 						currentUser = extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{"current_user": true})
 						gateLoaded = true
 					}
+					gateBudget := maxLocalRuleScanBytes
 					matched, err := localCurrentUserGate(rule.requireCurrentUser, currentUser, &gateBudget)
 					if err != nil {
 						result.Error = err.Error()
