@@ -279,6 +279,12 @@ func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
 		}
 	}
 	keys := []string{"content", "parts", "items", "functionResponse.parts", "function_response.parts"}
+	switch root.Get("type").String() {
+	case "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output":
+		// Structured results can carry real content blocks. Invocation input
+		// remains excluded; an output string is never parsed as JSON media.
+		keys = append(keys, "output")
+	}
 	if depth == 0 {
 		// Envelope fields are only meaningful at the request boundary. Never
 		// follow arbitrary nested input/output/response objects in tool data.

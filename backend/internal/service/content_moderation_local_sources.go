@@ -385,7 +385,6 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		for i, item := range items {
 			if localSourceString(localSourceGet(item, "type")) == "item_reference" {
 				lastReference = i
-				c.unresolved = true
 			}
 		}
 		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
@@ -399,6 +398,10 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 				break
 			}
 		}
+		// A later explicit user task is authoritative for current_user alone.
+		// The earlier reference still makes user_history incomplete. A trailing
+		// reference may itself be the current task, so never borrow its prefix.
+		c.unresolved = c.unresolved || lastReference >= 0 && (c.accepts("user_history") || current < 0)
 	}
 	for index, item := range items {
 		if c.limited {

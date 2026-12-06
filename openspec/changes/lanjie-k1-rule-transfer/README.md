@@ -99,3 +99,5 @@ K1规则源是实际 `GET http://127.0.0.1:59137/api/admin/config/runtime` 的 `
 Gemini媒体能力预检统一识别inlineData/inline_data/fileData/file_data及mimeType/mime_type混用：非image附件都标记unsupported_media_input，未知MIME不假装图片审核成功；故障allow/block保持，独立明确文本命中仍优先。媒体失败矩阵使用keyword_and_api路径，keyword_only本来明确不调用语义/媒体审查，其允许行为保持。
 
 第二十一轮两位独立复核均拒绝发布，发现两个具体边界：Responses的未解析`item_reference`不能被静默当作完整历史；工具调用参数中的`type=file/audio/document`不能当真实附件。后续修复保留未解析引用的不完整标记，禁止从引用之前借用当前任务或确认最近历史，独立system/已确认文本证据仍可拦截；媒体预检只沿请求信封和真实内容字段遍历，跳过工具参数，但实际tool_result附件和Gemini多模态结果仍判不完整。新增真实审核桩计数验证正常工具请求走完整审核及缓存，另覆盖引用前后位置、两种故障策略、缓存/非缓存、无处罚/无风险哈希和实际49/52条策略；初版测试缺少OpenAI provider及误用Chat入口的instructions已纠正，失败日志留存。第二十一轮通过的完整测试不替代修复后固定源码的全量门禁。
+
+第二十二轮复核再指出两处真实边界并维持未发布：引用位于明确当前用户任务之前时，不能污染只检查current_user的完整性；Responses/CodexMemory结构化function_call_output等结果数组内文件仍需能力预检。后续按选区区分：只看current_user且已有引用后的明确任务可正常完整审核，依赖历史或引用在当前之后仍未知；只对明确的工具输出类型增加output内容遍历，调用参数仍不当附件。新增49/52策略及无规则的真实审核/缓存计数、五种工具输出容器/两协议/两故障策略/缓存/独立证据与副作用回归。v22本地lint曾因环境缺缓存目录、Go工具链不匹配及受限进程被杀而未完成，全部保持held，绝不把空日志当成功；最终源码须重新通过检查。
