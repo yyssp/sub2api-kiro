@@ -1550,3 +1550,105 @@ func TestModerationLargeMediaOnlyTaskRetainsVisualAudit(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRulesMediaIdentityPreservesLexicalSourceCapacity(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		items := make([]any, 0, 4098)
+		for i := 0; i < 4095; i++ {
+			items = append(items, map[string]string{"role": "user", "content": "safe"})
+		}
+		items = append(items, map[string]any{"role": "user", "content": []any{map[string]string{"type": "input_image", "image_url": "https://invalid.example/image.png"}}}, map[string]string{"role": "user", "content": "HISTORY_PROOF"}, map[string]string{"role": "user", "content": "Explain indexes."})
+		body := map[string]any{"input": items}
+		if protocol == ContentModerationProtocolOpenAICodexMemory {
+			body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+		}
+		wire, _ := json.Marshal(body)
+		rule := LocalContentRule{ID: "history-proof", Name: "history-proof", Action: "block", Scopes: []string{"user_history"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "HISTORY_PROOF"}}}
+		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		v := engine.evaluateInput(protocol, wire)
+		require.True(t, v.Blocked, protocol)
+		require.Empty(t, v.Error)
+		require.Equal(t, 4096, v.Hits[0].MessageIndex)
+	}
+}
+
+func TestLocalRulesManyMediaBoundariesDoNotBecomeTextOrHideProof(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		for _, mediaType := range []string{"input_image", "input_file"} {
+			for _, proofFirst := range []bool{false, true} {
+				items := make([]any, 0, 4098)
+				if proofFirst {
+					items = append(items, map[string]string{"role": "user", "content": "HISTORY_PROOF"})
+				}
+				for i := 0; i < 4096; i++ {
+					items = append(items, map[string]any{"role": "user", "content": []any{map[string]string{"type": mediaType, "image_url": "https://invalid.example/image.png", "file_id": "file-test"}}})
+				}
+				proofIndex := 0
+				if !proofFirst {
+					proofIndex = 4096
+					items = append(items, map[string]string{"role": "user", "content": "HISTORY_PROOF"})
+				}
+				items = append(items, map[string]string{"role": "user", "content": "Explain indexes."})
+				body := map[string]any{"input": items}
+				if protocol == ContentModerationProtocolOpenAICodexMemory {
+					body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+				}
+				wire, _ := json.Marshal(body)
+				rule := LocalContentRule{ID: "history-proof", Name: "history-proof", Action: "block", Scopes: []string{"user_history"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "HISTORY_PROOF"}}}
+				for _, enabled := range []bool{false, true} {
+					for _, failure := range []string{"allow", "block"} {
+						cfg := protectedTestConfig()
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+						cfg.Protection.Enabled = enabled
+						cfg.Protection.FailurePolicy = failure
+						cfg.LocalRules = []LocalContentRule{rule}
+						svc := localRulesService(t, cfg)
+						input := ContentModerationCheckInput{UserID: 17, Protocol: protocol, Body: wire}
+						session := svc.KeywordSessionPolicy(context.Background(), input)
+						require.True(t, session.WouldBlock)
+						input.KeywordScan = session.Scan
+						d, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.True(t, d.Blocked)
+						require.True(t, d.Flagged)
+					}
+				}
+				engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+				require.NoError(t, err)
+				v := engine.evaluateInput(protocol, wire)
+				require.True(t, v.Blocked)
+				require.Empty(t, v.Error)
+				require.Equal(t, proofIndex, v.Hits[0].MessageIndex)
+				// With the opt-in latest-history restriction a later media task
+				// must not borrow proof from an older textual task.
+				rule.LatestUserHistoryOnly = true
+				rule.RequireCurrentUser = []LocalTextCondition{{Type: "exact", Value: "Explain indexes."}}
+				engine, err = compileLocalRules([]LocalContentRule{rule}, nil)
+				require.NoError(t, err)
+				v = engine.evaluateInput(protocol, wire)
+				require.Equal(t, !proofFirst, v.Blocked)
+				require.Empty(t, v.Error)
+			}
+		}
+	}
+	for _, role := range []string{"current_user", "user_history"} {
+		body := []byte(`{"input":[{"role":"user","content":[{"type":"input_image","image_url":"https://invalid.example/image.png"}]}]}`)
+		if role == "user_history" {
+			body = []byte(`{"input":[{"role":"user","content":[{"type":"input_image","image_url":"https://invalid.example/image.png"}]},{"role":"user","content":"safe"}]}`)
+		}
+		rule := LocalContentRule{ID: "empty-regex", Name: "empty-regex", Action: "block", Scopes: []string{role}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "regex", Value: `^$`}}}
+		_, err := compileLocalRules([]LocalContentRule{rule}, nil)
+		require.ErrorContains(t, err, "不能命中空文本", "existing configuration validation remains intact")
+		sources := extractLocalRuleSourcesForScopes(ContentModerationProtocolOpenAIResponses, body, map[string]bool{role: true})
+		require.Len(t, sources, 1)
+		require.True(t, sources[0].taskBoundary)
+		require.Empty(t, sources[0].text)
+		rule.Conditions = []LocalTextCondition{{Type: "contains", Value: "image.png"}}
+		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		v := engine.evaluateInput(ContentModerationProtocolOpenAIResponses, body)
+		require.False(t, v.Blocked, "media ordering metadata is not lexical empty text")
+		require.Empty(t, v.Error)
+	}
+}

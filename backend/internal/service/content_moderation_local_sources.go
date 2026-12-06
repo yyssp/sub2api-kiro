@@ -20,18 +20,20 @@ type localRuleSource struct {
 	scope        string
 	messageIndex int
 	text         string
+	taskBoundary bool
 }
 
 type localRuleSourceCollector struct {
-	sources       []localRuleSource
-	scopes        map[string]bool
-	bytes         int
-	limited       bool
-	itemsLimited  bool
-	unresolved    bool
-	visited       int
-	media         *moderationMediaInspection
-	serverContext bool
+	sources        []localRuleSource
+	scopes         map[string]bool
+	bytes          int
+	limited        bool
+	itemsLimited   bool
+	unresolved     bool
+	visited        int
+	media          *moderationMediaInspection
+	serverContext  bool
+	taskBoundaries map[string]int
 }
 
 func extractLocalRuleSources(protocol string, body []byte) []localRuleSource {
@@ -131,6 +133,15 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 			c.gemini(root)
 		}
 	}
+	// Empty media tasks carry ordering metadata, not lexical sources. At most
+	// one latest boundary per user scope is needed, and none spends the deployed
+	// 4096-text-source allowance. Extraction remains bounded by the same JSON
+	// item/node/depth limits even when there are many media-only tasks.
+	for _, scope := range []string{"current_user", "user_history"} {
+		if index, ok := c.taskBoundaries[scope]; ok {
+			c.sources = append(c.sources, localRuleSource{scope: scope, messageIndex: index, taskBoundary: true})
+		}
+	}
 	if c.limited || c.itemsLimited {
 		c.sources = append(c.sources, localRuleSource{scope: "limit_exceeded", messageIndex: -1})
 	}
@@ -188,11 +199,12 @@ func (c *localRuleSourceCollector) addTaskBoundary(scope string, index int) {
 	if c.limited || !c.accepts(scope) {
 		return
 	}
-	if len(c.sources) >= maxLocalRuleSources {
-		c.limited = true
-		return
+	if c.taskBoundaries == nil {
+		c.taskBoundaries = make(map[string]int, 2)
 	}
-	c.sources = append(c.sources, localRuleSource{scope: scope, messageIndex: index})
+	if previous, exists := c.taskBoundaries[scope]; !exists || index > previous {
+		c.taskBoundaries[scope] = index
+	}
 }
 func (c *localRuleSourceCollector) fieldText(scope string, index int, value gjson.Result, path string) {
 	if c.accepts(scope) {

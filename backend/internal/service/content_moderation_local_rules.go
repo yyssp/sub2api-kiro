@@ -712,6 +712,11 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			blockingIncomplete = blockingIncomplete || e.hasBlocking()
 			continue
 		}
+		if src.taskBoundary {
+			// Task identity is used by latest-history/current-user selection;
+			// it is never ordinary empty text that a regex such as ^$ can convict.
+			continue
+		}
 		index := indexLocalText(src.text)
 		lower := localFoldText(src.text)
 		// A shared linear scan proves that no required literal occurs. Avoid
