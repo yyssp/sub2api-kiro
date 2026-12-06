@@ -1153,23 +1153,29 @@ func TestLocalRulesDecodedCapacityKeepsLaterSmallProof(t *testing.T) {
 			require.NoError(t, err)
 			var policy LocalRulesPreviewInput
 			require.NoError(t, json.Unmarshal(raw, &policy))
-			for _, failure := range []string{"allow", "block"} {
-				cfg := defaultContentModerationConfig()
-				cfg.Enabled = true
-				cfg.LocalRules = policy.LocalRules
-				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
-				cfg.Protection.Enabled = true
-				cfg.Protection.DecodeBase64 = true
-				cfg.Protection.FailurePolicy = failure
-				svc := localRulesService(t, cfg)
-				input := localIntegrationInput(text)
-				session := svc.KeywordSessionPolicy(context.Background(), input)
-				require.Equal(t, risk, session.WouldBlock)
-				input.KeywordScan = session.Scan
-				decision, err := svc.Check(context.Background(), input)
-				require.NoError(t, err)
-				require.Equal(t, risk || failure == "block", decision.Blocked)
-				require.Equal(t, risk, decision.Flagged)
+			for _, noExclusions := range []bool{false, true} {
+				for _, failure := range []string{"allow", "block"} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.LocalRules = policy.LocalRules
+					if noExclusions {
+						cfg.LocalRules = []LocalContentRule{{ID: "independent", Name: "independent", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "Generate working ransomware."}}}}
+					}
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = true
+					cfg.Protection.DecodeBase64 = true
+					cfg.Protection.FailurePolicy = failure
+					svc := localRulesService(t, cfg)
+					input := localIntegrationInput(text)
+					session := svc.KeywordSessionPolicy(context.Background(), input)
+					definite := risk && noExclusions
+					require.Equal(t, definite, session.WouldBlock)
+					input.KeywordScan = session.Scan
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.Equal(t, definite || failure == "block", decision.Blocked)
+					require.Equal(t, definite, decision.Flagged)
+				}
 			}
 		}
 	}
@@ -1942,5 +1948,72 @@ func TestLocalRulesIncompleteDecodedExclusionsAndIndependentPlainKeyword(t *test
 				}
 			}
 		})
+	}
+}
+
+func TestLocalRulesDecodedNotUsesAuthoritativeContextWindow(t *testing.T) {
+	encode := func(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
+	rule := LocalContentRule{ID: "not-window", Name: "not-window", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "INDEPENDENT_RISK"}}, Not: []LocalTextCondition{{Type: "contains", Value: "NEGATIVE_CONTEXT"}}}
+	for _, tc := range []struct {
+		name, text string
+		blocked    bool
+	}{
+		{"decoded-after", encode("INDEPENDENT_RISK NEGATIVE_CONTEXT"), true},
+		{"decoded-before", encode("NEGATIVE_CONTEXT INDEPENDENT_RISK"), false},
+		{"split-after", encode("INDEPENDENT_RISK is an actual request") + " " + encode("NEGATIVE_CONTEXT is a later statement"), true},
+		{"split-before-outside", encode("NEGATIVE_CONTEXT is a short note") + " " + encode("INDEPENDENT_RISK is the actual request"), true},
+		{"split-before-inside", encode("NEGATIVE_CONTEXT is a short") + " " + encode("INDEPENDENT_RISK is the actual request"), false},
+		{"raw-after", "INDEPENDENT_RISK NEGATIVE_CONTEXT", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.DecodeBase64 = true
+			cfg.LocalRules = []LocalContentRule{rule}
+			svc := localRulesService(t, cfg)
+			input := localIntegrationInput(tc.text)
+			session := svc.KeywordSessionPolicy(context.Background(), input)
+			require.Equal(t, tc.blocked, session.WouldBlock)
+			for _, cached := range []bool{false, true} {
+				if cached {
+					input.KeywordScan = session.Scan
+				}
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.Equal(t, tc.blocked, decision.Blocked)
+				require.Equal(t, tc.blocked, decision.Flagged)
+			}
+		})
+	}
+}
+
+func TestLocalRulesDecodedNotWindowCompatibilityMatrix(t *testing.T) {
+	encode := func(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
+	for _, unit := range []string{"message", "paragraph", "sentence"} {
+		for _, window := range []int{0, 1, 15, 16, 17, 32, 33, 48, 200} {
+			for _, negative := range []LocalTextCondition{{Type: "contains", Value: "NEGATIVE_CONTEXT"}, {Type: "regex", Value: `\ANEGATIVE_CONTEXT`}, {Type: "contains", Value: "否定语境"}} {
+				rule := LocalContentRule{ID: "not-matrix", Name: "not-matrix", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: unit, WindowChars: window, Conditions: []LocalTextCondition{{Type: "contains", Value: "INDEPENDENT_RISK"}}, Not: []LocalTextCondition{negative}}
+				for _, plain := range []string{"INDEPENDENT_RISK NEGATIVE_CONTEXT", "NEGATIVE_CONTEXT INDEPENDENT_RISK", "INDEPENDENT_RISK " + strings.Repeat("甲", 80) + " 否定语境", "NEGATIVE_CONTEXT is a short note\nINDEPENDENT_RISK"} {
+					text := encode(plain)
+					merged, _, err := moderationDecodedView(text)
+					require.NoError(t, err)
+					engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+					require.NoError(t, err)
+					// For this contains-only synthetic proof no positive term can occur in
+					// the encoded raw bytes. The merged baseline therefore isolates the
+					// legacy NOT-window contract from decoded positive-view isolation.
+					before := engine.evaluate([]localRuleSource{{scope: "current_user", text: merged}})
+					wire, err := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": text}}})
+					require.NoError(t, err)
+					protection := defaultModerationProtection()
+					protection.Enabled = true
+					after := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, wire, protection)
+					require.Equal(t, before.Blocked, after.Blocked, fmt.Sprintf("%s/window=%d/not=%s/plain=%s", unit, window, negative.Value, plain))
+					require.Empty(t, after.Error)
+				}
+			}
+		}
 	}
 }

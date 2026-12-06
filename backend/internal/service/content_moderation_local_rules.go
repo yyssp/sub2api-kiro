@@ -1197,7 +1197,12 @@ unitsLoop:
 			}
 			excluded := false
 			position := sort.Search(len(negative), func(i int) bool { return negative[i].start >= contextSpan.start })
-			if position < len(negative) && negativeEnd[position] <= contextSpan.end {
+			// A decoded fragment starts later in the authoritative merged view.
+			// Its clipped local window can include following text that the
+			// original message window excludes. Use only the mapped NOT window
+			// for those fragments; raw and sentence/paragraph semantics stay local.
+			decodedMessage := src.decodeContext != nil && src.contextStart > 0 && rule.Unit == "message"
+			if !decodedMessage && position < len(negative) && negativeEnd[position] <= contextSpan.end {
 				excluded = true
 			}
 			mappedContext := localSpan{src.contextStart + unit.start + contextSpan.start, src.contextStart + unit.start + contextSpan.end}
