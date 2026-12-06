@@ -48,6 +48,7 @@ export interface LocalContentRule {
   conditions: LocalTextCondition[]
   not: LocalTextCondition[]
   exceptions: LocalTextCondition[]
+  require_current_user?: LocalTextCondition[]
 }
 export interface KeywordException {
   keyword: string

@@ -4,6 +4,7 @@ export function normalizeLocalRules(rules: LocalContentRule[] | null | undefined
   if (!Array.isArray(rules)) return []
   return rules.map(rule => ({
     ...rule,
+    ...(rule.require_current_user ? { require_current_user: rule.require_current_user.map(condition => ({ ...condition })) } : {}),
     scopes: Array.isArray(rule.scopes) ? [...rule.scopes] : [],
     conditions: Array.isArray(rule.conditions) ? rule.conditions.map(condition => ({ ...condition })) : [],
     not: Array.isArray(rule.not) ? rule.not.map(condition => ({ ...condition })) : [],

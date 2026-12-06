@@ -518,6 +518,7 @@ const translations = {
         retention: 'Retention',
       },
       localRules: {
+        currentUserGateHint: 'Optional current-user gate: enable this rule only when any condition matches the current real user task. Use bounded conditions to link historical risk to an active continuation. Empty means no gate.',
         engine: 'Local rules',
         loggedHits: 'Rule matches for this request',
         title: 'Combined rules and local exceptions',

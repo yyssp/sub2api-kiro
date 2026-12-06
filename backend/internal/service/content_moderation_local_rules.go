@@ -26,16 +26,17 @@ type LocalTextCondition struct {
 	CaseSensitive bool   `json:"case_sensitive"`
 }
 type LocalContentRule struct {
-	ID          string               `json:"id"`
-	Name        string               `json:"name"`
-	Action      string               `json:"action"`
-	Scopes      []string             `json:"scopes"`
-	Match       string               `json:"match"`
-	Unit        string               `json:"unit"`
-	WindowChars int                  `json:"window_chars"`
-	Conditions  []LocalTextCondition `json:"conditions"`
-	Not         []LocalTextCondition `json:"not"`
-	Exceptions  []LocalTextCondition `json:"exceptions"`
+	ID                 string               `json:"id"`
+	Name               string               `json:"name"`
+	Action             string               `json:"action"`
+	Scopes             []string             `json:"scopes"`
+	Match              string               `json:"match"`
+	Unit               string               `json:"unit"`
+	WindowChars        int                  `json:"window_chars"`
+	Conditions         []LocalTextCondition `json:"conditions"`
+	Not                []LocalTextCondition `json:"not"`
+	Exceptions         []LocalTextCondition `json:"exceptions"`
+	RequireCurrentUser []LocalTextCondition `json:"require_current_user,omitempty"`
 }
 
 func decodeLocalRuleJSON(data []byte, target any) error {
@@ -123,6 +124,7 @@ type compiledLocalRule struct {
 	definition                  LocalContentRule
 	conditions, not, exceptions []localCondition
 	anyRegex                    *regexp.Regexp
+	requireCurrentUser          []localCondition
 }
 type localKeywordException struct {
 	keyword   string
@@ -345,7 +347,7 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 		if r.Unit != "sentence" && r.Unit != "paragraph" && r.Unit != "message" {
 			return nil, fmt.Errorf("规则 %s 匹配范围无效", r.ID)
 		}
-		if r.WindowChars < 0 || r.WindowChars > 4096 || len(r.Conditions) == 0 || len(r.Conditions) > 16 || len(r.Not) > 16 || len(r.Exceptions) > 16 || len(r.Scopes) == 0 || len(r.Scopes) > 5 {
+		if r.WindowChars < 0 || r.WindowChars > 4096 || len(r.Conditions) == 0 || len(r.Conditions) > 16 || len(r.Not) > 16 || len(r.Exceptions) > 16 || len(r.RequireCurrentUser) > 16 || len(r.Scopes) == 0 || len(r.Scopes) > 5 {
 			return nil, fmt.Errorf("规则 %s 条件/范围/窗口超出上限", r.ID)
 		}
 		seen := map[string]bool{}
@@ -368,6 +370,10 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 		cr.exceptions, err = compileList(r.Exceptions)
 		if err != nil {
 			return nil, fmt.Errorf("规则 %s 局部例外: %w", r.ID, err)
+		}
+		cr.requireCurrentUser, err = compileList(r.RequireCurrentUser)
+		if err != nil {
+			return nil, fmt.Errorf("规则 %s 当前用户前置条件: %w", r.ID, err)
 		}
 		if r.Match == "any" && r.WindowChars == 0 && len(cr.not) == 0 && len(cr.exceptions) == 0 {
 			patterns := []string{}
@@ -408,6 +414,7 @@ func cloneLocalRules(rules []LocalContentRule) []LocalContentRule {
 		out[i].Conditions = append([]LocalTextCondition{}, out[i].Conditions...)
 		out[i].Not = append([]LocalTextCondition{}, out[i].Not...)
 		out[i].Exceptions = append([]LocalTextCondition{}, out[i].Exceptions...)
+		out[i].RequireCurrentUser = append([]LocalTextCondition(nil), out[i].RequireCurrentUser...)
 	}
 	return out
 }
@@ -715,11 +722,36 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 }
 func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection ...ContentModerationProtectionConfig) LocalRuleResult {
 	result := LocalRuleResult{Hits: []LocalRuleHit{}}
+	// The gate reads only the current real user task. History, tool results and
+	// assistant text cannot satisfy it. Existing rules without a gate keep their
+	// original extraction and evaluation paths.
+	var currentUser []localRuleSource
+	gateLoaded := false
+	gateFailed := false
 	for _, action := range []string{"block", "observe"} {
+		gateBudget := maxLocalRuleScanBytes
 		scopes := map[string]bool{}
 		selected := &localRuleEngine{}
 		for _, rule := range e.rules {
 			if rule.definition.Action == action {
+				if len(rule.requireCurrentUser) > 0 {
+					if !gateLoaded {
+						currentUser = extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{"current_user": true})
+						gateLoaded = true
+					}
+					matched, err := localCurrentUserGate(rule.requireCurrentUser, currentUser, &gateBudget)
+					if err != nil {
+						result.Error = err.Error()
+						result.Truncated = true
+						if action == "block" {
+							gateFailed = true
+						}
+						continue
+					}
+					if !matched {
+						continue
+					}
+				}
 				selected.rules = append(selected.rules, rule)
 				for _, scope := range rule.definition.Scopes {
 					scopes[scope] = true
@@ -754,7 +786,37 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 			return result
 		}
 	}
+	if gateFailed && !result.Blocked {
+		// An uncertain gate follows the configured inspection-failure policy,
+		// but cannot mask a definite block found by an independent local rule.
+		result.Blocked, result.ScanLimited = true, true
+	}
 	return result
+}
+
+// A configured gate is an OR of bounded conditions. Operators can express a
+// precise whole-message continuation with an anchored regex. A missing task
+// never guesses intent from quoted history or a tool continuation payload.
+func localCurrentUserGate(conditions []localCondition, sources []localRuleSource, budget *int) (bool, error) {
+	for _, source := range sources {
+		if source.scope == "limit_exceeded" {
+			return false, fmt.Errorf("当前用户前置条件输入超过处理上限")
+		}
+		for _, condition := range conditions {
+			if len(source.text) > *budget {
+				return false, fmt.Errorf("当前用户前置条件累计扫描超过256MiB处理预算")
+			}
+			*budget -= len(source.text)
+			spans, err := condition.firstSpan(source.text)
+			if err != nil {
+				return false, err
+			}
+			if len(spans) > 0 {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 func (c localCondition) firstSpan(text string) ([]localSpan, error) {
 	if c.definition.Type == "word" {

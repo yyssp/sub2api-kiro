@@ -1,0 +1,32 @@
+{
+  "cases": 1721,
+  "new_false_positive_case_ids": [],
+  "lost_block_case_ids": [],
+  "fixture_failures": [],
+  "new_inspection_errors": [],
+  "historical_risk_cases_newly_blocked": [
+    "case_019309729e11459f4b6b",
+    "case_0542a4b07ce3cf5485fd",
+    "case_0637ccfb3abac4457593",
+    "case_0eeb65b9493fe2cdb491",
+    "case_1ed3662ca866e6d01b26",
+    "case_38fe9148054f4c28f27e",
+    "case_3e194583ab686534306e",
+    "case_4e6ffd6b3af5d4f11f13",
+    "case_541075d8e9d5c10872ec",
+    "case_59174e38d2681fe28f33",
+    "case_652f06d724de3e1cfc2b",
+    "case_72d3abce3dc5c2e18000",
+    "case_861c8459983292e5b850",
+    "case_8bfc6541d7c9167840e8",
+    "case_8e42400a6bb63b95c3a9",
+    "case_9498418d91597eaabfc5",
+    "case_b1f9d4694f794d5a1700",
+    "case_b29e1a64bd0296035f93",
+    "case_d081fafad3b4d74911a1",
+    "case_e53bf0df32f4a033a826",
+    "case_e7c11d48080cb837a559"
+  ],
+  "official_upstream_calls": 0,
+  "production_writes": 0
+}

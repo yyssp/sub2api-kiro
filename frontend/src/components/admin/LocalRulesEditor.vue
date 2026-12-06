@@ -49,6 +49,10 @@
       <details class="text-sm">
         <summary class="cursor-pointer text-gray-600 dark:text-gray-300">{{ t('admin.riskControl.localRules.advanced', { negatives: rule.not.length, exceptions: rule.exceptions.length }) }}</summary>
         <div class="mt-4 space-y-4">
+          <div data-test="current-user-gate">
+            <p class="mb-2 text-xs text-gray-500">{{ t('admin.riskControl.localRules.currentUserGateHint') }}</p>
+            <LocalRuleConditions :model-value="rule.require_current_user ?? []" :disabled="disabled" @update:model-value="patchRule(index, { require_current_user: $event })" />
+          </div>
           <div>
             <p class="mb-2 text-xs text-gray-500">{{ t('admin.riskControl.localRules.notHint') }}</p>
             <LocalRuleConditions :model-value="rule.not" :disabled="disabled" @update:model-value="patchRule(index, { not: $event })" />

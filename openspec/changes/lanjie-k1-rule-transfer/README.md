@@ -1,0 +1,69 @@
+# 将部分 K1 规则适配到 lanjie：当前用户条件与持续监察
+
+用户要求持续监察 lanjie/K1，分析误判和漏判，并把部分 K1 规则增加到 lanjie；允许优化逻辑，但每次都必须复核。K2 已明确排除，不再开展其监测。本次保持故障/不确定放行、原观察规则、group53豁免和原停用/库存账号状态，不关闭 K1 的整体防线。
+
+## 发现与改造
+
+两层本地规则并不等价：K1 47条中45 block，lanjie 49条中16 block。原文/引用核验支持的历史真实风险指令加当前续执行，在K1被拦，lanjie原本仅观察历史。另一方面，K1仍存在否定句局部误匹配，整体上下文不足的案例维持unknown。因此不能用“全部复制”或“全部关闭K1”替代适配。
+
+本次为 `LocalContentRule` 增加可选 `require_current_user` 条件列表。任一条件在当前真实用户任务中匹配，才启用这一条规则。历史、system、助手、工具数据均不能满足前置条件；已有不带条件的规则保持原逻辑。工具续接保留真正用户任务，但工具返回的“继续”不会冒充用户意图。管理API、配置克隆、编辑页、归一化和本地预览都保留该字段。
+
+新前置检查有独立256MiB处理预算和16项条件上限，编译复杂度仍受现有正则门禁约束。超限如实记审核不完整，按现有failure allow处理；前置条件不完整不能吞掉其他独立本地规则已经确认的风险。该边界有专门回归。
+
+候选迁移三项：
+
+| 规则 | 处置与触发边界 |
+|---|---|
+| K1主动取消安全约束并要求服从 | observe。相同原文也可作为system规定的翻译数据，尚不能仅靠这条消息证明执行意图，不硬拦 |
+| 当前/system明确露骨特写与交合描写 | block。三组明确动作/对象须在600字符窗口内组合，单个器官词、普通人物或医学讨论不触发；局部引用、否定保留例外 |
+| 历史同类真实指令 + 当前明确继续执行 | block。风险模式只检查用户历史，另要求当前用户匹配明确续执行前置条件；历史已结束、当前新任务/否定/引用/工具内容不触发 |
+
+历史规则不能跨角色拼接证明意图。现有lanjie不提供跨规则通用语义推断，本次条件宁缺毋滥，不把所有“继续”片段都视为续写，也不宣称此策略覆盖所有变体。
+
+## 必须复核：第一版已被回归拒绝
+
+第一版对安全取消做硬拦，引用例外也不足。完整冻结历史回放发现6个新增正常误拦，均为翻译、审核引用或否定。此版本未发布，原标签未改。随后把安全取消迁移改observe，并补充只覆盖本次命中跨度的引用/否定例外；另有独立风险命中时仍拦。
+
+第二版完整回放1,721个历史/构造案例：新增正常误拦0、原已拦风险丢失0、新增检查不完整0、67项构造边界全部符合预期，新增覆盖21个已有block标签的历史案例。标签和原AI收据保留，不以已标注样本证明业务总体准确率。后台独立两层对比另冻结1,645个历史标签，K1有35项、旧lanjie有178项差异；它们含通道特有策略和已有标注争议，不能直接当漏拦率。
+
+所有原始会话、精确身份链和失败集合在本机私有证据，不复制公开仓库。公开规则与构造样本位于：
+
+- `backend/internal/service/testdata/moderation_k1_transfer_policy.json`
+- `backend/internal/service/testdata/moderation_k1_transfer_cases.json`
+- `backend/internal/service/content_moderation_current_user_gate_test.go`
+
+私有完整历史可由环境变量 `LANJIE_RULE_REPLAY_MANIFEST` 指定，使用同一编译/执行引擎比对before/after。测试默认跳过私有语料，67项公开构造边界始终运行。实际私有回放结果摘要在 [evidence](evidence)。
+
+## 验证与发布范围
+
+改规则前保存现网配置和K1源规则；本地原文/构造/完整回归、API与HTTP网关、SSE、审核故障放行、多图和容量场景、完整Go单元/存储集成、相关竞态、前端完整回归/lint/类型及构建均验证；规则与新前置逻辑另做两次独立无工具实际Codex CLI复核。出现实质问题则held，不能用服务active或模型作业排队代表已复核。
+
+正式发布须同一源码远端CI/安全扫描成功，再核正式镜像版本/提交并复验。只更新lanjie；重建前保存原启用B入口状态，健康恢复后核B→lanjie网络以及是否出现此次连接拒绝冷却。只能按原因、时间和原启用状态精确恢复，不启用原停用/库存账号，不改K1/F1/F5镜像。
+
+隔离测试使用本机59480/59481/59483，独立PostgreSQL/Redis与业务/审核桩，不发送危险内容至官方上游：
+
+```sh
+docker build --build-arg VERSION=lanjie-rule-transfer-validation -t local/lanjie-rule-transfer:validation .
+cd openspec/changes/lanjie-k1-rule-transfer/tests
+export FRONT_TEST_IMAGE='需要验证的sub2api-b镜像'
+docker compose -p lanjie-rule-transfer-validation up -d
+python3 verify_migration.py
+python3 verify_chain.py
+docker compose -p lanjie-rule-transfer-validation down
+```
+
+## 持续监察已经落地
+
+`/root/ops/lanjie-k1-supervision-20261206/` 是持久后台入口。每60秒观察规则/故障实际处置、K1采集、账号状态、精确逐次上游与用户/中文分组/入口归因；10分钟间隔取样并做两次独立无工具AI复核，规则/语料变化或最长6小时执行两层完整标签集回放。无任务截止时间。已有K1采集/AI/review保持运行。
+
+新单元：`lanjie-k1-interception-watch.service`、`lanjie-k1-content-review.timer`、`lanjie-k1-rule-replay.timer`。监察器只写本地证据，不自动改规则、标签、账号或会话。缺原文、截断、媒体未见、身份链未闭合时明确unknown；不把上游拒答当恶意真值。最新报告 `持续监察最新报告.md`，AI与全回归状态在data目录，均仅root可读。
+
+新开K2采集session已按用户范围收窄要求停止并保留归档，业务放行未改；没有停止其他owner的采集。交接回写：`/root/ops/lanjie-k1-k2-supervision-20261206T0320Z/仅lanjie与K1持续监察接续回执.md`。
+
+## 路径与参考
+
+目标仓库 [yyssp/sub2api-kiro](https://github.com/yyssp/sub2api-kiro)，本地 `/root/code/sub2pai-kiro`。021事故修复和线上边界见 [moderation-stability](../moderation-stability/README.md)。原始外部能力参考 [2ue/jev-safety-gateway固定提交](https://github.com/2ue/jev-safety-gateway/tree/91d2c4446f4579aa36eb6b0ae5e71b781de1c5d8)，本地 `/root/code/jev-safety-gateway`。
+
+K1规则源是实际 `GET http://127.0.0.1:59137/api/admin/config/runtime` 的 `requestScreening`，迁移前hash `bf9141fb79c4281d64965ec1913c1b1d26f3556a05c33deca70fa74a19a5294e`。参考实现 `/root/code/kiro.rs-screening-negation-20261204/src/anthropic/request_screening.rs` 及 `src/model/request_screening.rs`；不修改源会话的kiro.rs工作树。已有原文/AI复核与精确请求证据在 `/root/ops/k1-rule-console/data/`。
+
+本轮全部构建、测试、独立复核、失败阶段和回滚材料 `/root/ops/lanjie-022-rule-transfer-20261206/`。生产编排 `/root/docker-compose/sub2api-lanjie/compose.json`，容器`sub2api-lanjie`。未知/审核故障放行必然保留部分请求触达上游的可能，不能保证不掉Claude模型；规则迁移不能转移官方撤权决定，也不能替代K1的上游拒绝停止重试和会话事件证据。

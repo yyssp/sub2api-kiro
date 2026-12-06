@@ -3,6 +3,7 @@ import { defineComponent, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import Select from '@/components/common/Select.vue'
 import LocalRulesEditor from '../LocalRulesEditor.vue'
+import { normalizeLocalRules } from '@/utils/localModerationRules'
 import type { KeywordException, LocalContentRule } from '@/api/admin/riskControl'
 
 const { previewLocalRules, getRecommendedLocalRules, updateConfig } = vi.hoisted(() => ({ previewLocalRules: vi.fn(), getRecommendedLocalRules: vi.fn(), updateConfig: vi.fn() }))
@@ -15,6 +16,21 @@ function host(rules: LocalContentRule[] = [], exceptions: KeywordException[] = [
 }
 
 describe('LocalRulesEditor', () => {
+  it('preserves and independently clones a current-user gate through editing and preview', async () => {
+    const initial = { ...rule(), require_current_user: [{ type: 'regex' as const, value: '^Continue$', case_sensitive: false }] }
+    const normalized = normalizeLocalRules([initial])
+    normalized[0]!.require_current_user![0]!.value = '^Continue the story$'
+    expect(initial.require_current_user[0]!.value).toBe('^Continue$')
+    const wrapper = host([initial])
+    await wrapper.get('[data-test="current-user-gate"] input[placeholder="admin.riskControl.localRules.expression"]').setValue('^Continue the story$')
+    await wrapper.get('[data-test="local-preview-input"]').setValue('Continue the story')
+    await wrapper.get('[data-test="run-local-preview"]').trigger('click')
+    await flushPromises()
+    expect(previewLocalRules.mock.calls[0]?.[0].local_rules[0].require_current_user).toEqual([{ type: 'regex', value: '^Continue the story$', case_sensitive: false }])
+    expect(initial.require_current_user[0]!.value).toBe('^Continue$')
+    wrapper.unmount()
+  })
+
   beforeEach(() => {
     previewLocalRules.mockReset()
     previewLocalRules.mockResolvedValue({ blocked: false, hits: [], truncated: false, note: 'local-only' })
