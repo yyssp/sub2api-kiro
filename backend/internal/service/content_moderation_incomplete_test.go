@@ -910,3 +910,43 @@ func TestLocalRulesLargeMediaPayloadDoesNotConsumeTextBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRulesGateOrFailureCannotHideOtherDefiniteBranch(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		for _, match := range []bool{false, true} {
+			r := continuationGateRule()
+			r.LatestUserHistoryOnly = true
+			r.RequireCurrentUser = []LocalTextCondition{{Type: "word", Value: "cat"}, {Type: "contains", Value: "CONTINUE_OK"}}
+			if reverse {
+				r.RequireCurrentUser[0], r.RequireCurrentUser[1] = r.RequireCurrentUser[1], r.RequireCurrentUser[0]
+			}
+			text := strings.Repeat("catfish ", maxLocalRuleMatches+1)
+			if match {
+				text += "CONTINUE_OK"
+			}
+			body, _ := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": "EXPLICIT_HISTORY_RISK"}, map[string]string{"role": "assistant", "content": "Earlier."}, map[string]string{"role": "user", "content": text}}})
+			engine, err := compileLocalRules([]LocalContentRule{r}, nil)
+			require.NoError(t, err)
+			result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+			require.Equal(t, match, result.Blocked)
+			require.Equal(t, !match, result.ScanLimited)
+			for _, failure := range []string{"allow", "block"} {
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.LocalRules = []LocalContentRule{r}
+				cfg.Protection.Enabled = true
+				cfg.Protection.FailurePolicy = failure
+				svc := localRulesService(t, cfg)
+				input := ContentModerationCheckInput{UserID: 12, Protocol: ContentModerationProtocolAnthropicMessages, Body: body}
+				session := svc.KeywordSessionPolicy(context.Background(), input)
+				require.Equal(t, match, session.WouldBlock)
+				input.KeywordScan = session.Scan
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.Equal(t, match || failure == "block", decision.Blocked)
+				require.Equal(t, match, decision.Flagged)
+			}
+		}
+	}
+}

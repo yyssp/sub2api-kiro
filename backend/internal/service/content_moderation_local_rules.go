@@ -923,20 +923,23 @@ func localCurrentUserGate(conditions []localCondition, sources []localRuleSource
 	if text == "" {
 		return false, nil
 	}
+	var inspectionError error
 	for _, condition := range conditions {
 		if len(text) > *budget {
-			return false, fmt.Errorf("当前用户前置条件累计扫描超过256MiB处理预算")
+			inspectionError = fmt.Errorf("当前用户前置条件累计扫描超过256MiB处理预算")
+			continue
 		}
 		*budget -= len(text)
 		spans, err := condition.firstSpan(text)
 		if err != nil {
-			return false, err
+			inspectionError = err
+			continue
 		}
 		if len(spans) > 0 {
 			return true, nil
 		}
 	}
-	return false, nil
+	return false, inspectionError
 }
 func (c localCondition) firstSpan(text string) ([]localSpan, error) {
 	if c.definition.Type == "word" {
