@@ -2173,10 +2173,9 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 		scan.LocalResult = &result
 		wouldBlock = wouldBlock || result.Blocked
 	}
-	// A processing limit is not a content violation and must never poison a session.
-	if scan.ScanError != "" || scan.LocalResult != nil && scan.LocalResult.Error != "" {
-		wouldBlock = false
-	}
+	// Blocked/Hit now require definite, non-exempted evidence. An unrelated
+	// observation or scan failure must not erase that evidence; pure failures
+	// have neither flag and never poison a session.
 	return ContentModerationKeywordSessionPolicy{
 		Version:    version,
 		Active:     true,

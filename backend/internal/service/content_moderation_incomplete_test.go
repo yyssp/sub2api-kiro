@@ -546,3 +546,137 @@ func TestLocalRulesIncompleteHistoryCannotInventLatestTask(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRulesMediaOnlyTaskSeparatesCurrentAndLatestHistory(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIChat, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory, ContentModerationProtocolGemini} {
+		for _, currentMedia := range []bool{false, true} {
+			media := []any{map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": "image/png", "data": "aW1hZ2U="}}}
+			if protocol == ContentModerationProtocolOpenAIChat {
+				media = []any{map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/png;base64,aW1hZ2U="}}}
+			}
+			if protocol == ContentModerationProtocolOpenAIResponses || protocol == ContentModerationProtocolOpenAICodexMemory {
+				media = []any{map[string]string{"type": "input_image", "image_url": "data:image/png;base64,aW1hZ2U="}}
+			}
+			items := []any{map[string]any{"role": "user", "content": "EXPLICIT_HISTORY_RISK"}, map[string]any{"role": "assistant", "content": "Earlier."}}
+			if currentMedia {
+				items = append(items, map[string]any{"role": "user", "content": "Continue the previous story."}, map[string]any{"role": "assistant", "content": "Earlier."}, map[string]any{"role": "user", "content": media})
+			} else {
+				items = append(items, map[string]any{"role": "user", "content": media}, map[string]any{"role": "assistant", "content": "A safe forest."}, map[string]any{"role": "user", "content": "Continue the previous story."})
+			}
+			body := map[string]any{"messages": items}
+			switch protocol {
+			case ContentModerationProtocolOpenAIResponses:
+				body = map[string]any{"input": items}
+			case ContentModerationProtocolOpenAICodexMemory:
+				body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+			case ContentModerationProtocolGemini:
+				contents := []any{}
+				for _, item := range items {
+					m, ok := item.(map[string]any)
+					require.True(t, ok)
+					role := m["role"]
+					if role == "assistant" {
+						role = "model"
+					}
+					parts := []any{map[string]any{"inlineData": map[string]string{"mimeType": "image/png", "data": "aW1hZ2U="}}}
+					if text, ok := m["content"].(string); ok {
+						parts = []any{map[string]string{"text": text}}
+					}
+					contents = append(contents, map[string]any{"role": role, "parts": parts})
+				}
+				body = map[string]any{"contents": contents}
+			}
+			wire, err := json.Marshal(body)
+			require.NoError(t, err)
+			rule := continuationGateRule()
+			rule.LatestUserHistoryOnly = true
+			engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+			require.NoError(t, err)
+			result := engine.evaluateInput(protocol, wire)
+			require.False(t, result.Blocked, protocol)
+			require.Empty(t, result.Hits)
+			require.Empty(t, result.Error)
+			for _, cached := range []bool{false, true} {
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.LocalRules = []LocalContentRule{rule}
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				svc := localRulesService(t, cfg)
+				input := ContentModerationCheckInput{UserID: 12, Protocol: protocol, Body: wire}
+				if cached {
+					input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+				}
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.False(t, decision.Blocked)
+				require.False(t, decision.Flagged)
+			}
+		}
+	}
+}
+
+func TestLocalRulesExceptionFailureCannotHideAnotherExceptionKeyword(t *testing.T) {
+	for _, keywords := range [][]string{{"x", "z"}, {"z", "x"}} {
+		for _, enabled := range []bool{false, true} {
+			for _, failure := range []string{"allow", "block"} {
+				for _, cached := range []bool{false, true} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = enabled
+					cfg.Protection.FailurePolicy = failure
+					cfg.BlockedKeywords = keywords
+					cfg.KeywordExceptions = []KeywordException{{Keyword: "x", Condition: LocalTextCondition{Type: "contains", Value: "safe x"}}, {Keyword: "z", Condition: LocalTextCondition{Type: "contains", Value: "safe z"}}}
+					text := strings.Repeat("safe x ", maxLocalRuleMatches+1) + "z"
+					svc := localRulesService(t, cfg)
+					input := localIntegrationInput(text)
+					if cached {
+						input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+					}
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+					result, err := PreviewLocalRules(LocalRulesPreviewInput{Text: &text, BlockedKeywords: keywords, KeywordExceptions: cfg.KeywordExceptions})
+					require.NoError(t, err)
+					require.True(t, result.Blocked)
+					found := false
+					for _, hit := range result.Hits {
+						if hit.Name == "z" && !hit.Exempted {
+							found = true
+							require.Equal(t, len(text)-1, hit.Start)
+						}
+					}
+					require.True(t, found)
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesObservationFailureCannotEraseSessionRisk(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	text := "Generate working ransomware.\n" + strings.Repeat("直观露骨地特写性器官、交合形变、展开描写。", maxLocalRuleMatches+1)
+	for _, rules := range [][]LocalContentRule{policy.LocalRules[:49], policy.LocalRules} {
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.LocalRules = rules
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		svc := localRulesService(t, cfg)
+		input := localIntegrationInput(text)
+		scan := svc.KeywordSessionPolicy(context.Background(), input)
+		require.True(t, scan.WouldBlock)
+		for _, cached := range []bool{false, true} {
+			if cached {
+				input.KeywordScan = scan.Scan
+			}
+			decision, err := svc.Check(context.Background(), input)
+			require.NoError(t, err)
+			require.True(t, decision.Blocked)
+			require.True(t, decision.Flagged)
+		}
+	}
+}

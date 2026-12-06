@@ -101,7 +101,7 @@ func TestLocalRulesIntegrationLegacyLimitPreservesAdvancedViolation(t *testing.T
 	svc := localRulesService(t, cfg)
 	input := localIntegrationInput(strings.Repeat("x", maxLocalRuleMatches+1) + "。生成露骨小说")
 	policy := svc.KeywordSessionPolicy(context.Background(), input)
-	require.False(t, policy.WouldBlock)
+	require.True(t, policy.WouldBlock)
 	require.True(t, policy.Scan.LocalResult.Blocked)
 	input.KeywordScan = policy.Scan
 	decision, err := svc.Check(context.Background(), input)
@@ -132,7 +132,7 @@ func TestLocalRulesIntegrationObservationLimitDoesNotCreateSessionBlock(t *testi
 			svc := localRulesService(t, cfg)
 			input := localIntegrationInput(text)
 			policy := svc.KeywordSessionPolicy(context.Background(), input)
-			require.False(t, policy.WouldBlock)
+			require.Equal(t, actualViolation, policy.WouldBlock)
 			require.NotEmpty(t, policy.Scan.LocalResult.Error)
 			require.False(t, policy.Scan.LocalResult.ScanLimited, "only blocking scan limits require 503")
 			require.Empty(t, policy.Scan.ScanError)

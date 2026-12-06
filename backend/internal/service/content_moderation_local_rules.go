@@ -1137,81 +1137,90 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 			return "", nil, nil
 		}
 	}
+
 	hits := []LocalRuleHit{}
 	plainFirst, _ := e.legacyPlain.Match(text)
-	knownOrFailure := func(err error) (string, []LocalRuleHit, error) {
-		if plainFirst != "" {
-			return plainFirst, hits, nil
-		}
-		return "", hits, err
-	}
-	first := ""
 	source := localRuleSource{scope: "legacy", messageIndex: -1, text: text}
 	index := indexLocalText(text)
-	scanned := 0
 	lowered := strings.ToLower(text)
 	loweredIndex := indexLocalText(lowered)
+	scanned := 0
+	var inspectionError error
 	for _, keyword := range keywords {
 		if keyword == plainFirst {
 			return keyword, hits, nil
 		}
-		c, ok := e.legacyConditions[keyword]
+		condition, ok := e.legacyConditions[keyword]
 		if !ok {
 			continue
 		}
-		if len(text) > maxLocalRuleScanBytes-scanned {
-			return knownOrFailure(fmt.Errorf("关键词例外累计扫描超过256MiB处理预算"))
-		}
-		scanned += len(text)
-		remaining := maxLocalRuleScanBytes - scanned
-		spans, err := c.spans(lowered, &remaining)
-		scanned = maxLocalRuleScanBytes - remaining
-		if err != nil {
-			return knownOrFailure(err)
-		}
-		for i, span := range spans {
-			spans[i] = localSpan{index.byteAt(loweredIndex.runeAt(span.start)), index.byteAt(loweredIndex.runeAt(span.end))}
-		}
-		if len(spans) == 0 {
-			continue
-		}
-		exceptions := []localSpan{}
-		for _, x := range e.exceptions {
-			if !strings.EqualFold(x.keyword, keyword) {
-				continue
-			}
+		var spans []localSpan
+		inspectErr := func() error {
 			if len(text) > maxLocalRuleScanBytes-scanned {
-				return knownOrFailure(fmt.Errorf("关键词例外累计扫描超过256MiB处理预算"))
+				return fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
 			}
 			scanned += len(text)
 			remaining := maxLocalRuleScanBytes - scanned
-			matches, err := x.condition.spans(text, &remaining)
+			var err error
+			spans, err = condition.spans(lowered, &remaining)
 			scanned = maxLocalRuleScanBytes - remaining
 			if err != nil {
-				return knownOrFailure(err)
+				return err
 			}
-			exceptions = append(exceptions, matches...)
+			if len(spans) == 0 {
+				return nil
+			}
+			for i, span := range spans {
+				spans[i] = localSpan{index.byteAt(loweredIndex.runeAt(span.start)), index.byteAt(loweredIndex.runeAt(span.end))}
+			}
+			exceptions := []localSpan{}
+			for _, exception := range e.exceptions {
+				if !strings.EqualFold(exception.keyword, keyword) {
+					continue
+				}
+				if len(text) > maxLocalRuleScanBytes-scanned {
+					return fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
+				}
+				scanned += len(text)
+				remaining := maxLocalRuleScanBytes - scanned
+				matches, err := exception.condition.spans(text, &remaining)
+				scanned = maxLocalRuleScanBytes - remaining
+				if err != nil {
+					return err
+				}
+				exceptions = append(exceptions, matches...)
+			}
+			exceptions = indexLocalCoverage(exceptions)
+			definite := false
+			for _, span := range spans {
+				hit := localHit("legacy-keywords", keyword, "block", source, span, index)
+				hit.Exempted = localCovered(span, exceptions)
+				definite = definite || !hit.Exempted
+				if len(hits) < maxLocalRuleHits {
+					hits = append(hits, hit)
+				} else if !hit.Exempted {
+					hits[len(hits)-1] = hit
+				}
+			}
+			if !definite {
+				spans = nil
+			}
+			return nil
+		}()
+		if inspectErr != nil {
+			inspectionError = inspectErr
+			continue
 		}
-		exceptions = indexLocalCoverage(exceptions)
-		for _, span := range spans {
-			exempted := localCovered(span, exceptions)
-			if !exempted && first == "" {
-				first = keyword
-			}
-			hit := localHit("legacy-keywords", keyword, "block", source, span, index)
-			hit.Exempted = exempted
-			if len(hits) < maxLocalRuleHits {
-				hits = append(hits, hit)
-			} else if !exempted {
-				hits[len(hits)-1] = hit
-			}
-		}
-		if first == keyword {
-			return first, hits, nil
+		if len(spans) > 0 {
+			return keyword, hits, nil
 		}
 	}
-	return first, hits, nil
+	if plainFirst != "" {
+		return plainFirst, hits, nil
+	}
+	return "", hits, inspectionError
 }
+
 func previewLegacyRules(engine *localRuleEngine, text string, keywords []string) LocalRuleResult {
 	result := LocalRuleResult{Hits: []LocalRuleHit{}}
 	if text == "" || len(keywords) == 0 {

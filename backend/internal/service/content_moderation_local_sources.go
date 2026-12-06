@@ -145,6 +145,18 @@ func (c *localRuleSourceCollector) add(scope string, index int, text string) {
 	c.sources = append(c.sources, localRuleSource{scope: scope, messageIndex: index, text: text})
 	c.bytes += len(text)
 }
+
+// A media-only real user task is an identity boundary, not lexical content.
+func (c *localRuleSourceCollector) addTaskBoundary(scope string, index int) {
+	if c.limited || !c.accepts(scope) {
+		return
+	}
+	if len(c.sources) >= maxLocalRuleSources {
+		c.limited = true
+		return
+	}
+	c.sources = append(c.sources, localRuleSource{scope: scope, messageIndex: index})
+}
 func (c *localRuleSourceCollector) fieldText(scope string, index int, value gjson.Result, path string) {
 	if c.accepts(scope) {
 		c.addText(scope, index, localSourceGet(value, path))
@@ -156,6 +168,10 @@ func (c *localRuleSourceCollector) addText(scope string, index int, value gjson.
 	}
 	var builder strings.Builder
 	c.appendText(&builder, value, 0)
+	if builder.Len() == 0 && (scope == "current_user" || scope == "user_history") && c.hasText(value, 0) {
+		c.addTaskBoundary(scope, index)
+		return
+	}
 	c.add(scope, index, builder.String())
 }
 func (c *localRuleSourceCollector) appendString(builder *strings.Builder, value gjson.Result) {
@@ -213,6 +229,8 @@ func (c *localRuleSourceCollector) hasText(value gjson.Result, depth int) bool {
 		return found
 	case value.IsObject():
 		switch localSourceString(localSourceGet(value, "type")) {
+		case "image", "image_url", "input_image", "document", "audio", "input_audio", "video", "input_video":
+			return true
 		case "", "text", "input_text", "output_text", "message":
 			text := localSourceGet(value, "text")
 			return text.Type == gjson.String && localSourceHasText(text.Raw) || c.hasText(localSourceGet(value, "content"), depth+1)
@@ -452,7 +470,7 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 				if !c.visit(0) {
 					return false
 				}
-				found = c.hasText(localSourceGet(part, "text"), 0)
+				found = c.hasText(localSourceGet(part, "text"), 0) || localSourceGet(part, "inlineData").Exists() || localSourceGet(part, "inline_data").Exists() || localSourceGet(part, "fileData").Exists() || localSourceGet(part, "file_data").Exists()
 				return !found && !c.limited
 			})
 			if found {
@@ -466,6 +484,7 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 			return
 		}
 		var ordinary, results strings.Builder
+		mediaTask := false
 		role, scope := localSourceRole(content), c.userScope(index, current)
 		ordinarySelected := (role == "user" || role == "") && c.accepts(scope)
 		resultsSelected := (role == "user" || role == "") && c.accepts("tool_results")
@@ -477,6 +496,7 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 				return false
 			}
 			if ordinarySelected {
+				mediaTask = mediaTask || localSourceGet(part, "inlineData").Exists() || localSourceGet(part, "inline_data").Exists() || localSourceGet(part, "fileData").Exists() || localSourceGet(part, "file_data").Exists()
 				c.appendText(&ordinary, localSourceGet(part, "text"), 0)
 			}
 			if resultsSelected {
@@ -492,7 +512,11 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 			}
 			return !c.limited
 		})
-		c.add(scope, index, ordinary.String())
+		if ordinary.Len() == 0 && mediaTask {
+			c.addTaskBoundary(scope, index)
+		} else {
+			c.add(scope, index, ordinary.String())
+		}
 		c.add("tool_results", index, results.String())
 	}
 	c.fieldToolNames(root, "tools", -1)
