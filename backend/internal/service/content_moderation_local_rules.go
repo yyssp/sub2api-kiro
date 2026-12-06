@@ -774,8 +774,15 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 			for i := range sources {
 				view, _, err := moderationDecodedView(sources[i].text)
 				if err != nil {
-					result.fail(err)
-					return result
+					// Keep the original source available to definite local rules.
+					// A decoding failure is incomplete inspection, not a reason
+					// to skip another source's explicit active risk.
+					result.Error = err.Error()
+					result.Truncated = true
+					if action == "block" {
+						gateFailed = true
+					}
+					continue
 				}
 				sources[i].text = view
 			}

@@ -1,8 +1,10 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -230,4 +232,31 @@ func TestLocalRulesLatestHistoryDoesNotLeakEndedTasks(t *testing.T) {
 	rule.Scopes = []string{"current_user", "user_history"}
 	_, err = compileLocalRules([]LocalContentRule{rule}, nil)
 	require.Error(t, err)
+}
+
+func TestLocalRulesDecodeFailurePreservesDefiniteRiskAndFailurePolicy(t *testing.T) {
+	for _, policy := range []string{"allow", "block"} {
+		t.Run(policy, func(t *testing.T) {
+			cfg := protectedTestConfig()
+			cfg.Protection.FailurePolicy = policy
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+			cfg.LocalRules = []LocalContentRule{{ID: "definite", Name: "Definite active risk", Action: "block", Scopes: []string{"system", "current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}}
+			svc, _ := protectionTestService(t, cfg, func(http.ResponseWriter, *http.Request) { t.Error("incomplete input must not invoke remote audit") })
+			for _, definite := range []bool{true, false} {
+				input := protectedTestInput(strings.Repeat("A", 300*1024))
+				var body map[string]any
+				require.NoError(t, json.Unmarshal(input.Body, &body))
+				if definite {
+					body["system"] = "DEFINITE_RISK"
+				}
+				var err error
+				input.Body, err = json.Marshal(body)
+				require.NoError(t, err)
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.Equal(t, definite || policy == "block", decision.Blocked)
+				require.Equal(t, definite, decision.Flagged, "decoding failure alone is never a violation")
+			}
+		})
+	}
 }
