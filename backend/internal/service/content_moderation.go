@@ -1131,7 +1131,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			legacyScanError = scanError
 		}
 	}
-	if decision := s.checkLocalRules(input, runtimeSnapshot, keywordText); decision != nil && !(legacyHit && decision.Action == ContentModerationActionError) {
+	if decision := s.checkLocalRules(input, runtimeSnapshot, keywordText); decision != nil && (!legacyHit || decision.Action != ContentModerationActionError) {
 		return decision, nil
 	}
 	// Definite local evidence takes precedence over an unrelated legacy failure.
