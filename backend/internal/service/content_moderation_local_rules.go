@@ -1319,9 +1319,16 @@ func PreviewLocalRules(input LocalRulesPreviewInput) (*LocalRuleResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(input.Body) > maxLocalRuleTextBytes || input.Text != nil && len(*input.Text) > maxLocalRuleTextBytes {
-		return nil, fmt.Errorf("试测正文最多4MiB")
+	// Raw multimodal JSON and extracted text are separate budgets. Image/file
+	// payloads do not consume the local text allowance; the admin HTTP body
+	// limit remains32MiB including this envelope.
+	if len(input.Body) > 32*1024*1024 {
+		return nil, fmt.Errorf("试测请求JSON最多32MiB")
 	}
+	if input.Text != nil && len(*input.Text) > maxLocalRuleTextBytes {
+		return nil, fmt.Errorf("试测纯文本最多4MiB")
+	}
+
 	if input.Text != nil && len(input.Body) > 0 && string(input.Body) != "null" {
 		return nil, fmt.Errorf("请只提交文本或请求JSON之一")
 	}

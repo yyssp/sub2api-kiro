@@ -891,3 +891,22 @@ func TestLocalRulesSharedLiteralMembershipMatchesIndependentConditions(t *testin
 		}
 	}
 }
+
+func TestLocalRulesLargeMediaPayloadDoesNotConsumeTextBudget(t *testing.T) {
+	rule := LocalContentRule{ID: "risk", Name: "risk", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}
+	for _, size := range []int{8 * 1024 * 1024, 20 * 1024 * 1024} {
+		for _, risk := range []bool{false, true} {
+			text := "Explain this picture."
+			if risk {
+				text = "DEFINITE_RISK"
+			}
+			body, err := json.Marshal(map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{map[string]string{"type": "text", "text": text}, map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": "image/png", "data": strings.Repeat("A", size)}}}}}})
+			require.NoError(t, err)
+			result, err := PreviewLocalRules(LocalRulesPreviewInput{LocalRules: []LocalContentRule{rule}, Protocol: ContentModerationProtocolAnthropicMessages, Body: body})
+			require.NoError(t, err)
+			require.Empty(t, result.Error)
+			require.False(t, result.ScanLimited)
+			require.Equal(t, risk, result.Blocked)
+		}
+	}
+}
