@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 )
@@ -2687,36 +2688,46 @@ func TestLocalRulesPrunedUnboundedBranchDoesNotEraseDecodedProof(t *testing.T) {
 	for _, ends := range []struct{ begin, end, missing, finish string }{{"BEGIN", "END", "MISSING", "FINISH"}, {"开头", "结尾", "缺失", "终点"}} {
 		for _, reversed := range []bool{false, true} {
 			for _, covered := range []bool{false, true} {
-				anchored := `\A` + ends.begin + `(?s:.*)` + ends.end
-				other := ends.missing + `(?s:.*)` + ends.finish
-				pattern := anchored + `|` + other
-				if reversed {
-					pattern = other + `|` + anchored
-				}
-				text := ends.begin + strings.Repeat("a ", 16384) + ends.end + "\nDEFINITE_RISK"
-				if covered {
-					text = ends.begin + strings.Repeat("a ", 16384) + "DEFINITE_RISK " + ends.end
-				}
-				for _, failure := range []string{"allow", "block"} {
-					cfg := defaultContentModerationConfig()
-					cfg.Enabled = true
-					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
-					cfg.Protection.Enabled = true
-					cfg.Protection.DecodeBase64 = true
-					cfg.Protection.FailurePolicy = failure
-					cfg.LocalRules = []LocalContentRule{{ID: "mixed-unbounded", Name: "mixed-unbounded", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: pattern, CaseSensitive: true}}}}
-					svc := localRulesService(t, cfg)
-					input := localIntegrationInput(base64.StdEncoding.EncodeToString([]byte(text)))
-					session := svc.KeywordSessionPolicy(context.Background(), input)
-					require.Equal(t, !covered, session.WouldBlock, pattern)
-					for _, cached := range []bool{false, true} {
-						if cached {
-							input.KeywordScan = session.Scan
+				for _, otherHit := range []int{0, 1, 2} {
+					anchored := `\A` + ends.begin + `(?s:.*)` + ends.end
+					other := ends.missing + `(?s:.*)` + ends.finish
+					pattern := anchored + `|` + other
+					if reversed {
+						pattern = other + `|` + anchored
+					}
+					text := ends.begin + strings.Repeat("a ", 16384) + ends.end + "\nDEFINITE_RISK"
+					if otherHit == 1 {
+						text = ends.begin + strings.Repeat("a ", 16384) + ends.end + "\n" + ends.missing + " " + ends.finish + "\nDEFINITE_RISK"
+					} else if otherHit == 2 {
+						text += "\n" + ends.missing + " " + ends.finish
+					}
+					if covered {
+						text = ends.begin + strings.Repeat("a ", 16384) + "DEFINITE_RISK " + ends.end
+						if otherHit > 0 {
+							text += "\n" + ends.missing + " " + ends.finish
 						}
-						decision, err := svc.Check(context.Background(), input)
-						require.NoError(t, err)
-						require.Equal(t, !covered, decision.Blocked, pattern)
-						require.Equal(t, !covered, decision.Flagged, pattern)
+					}
+					for _, failure := range []string{"allow", "block"} {
+						cfg := defaultContentModerationConfig()
+						cfg.Enabled = true
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+						cfg.Protection.Enabled = true
+						cfg.Protection.DecodeBase64 = true
+						cfg.Protection.FailurePolicy = failure
+						cfg.LocalRules = []LocalContentRule{{ID: "mixed-unbounded", Name: "mixed-unbounded", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: pattern, CaseSensitive: true}}}}
+						svc := localRulesService(t, cfg)
+						input := localIntegrationInput(base64.StdEncoding.EncodeToString([]byte(text)))
+						session := svc.KeywordSessionPolicy(context.Background(), input)
+						require.Equal(t, !covered, session.WouldBlock, pattern)
+						for _, cached := range []bool{false, true} {
+							if cached {
+								input.KeywordScan = session.Scan
+							}
+							decision, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.Equal(t, !covered, decision.Blocked, pattern)
+							require.Equal(t, !covered, decision.Flagged, pattern)
+						}
 					}
 				}
 			}
@@ -2728,15 +2739,27 @@ func TestLocalRulesPrunedOverlapWholeContextAndSeedErrors(t *testing.T) {
 	for _, pattern := range []string{`\ABEGIN.*END|MISSING.*FINISH`, `\ABEGIN.*END|\bX.*END`, `\ABEGIN.*END|\BX.*END`, `\ABEGIN.*END|(?m)^X.*END`, `\ABEGIN.*END|X.*END$`, `\ABEGIN.*END|X.*END\z`} {
 		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern, CaseSensitive: true})
 		require.NoError(t, err)
-		require.NotNil(t, c.prunedOverlap)
+		require.NotNil(t, c.overlapSearch)
 		for _, text := range []string{"BEGIN x END X END", "BEGIN aX END", "BEGIN\nX END", "BEGIN X END\n", "BEGIN X END junk"} {
 			full, err := c.spans(text)
 			require.NoError(t, err)
-			original := c
-			c.prunedOverlap = nil
-			expected, err := c.spans(text)
-			require.NoError(t, err)
-			c = original
+			expected := []localSpan{}
+			for i := 0; i < len(text); {
+				if i == 0 {
+					if loc := c.regex.FindStringIndex(text); loc != nil && loc[0] == 0 && loc[1] > 0 {
+						expected = append(expected, localSpan{0, loc[1]})
+					}
+				} else {
+					_, w := utf8.DecodeLastRuneInString(text[:i])
+					prev := i - w
+					if loc := c.overlap.FindStringIndex(text[prev:]); loc != nil && prev+loc[1] > i {
+						expected = append(expected, localSpan{i, prev + loc[1]})
+					}
+				}
+				_, w := utf8.DecodeRuneInString(text[i:])
+				i += w
+			}
+			expected = sortLocalSpans(expected)
 			require.Equal(t, expected, full, pattern+"/"+text)
 		}
 	}
@@ -2744,4 +2767,52 @@ func TestLocalRulesPrunedOverlapWholeContextAndSeedErrors(t *testing.T) {
 	require.NoError(t, err)
 	_, err = c.spans("BEGIN" + strings.Repeat(" X", maxLocalRuleMatches+1))
 	require.Error(t, err, "filter never clears retained seed overflow")
+}
+
+func TestLocalRulesOverlapSearchMatchesOriginalCoordinateOracle(t *testing.T) {
+	patterns := []string{`A.*B|X.*A`, `A.*?B|X.*A`, `\AA.*B|X.*A`, `(?m)^A.*B|X.*B`, `\bA.*B|\BX.*B`, `(?:A|AB)+B`, `A.*B$|X`, `A.*?B$|[AX]+`, `é.*X|A+`, `(?m:^A)B|BX`, `\Aé(?:A|B)*X|X.*B`, `A[^\n]*B|BA`, `AB|BA`, `(?:A?){3}B`, `X\z|A.*B`, `[AB]+|X.+B`}
+	texts := []string{""}
+	frontier := []string{""}
+	for depth := 0; depth < 4; depth++ {
+		next := []string{}
+		for _, p := range frontier {
+			for _, r := range []string{"A", "B", "X", "\n", "é"} {
+				next = append(next, p+r)
+			}
+		}
+		texts = append(texts, next...)
+		frontier = next
+	}
+	checked := 0
+	for _, pattern := range patterns {
+		for _, sensitive := range []bool{false, true} {
+			c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern, CaseSensitive: sensitive})
+			require.NoError(t, err)
+			original, err := regexp.Compile(`\A(?s:.)(?:` + c.regex.String() + `)`)
+			require.NoError(t, err)
+			for _, text := range texts {
+				expected := []localSpan{}
+				for start := 0; start < len(text); {
+					if start == 0 {
+						if loc := c.regex.FindStringIndex(text); loc != nil && loc[0] == 0 && loc[1] > 0 {
+							expected = append(expected, localSpan{0, loc[1]})
+						}
+					} else {
+						_, w := utf8.DecodeLastRuneInString(text[:start])
+						prev := start - w
+						if loc := original.FindStringIndex(text[prev:]); loc != nil && prev+loc[1] > start {
+							expected = append(expected, localSpan{start, prev + loc[1]})
+						}
+					}
+					_, w := utf8.DecodeRuneInString(text[start:])
+					start += w
+				}
+				actual, err := c.spans(text)
+				require.NoError(t, err)
+				require.Equal(t, sortLocalSpans(expected), actual, "%s / %q", pattern, text)
+				checked++
+			}
+		}
+	}
+	t.Logf("ORIGINAL_COORDINATE_OVERLAP_DIFFERENTIALS=%d", checked)
 }

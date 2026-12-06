@@ -119,7 +119,7 @@ type localCondition struct {
 	definition      LocalTextCondition
 	regex           *regexp.Regexp
 	overlap         *regexp.Regexp
-	prunedOverlap   *regexp.Regexp
+	overlapSearch   *regexp.Regexp
 	maxBytes        int
 	overlapMaxBytes int
 	required        []string
@@ -196,35 +196,18 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	// branch. Remove only those impossible paths for the overlap probe; the
 	// original regex and its normal branch priority remain unchanged.
 	overlapTree := localRegexWithoutBeginText(tree)
-	overlap, err := regexp.Compile(`\A(?s:.)` + "(?:" + overlapTree.String() + ")")
+	overlapPattern := overlapTree.String()
+	overlap, err := regexp.Compile(`\A(?s:.)` + "(?:" + overlapPattern + ")")
 	if err != nil {
 		return localCondition{}, err
 	}
-	var prunedOverlap *regexp.Regexp
-	if localRegexContainsBeginText(tree) {
-		// A whole-source negative check can prove that every remaining branch
-		// is absent, even when its maximum width is unbounded. It retains
-		// original coordinates for all other zero-width guards.
-		prunedOverlap, err = regexp.Compile(overlapTree.String())
-		if err != nil {
-			return localCondition{}, err
-		}
+	overlapSearch, err := regexp.Compile(`(?s:.)(?:` + overlapPattern + `)`)
+	if err != nil {
+		return localCondition{}, err
 	}
 	required := localRequiredLiterals(tree)
 	initialLiteral, initialFold := localRegexInitialLiteral(program)
-	return localCondition{definition: c, regex: re, overlap: overlap, prunedOverlap: prunedOverlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold}, nil
-}
-
-func localRegexContainsBeginText(tree *syntax.Regexp) bool {
-	if tree.Op == syntax.OpBeginText {
-		return true
-	}
-	for _, child := range tree.Sub {
-		if localRegexContainsBeginText(child) {
-			return true
-		}
-	}
-	return false
+	return localCondition{definition: c, regex: re, overlap: overlap, overlapSearch: overlapSearch, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold}, nil
 }
 
 func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
@@ -1000,14 +983,17 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		// branch/greediness semantics; do not switch to Longest matching.
 		return sortLocalSpans(out), inspectionError
 	}
-	// This extra whole-source scan runs once only for a condition with pruned
-	// absolute branches. A negative result completes overlap enumeration, but
-	// cannot erase an earlier seed-count error. A positive result is inconclusive
-	// and leaves the original overlap work allowance untouched.
-	if len(matches) > 0 && c.prunedOverlap != nil && !c.prunedOverlap.MatchString(text) {
-		return sortLocalSpans(out), inspectionError
+	// Search skips impossible start positions while consuming their real
+	// previous rune. Each cached candidate is reused until reached, so gaps
+	// between seeds are not searched repeatedly. The original complete seeds
+	// and any seed-count error remain independent of expansion.
+	if c.overlapSearch == nil {
+		return sortLocalSpans(out), fmt.Errorf("正则重叠检查器不可用")
 	}
 	probeNext := 0
+	pending := localSpan{}
+	pendingValid := false
+	gapBudget, gapHighWater := len(text), 0
 	for _, match := range matches {
 		if match[0] == match[1] {
 			continue
@@ -1015,35 +1001,63 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		scanEnd := match[1]
 		_, size := utf8.DecodeRuneInString(text[match[0]:])
 		for start := max(match[0]+size, probeNext); start < scanEnd; {
-			_, previousSize := utf8.DecodeLastRuneInString(text[:start])
-			previous := start - previousSize
-			cost := min(len(text)-previous, c.overlapMaxBytes+utf8.UTFMax)
-			if cost > remaining {
-				return sortLocalSpans(out), fmt.Errorf("正则重叠检查超过本次处理预算")
+			if !pendingValid || pending.start < start {
+				_, previousSize := utf8.DecodeLastRuneInString(text[:start])
+				previous := start - previousSize
+				// Reserve the same bounded width as the old probe at this
+				// position before executing native RE2 work. Cached candidates
+				// never reserve or execute the same search twice.
+				cost := min(len(text)-previous, c.overlapMaxBytes+utf8.UTFMax)
+				if cost > remaining {
+					return sortLocalSpans(out), fmt.Errorf("正则重叠检查超过本次处理预算")
+				}
+				remaining -= cost
+				found := c.overlapSearch.FindStringIndex(text[previous:])
+				gapEnd := len(text)
+				if found != nil {
+					gapEnd = previous + found[0]
+				}
+				// Unlike an anchored probe, search can cross an unmatched gap.
+				// Monotonic frontiers and pending reuse make these gap ranges
+				// disjoint. Meter their finite extra work separately rather
+				// than take capacity away from the original overlap allowance.
+				gapCost := max(0, gapEnd-max(previous, gapHighWater))
+				if gapCost > gapBudget {
+					return sortLocalSpans(out), fmt.Errorf("正则重叠间隙检查超过来源处理预算")
+				}
+				gapBudget -= gapCost
+				gapHighWater = max(gapHighWater, gapEnd)
+				// No match after this monotonic frontier can add an overlap to any
+				// later seed. Keep an existing overflow error rather than clear it.
+				if found == nil {
+					return sortLocalSpans(out), inspectionError
+				}
+				prefix := previous + found[0]
+				_, prefixSize := utf8.DecodeRuneInString(text[prefix:])
+				pending = localSpan{prefix + prefixSize, previous + found[1]}
+				pendingValid = true
 			}
-			remaining -= cost
-			// One consumed prefix rune preserves ^, \A and word-boundary context at the original position.
-			found := c.overlap.FindStringIndex(text[previous:])
-			if found != nil && previous+found[1] > start {
-				end := previous + found[1]
-				if !seen[start] {
+			if pending.start >= scanEnd {
+				probeNext = max(probeNext, pending.start)
+				break
+			}
+			if pending.end > pending.start {
+				if !seen[pending.start] {
 					if len(out) >= maxLocalRuleMatches {
 						return sortLocalSpans(out), fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
 					}
-					out = append(out, localSpan{start, end})
-					seen[start] = true
+					out = append(out, pending)
+					seen[pending.start] = true
 				}
-				if end > scanEnd {
-					scanEnd = end
-				}
+				scanEnd = max(scanEnd, pending.end)
 			}
-			_, width := utf8.DecodeRuneInString(text[start:])
-			start += width
-			// Only completed probes advance this cursor. Retained seeds are a
-			// separate set, and do not imply their interior was inspected.
-			probeNext = start
+			_, width := utf8.DecodeRuneInString(text[pending.start:])
+			start = pending.start + width
+			probeNext = max(probeNext, start)
+			pendingValid = false
 		}
 	}
+
 	return sortLocalSpans(out), inspectionError
 }
 func sortLocalSpans(spans []localSpan) []localSpan {
