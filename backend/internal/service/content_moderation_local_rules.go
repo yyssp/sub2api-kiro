@@ -1199,11 +1199,12 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 			var err error
 			spans, err = condition.spans(lowered, &remaining)
 			scanned = maxLocalRuleScanBytes - remaining
-			if err != nil {
-				return err
-			}
+			// Enumeration may be incomplete while its retained positive
+			// spans are complete. Finish exceptions before deciding whether
+			// any of those independent spans is a non-exempted proof.
+			positiveError := err
 			if len(spans) == 0 {
-				return nil
+				return positiveError
 			}
 			for i, span := range spans {
 				spans[i] = localSpan{index.byteAt(loweredIndex.runeAt(span.start)), index.byteAt(loweredIndex.runeAt(span.end))}
@@ -1239,6 +1240,7 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 			}
 			if !definite {
 				spans = nil
+				return positiveError
 			}
 			return nil
 		}()

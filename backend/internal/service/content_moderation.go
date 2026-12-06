@@ -1088,7 +1088,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		return allow, nil
 	}
 	reusedScan := input.KeywordScan
-	if reusedScan != nil && reusedScan.Version != runtimeSnapshot.keywordScanVersion(input.Provider, input.Protocol) {
+	// A protected scan stores its already decoded view. Rebuild from the
+	// original body so cached and uncached requests decode exactly once.
+	if protectedModerationEnabled(cfg) || reusedScan != nil && reusedScan.Version != runtimeSnapshot.keywordScanVersion(input.Provider, input.Protocol) {
 		reusedScan = nil
 	}
 	input.KeywordScan = reusedScan
