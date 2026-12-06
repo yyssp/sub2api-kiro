@@ -218,7 +218,8 @@ func moderationDecodedView(text string) (string, int, error) {
 			}
 			addition := "\n[decoded text for safety inspection]\n" + string(decoded)
 			if len(view)+len(addition) > 2*1024*1024 {
-				return view, total, errors.New("decoded_text_limit")
+				inspectionError = errors.New("decoded_text_limit")
+				continue
 			}
 			view += addition
 			additions = append(additions, string(decoded))
