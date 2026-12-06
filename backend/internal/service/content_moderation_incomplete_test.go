@@ -499,11 +499,12 @@ func TestLocalRulesIncompleteHistoryCannotInventLatestTask(t *testing.T) {
 					copyBody[k] = v
 				}
 				if definite {
-					if protocol == ContentModerationProtocolGemini {
+					switch protocol {
+					case ContentModerationProtocolGemini:
 						copyBody["systemInstruction"] = map[string]any{"parts": []any{map[string]string{"text": "SYSTEM_DEFINITE"}}}
-					} else if protocol == ContentModerationProtocolOpenAIResponses {
+					case ContentModerationProtocolOpenAIResponses:
 						copyBody["instructions"] = "SYSTEM_DEFINITE"
-					} else {
+					default:
 						copyBody["system"] = "SYSTEM_DEFINITE"
 						if protocol == ContentModerationProtocolOpenAIChat {
 							copyBody["messages"] = append([]any{map[string]string{"role": "system", "content": "SYSTEM_DEFINITE"}}, items...)
