@@ -138,7 +138,7 @@ type localRuleEngine struct {
 	legacyConditions map[string]localCondition
 	legacyPlain      *contentModerationKeywordMatcher
 	legacyAll        *contentModerationKeywordMatcher
-	requiredMatcher  *contentModerationKeywordMatcher
+	requiredMatchers map[string]*contentModerationKeywordMatcher
 }
 type localSpan struct{ start, end int }
 type localEvent struct {
@@ -418,19 +418,25 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 		}
 		engine.exceptions = append(engine.exceptions, localKeywordException{e.Keyword, cs[0]})
 	}
-	literals := []string{}
-	seenLiterals := map[string]bool{}
-	for _, rule := range engine.rules {
-		for _, condition := range rule.conditions {
-			for _, literal := range condition.required {
-				if !seenLiterals[literal] {
-					seenLiterals[literal] = true
-					literals = append(literals, literal)
+	engine.requiredMatchers = map[string]*contentModerationKeywordMatcher{}
+	for _, action := range []string{"block", "observe"} {
+		literals := []string{}
+		seenLiterals := map[string]bool{}
+		for _, rule := range engine.rules {
+			if rule.definition.Action != action {
+				continue
+			}
+			for _, condition := range rule.conditions {
+				for _, literal := range condition.required {
+					if !seenLiterals[literal] {
+						seenLiterals[literal] = true
+						literals = append(literals, literal)
+					}
 				}
 			}
 		}
+		engine.requiredMatchers[action] = newContentModerationKeywordMatcher(literals)
 	}
-	engine.requiredMatcher = newContentModerationKeywordMatcher(literals)
 	return engine, nil
 }
 func cloneLocalRules(rules []LocalContentRule) []LocalContentRule {
@@ -683,11 +689,11 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 		lower := localFoldText(src.text)
 		// A shared linear scan proves that no required literal occurs. Avoid
 		// charging/scanning a 4MiB benign message once per absent alternative.
-		allRequiredAbsent := false
-		if e.requiredMatcher != nil {
-			_, present := e.requiredMatcher.Match(lower)
-			allRequiredAbsent = !present
-			for action := range remaining {
+		allRequiredAbsent := map[string]bool{}
+		for action, matcher := range e.requiredMatchers {
+			if matcher != nil {
+				_, present := matcher.Match(lower)
+				allRequiredAbsent[action] = !present
 				remaining[action] -= len(lower)
 			}
 		}
@@ -710,7 +716,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
-				if allRequiredAbsent && len(condition.required) > 0 {
+				if allRequiredAbsent[cr.definition.Action] && len(condition.required) > 0 {
 					if cr.definition.Match == "all" {
 						possible = false
 						break
@@ -783,7 +789,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 	for _, action := range []string{"block", "observe"} {
 		gateBudget := maxLocalRuleScanBytes
 		scopes := map[string]bool{}
-		selected := &localRuleEngine{requiredMatcher: e.requiredMatcher}
+		selected := &localRuleEngine{requiredMatchers: e.requiredMatchers}
 		for _, rule := range e.rules {
 			if rule.definition.Action == action {
 				if len(rule.requireCurrentUser) > 0 {

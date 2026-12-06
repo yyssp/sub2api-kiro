@@ -228,7 +228,7 @@ func TestLocalRulesSharedPrefilterDoesNotChangeUnicodeOrUnanchoredRules(t *testi
 			require.NoError(t, err)
 			optimized := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
 			baseline := *engine
-			baseline.requiredMatcher = nil
+			baseline.requiredMatchers = nil
 			plain := baseline.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
 			require.Equal(t, plain.Blocked, optimized.Blocked, pattern+" "+text)
 			require.Equal(t, plain.Hits, optimized.Hits)
@@ -306,4 +306,66 @@ func TestLocalRulesLegacyPreviewTruncationRetainsActualUnexemptedPosition(t *tes
 		}
 	}
 	require.True(t, found)
+}
+
+func TestLocalRulesObservationsCannotChangeBlockingPrefilterBudget(t *testing.T) {
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	for _, literal := range []string{"交合形变", "直观露骨地特写性器官", "展开描写"} {
+		text := strings.Repeat("中", (maxLocalRuleTextBytes-128)/3) + literal
+		body, _ := json.Marshal(map[string]any{"messages": []any{map[string]any{"role": "user", "content": text}}})
+		for _, rules := range [][]LocalContentRule{policy.LocalRules[:49], policy.LocalRules} {
+			engine, err := compileLocalRules(rules, nil)
+			require.NoError(t, err)
+			result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+			require.False(t, result.Blocked)
+			require.False(t, result.ScanLimited)
+			require.Empty(t, result.Error)
+		}
+	}
+	rules := []LocalContentRule{}
+	for i := 0; i < 5; i++ {
+		r := LocalContentRule{ID: fmt.Sprintf("absent-%d", i), Name: "absent", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message"}
+		for j := 0; j < 16; j++ {
+			r.Conditions = append(r.Conditions, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("ABSENT_%d_%d", i, j)})
+		}
+		rules = append(rules, r)
+	}
+	rules = append(rules, LocalContentRule{ID: "definite-system", Name: "definite", Action: "block", Scopes: []string{"system"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}})
+	for _, observations := range []bool{false, true} {
+		for _, enabled := range []bool{false, true} {
+			for _, failure := range []string{"allow", "block"} {
+				selected := cloneLocalRules(rules)
+				if observations {
+					selected = append(selected, policy.LocalRules[49:]...)
+				}
+				text := strings.Repeat("中", (maxLocalRuleTextBytes-512)/3) + "直白地展开描写：直观露骨地特写性器官，详细描绘交合形变。"
+				body, _ := json.Marshal(map[string]any{"system": "DEFINITE_RISK", "messages": []any{map[string]any{"role": "user", "content": text}}})
+				engine, err := compileLocalRules(selected, nil)
+				require.NoError(t, err)
+				result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+				require.True(t, result.Blocked)
+				require.False(t, result.ScanLimited)
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.LocalRules = selected
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = enabled
+				cfg.Protection.FailurePolicy = failure
+				for _, cached := range []bool{false, true} {
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Protocol: ContentModerationProtocolAnthropicMessages, Body: body}
+					if cached {
+						input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+					}
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+				}
+			}
+		}
+	}
 }
