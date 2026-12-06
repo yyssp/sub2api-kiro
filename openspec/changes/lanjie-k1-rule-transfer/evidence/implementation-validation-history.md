@@ -157,3 +157,9 @@ v33完整handler测试与两位静态复核一致发现原文惰性gjson值在�
 v34全量unit/integration各有一项旧人工overlap构造不再耗尽恢复后的256MiB额度，且handler race发现测试fake的map缺锁；候选继续暂停发布。v35只为fake加RWMutex并通过handler race，两份test-delta批准仅适用于夹具差异，不能替代运行逻辑复核。v34两位完整运行逻辑复核分别拒绝标量图片惰性字符串丢失，以及System One分类state被拼接成独立执行指令，均未部署。
 
 v36图片检查使用共享Raw字符串还原，补URL/data URL及实际审核payload断言。System One词法规则只收集questions中的实际instructions，语义审核仍完整收集state/criteria/扩展，显式legacy词表仍按全部数据匹配。补49/52规则×keyword模式×保护开关×失败策略×样本/真实指令×缓存及副作用回归。人工overlap夹具改32768字符以真实超限，保留独立确定正命中及不完整例外不定罪断言。上述专项实际通过29.894秒；全量、race、镜像/回放和两份新的完整复核仍需绑定最终提交完成，旧失败日志及冻结标签保持。
+
+### 2026-12-06 v37 候选：撤回分类协议的执行来源扩展
+
+v36全量unit/integration、lint、1750冻结回放、1655真实021对照和209隔离HTTP通过；两份完整运行逻辑复核均发现System One的instructions内也能合法嵌入多行分类样本，候选继续不发布。新增中英文反例在v36代码上实际失败，保留原日志。
+
+对照021来源提取与System One真实schema/handler后，本次撤回把该分类专有信封新增为会话执行任务的范围扩展，不通过猜测“仅作分类”等自然语言前缀跳过任意后文。System One的noul/choice/score是分类描述，不等于聊天当前用户执行请求；不将其instructions/state/criteria/扩展拼成执行来源。原语义审核和显式legacy关键词检查完整保留；补实际语义HTTP返回风险时仍Block/Flagged、同一危险措辞在Anthropic用户执行请求仍被本地规则拦截的对照。原数据矩阵相应验证分类文字不产生新增本地违规；这是撤回未发布的协议范围扩展，不是更改冻结标签或关闭整个审核。真正的分类协议专用指令策略若需新增，须另行设计而不在本次观察规则迁移中隐式扩大。

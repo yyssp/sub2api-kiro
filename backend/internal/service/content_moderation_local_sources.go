@@ -106,27 +106,16 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 			c.media.inspectImageInput(localSourceGet(root, "images"), 0)
 		}
 	case ContentModerationProtocolTypeSafeSystemOne:
-		// Extension fields named input/messages are ordinary System One data,
-		// never a reason to switch this endpoint to conversation extraction.
-		if c.accepts("current_user") {
-			if c.media != nil {
-				// Semantic auditing evaluates the complete classification
-				// envelope, including state, criteria and extension data.
-				var parts []string
-				moderationTextCollector{}.collectSystemOneInput(body, &parts)
-				c.add("current_user", 0, strings.Join(parts, "\n"))
-			} else {
-				// Directive rules may inspect actual question instructions.
-				// State, criteria and extensions are classification samples,
-				// never new free-standing user execution instructions. The
-				// explicit legacy keyword policy still scans those values.
-				localSourceGet(root, "questions").ForEach(func(_, question gjson.Result) bool {
-					if question.IsObject() {
-						c.fieldText("current_user", 0, question, "instructions")
-					}
-					return !c.limited
-				})
-			}
+		// System One questions describe classification, including samples
+		// inside instructions. There is no conversational current-user
+		// execution task here. Preserve the deployed directive-rule scope;
+		// neither samples nor input/messages extensions invent one. Semantic
+		// auditing and the explicit legacy keyword policy still inspect the
+		// complete envelope, including instructions, state and criteria.
+		if c.accepts("current_user") && c.media != nil {
+			var parts []string
+			moderationTextCollector{}.collectSystemOneInput(body, &parts)
+			c.add("current_user", 0, strings.Join(parts, "\n"))
 		}
 	default:
 		switch {
