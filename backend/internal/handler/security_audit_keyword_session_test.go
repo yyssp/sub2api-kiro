@@ -543,7 +543,7 @@ func TestOpenAISecurityAuditKeywordSessionBlockFollowsActivePolicy(t *testing.T)
 	require.True(t, isKeywordBlockDecision(first))
 	require.Eventually(t, func() bool { return len(repo.logSnapshot()) == 1 }, time.Second, time.Millisecond)
 
-	settings.values[service.SettingKeyRiskControlEnabled] = "false"
+	require.NoError(t, settings.Set(context.Background(), service.SettingKeyRiskControlEnabled, "false"))
 	time.Sleep(1100 * time.Millisecond)
 	require.Eventually(t, func() bool {
 		return !moderation.KeywordSessionPolicy(context.Background(), policyInput).Active
@@ -553,7 +553,7 @@ func TestOpenAISecurityAuditKeywordSessionBlockFollowsActivePolicy(t *testing.T)
 	require.NotNil(t, disabled)
 	require.True(t, disabled.AllowNextStage, "disabled risk control must not enforce a historical session block")
 
-	settings.values[service.SettingKeyRiskControlEnabled] = "true"
+	require.NoError(t, settings.Set(context.Background(), service.SettingKeyRiskControlEnabled, "true"))
 	cfg := &service.ContentModerationConfig{
 		Enabled: true, Mode: service.ContentModerationModePreBlock, AllGroups: true,
 		KeywordBlockingMode: service.ContentModerationKeywordModeKeywordOnly,
@@ -561,7 +561,7 @@ func TestOpenAISecurityAuditKeywordSessionBlockFollowsActivePolicy(t *testing.T)
 	}
 	raw, err := json.Marshal(cfg)
 	require.NoError(t, err)
-	settings.values[service.SettingKeyContentModerationConfig] = string(raw)
+	require.NoError(t, settings.Set(context.Background(), service.SettingKeyContentModerationConfig, string(raw)))
 	time.Sleep(1100 * time.Millisecond)
 	require.Eventually(t, func() bool {
 		policy := moderation.KeywordSessionPolicy(context.Background(), policyInput)
