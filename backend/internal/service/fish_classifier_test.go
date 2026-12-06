@@ -148,6 +148,10 @@ type fishCooldownRepo struct {
 	sets    int
 	// writeCtxErrs 记录每次写入时 ctx.Err()：真实库写入在已过期的 ctx 上会失败。
 	writeCtxErrs []error
+	writes       []struct {
+		until  time.Time
+		reason string
+	}
 }
 
 func (r *fishCooldownRepo) GetByID(context.Context, int64) (*Account, error) {
@@ -162,6 +166,10 @@ func (r *fishCooldownRepo) GetByID(context.Context, int64) (*Account, error) {
 func (r *fishCooldownRepo) SetTempUnschedulable(ctx context.Context, _ int64, until time.Time, reason string) error {
 	r.sets++
 	r.writeCtxErrs = append(r.writeCtxErrs, ctx.Err())
+	r.writes = append(r.writes, struct {
+		until  time.Time
+		reason string
+	}{until, reason})
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -274,7 +282,8 @@ func TestFishInsufficientCooldownFreePlanGoesStraightToMidnight(t *testing.T) {
 }
 
 func TestFishInsufficientCooldownExtendsToMidnightWhenResetAtUnusable(t *testing.T) {
-	// 日窗口确认耗尽但 resetAt 缺失/过期：兜底到下一个 UTC 零点而不是保持 2h。
+	// 缺失/过期的 resetAt 仍尝试下一个 UTC 零点。仓储只延长、不缩短，
+	// 因而午夜前两小时内，最初的 2h 冷却和原因必须保留。
 	cases := []struct {
 		name string
 		body string
@@ -294,16 +303,33 @@ func TestFishInsufficientCooldownExtendsToMidnightWhenResetAtUnusable(t *testing
 			repo := &fishCooldownRepo{account: fishCooldownAccount()}
 			started := time.Now()
 			applyFishCooldown(context.Background(), repo, 7, fishInsufficientFailure())
+			finished := time.Now()
 
 			repo.assertWritesHadLiveContext(t)
 			if repo.sets != 2 {
-				t.Fatalf("cooldown writes = %d, want 2 (2h then midnight)", repo.sets)
+				t.Fatalf("cooldown writes = %d, want 2 (2h then midnight attempt)", repo.sets)
 			}
-			if want := nextUTCMidnight(started); !repo.until.Equal(want) {
-				t.Fatalf("until = %v, want next UTC midnight %v", repo.until, want)
+			first, reset := repo.writes[0], repo.writes[1]
+			if first.until.Before(started.Add(2*time.Hour)) || first.until.After(finished.Add(2*time.Hour)) {
+				t.Fatalf("first until = %v, want 2h after [%v, %v]", first.until, started, finished)
 			}
-			if repo.reason != fishDailyQuotaExhaustedReason {
-				t.Fatalf("reason = %q", repo.reason)
+			if first.reason != fishInsufficientFailure().CooldownReason {
+				t.Fatalf("first reason = %q", first.reason)
+			}
+			// If this call spans midnight, the lookup may legitimately have
+			// observed either side of that boundary.
+			if !reset.until.Equal(nextUTCMidnight(started)) && !reset.until.Equal(nextUTCMidnight(finished)) {
+				t.Fatalf("reset attempt = %v, want the next UTC midnight during the call", reset.until)
+			}
+			if reset.reason != fishDailyQuotaExhaustedReason {
+				t.Fatalf("reset attempt reason = %q", reset.reason)
+			}
+			want := first
+			if reset.until.After(first.until) {
+				want = reset
+			}
+			if !repo.until.Equal(want.until) || repo.reason != want.reason {
+				t.Fatalf("final cooldown = %v/%q, want the later write %v/%q", repo.until, repo.reason, want.until, want.reason)
 			}
 		})
 	}
