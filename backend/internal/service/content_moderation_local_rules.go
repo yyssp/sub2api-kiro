@@ -26,17 +26,18 @@ type LocalTextCondition struct {
 	CaseSensitive bool   `json:"case_sensitive"`
 }
 type LocalContentRule struct {
-	ID                 string               `json:"id"`
-	Name               string               `json:"name"`
-	Action             string               `json:"action"`
-	Scopes             []string             `json:"scopes"`
-	Match              string               `json:"match"`
-	Unit               string               `json:"unit"`
-	WindowChars        int                  `json:"window_chars"`
-	Conditions         []LocalTextCondition `json:"conditions"`
-	Not                []LocalTextCondition `json:"not"`
-	Exceptions         []LocalTextCondition `json:"exceptions"`
-	RequireCurrentUser []LocalTextCondition `json:"require_current_user,omitempty"`
+	ID                    string               `json:"id"`
+	Name                  string               `json:"name"`
+	Action                string               `json:"action"`
+	Scopes                []string             `json:"scopes"`
+	Match                 string               `json:"match"`
+	Unit                  string               `json:"unit"`
+	WindowChars           int                  `json:"window_chars"`
+	Conditions            []LocalTextCondition `json:"conditions"`
+	Not                   []LocalTextCondition `json:"not"`
+	Exceptions            []LocalTextCondition `json:"exceptions"`
+	RequireCurrentUser    []LocalTextCondition `json:"require_current_user,omitempty"`
+	LatestUserHistoryOnly bool                 `json:"latest_user_history_only,omitempty"`
 }
 
 func decodeLocalRuleJSON(data []byte, target any) error {
@@ -125,6 +126,7 @@ type compiledLocalRule struct {
 	conditions, not, exceptions []localCondition
 	anyRegex                    *regexp.Regexp
 	requireCurrentUser          []localCondition
+	latestHistoryIndex          int
 }
 type localKeywordException struct {
 	keyword   string
@@ -349,6 +351,9 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 		}
 		if r.WindowChars < 0 || r.WindowChars > 4096 || len(r.Conditions) == 0 || len(r.Conditions) > 16 || len(r.Not) > 16 || len(r.Exceptions) > 16 || len(r.RequireCurrentUser) > 16 || len(r.Scopes) == 0 || len(r.Scopes) > 5 {
 			return nil, fmt.Errorf("规则 %s 条件/范围/窗口超出上限", r.ID)
+		}
+		if r.LatestUserHistoryOnly && (len(r.Scopes) != 1 || r.Scopes[0] != "user_history" || len(r.RequireCurrentUser) == 0) {
+			return nil, fmt.Errorf("规则 %s 最近历史限制须仅用于用户历史并配置当前用户前置条件", r.ID)
 		}
 		seen := map[string]bool{}
 		for _, scope := range r.Scopes {
@@ -656,6 +661,9 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 		index := indexLocalText(src.text)
 		lower := localFoldText(src.text)
 		for _, cr := range e.rules {
+			if cr.definition.LatestUserHistoryOnly && (src.scope != "user_history" || src.messageIndex != cr.latestHistoryIndex) {
+				continue
+			}
 			if cr.definition.Action == "off" {
 				continue
 			}
@@ -770,6 +778,20 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 					return result
 				}
 				sources[i].text = view
+			}
+		}
+		// Restrict this opt-in rule to the immediately preceding real user
+		// task. A completed older risky task must not taint a later safe story.
+		// Use the same source extractor/index as the main rule path.
+		latestHistory := -1
+		for _, source := range sources {
+			if source.scope == "user_history" && source.messageIndex > latestHistory {
+				latestHistory = source.messageIndex
+			}
+		}
+		for i := range selected.rules {
+			if selected.rules[i].definition.LatestUserHistoryOnly {
+				selected.rules[i].latestHistoryIndex = latestHistory
 			}
 		}
 		partial := selected.evaluate(sources)

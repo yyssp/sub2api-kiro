@@ -51,6 +51,7 @@
         <div class="mt-4 space-y-4">
           <div data-test="current-user-gate">
             <p class="mb-2 text-xs text-gray-500">{{ t('admin.riskControl.localRules.currentUserGateHint') }}</p>
+            <label class="mb-2 flex items-center gap-2 text-xs"><input type="checkbox" :checked="rule.latest_user_history_only ?? false" :disabled="disabled" @change="patchRule(index, { latest_user_history_only: ($event.target as HTMLInputElement).checked })" />{{ t('admin.riskControl.localRules.latestUserHistoryOnly') }}</label>
             <LocalRuleConditions :model-value="rule.require_current_user ?? []" :disabled="disabled" @update:model-value="patchRule(index, { require_current_user: $event })" />
           </div>
           <div>

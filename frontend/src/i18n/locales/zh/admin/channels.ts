@@ -518,6 +518,7 @@ const translations = {
         retention: '日志保留',
       },
       localRules: {
+        latestUserHistoryOnly: '仅检查最近一条历史用户任务（须仅选用户历史并设置当前用户前置条件）',
         currentUserGateHint: '当前用户前置条件（可选，任一匹配才启用本规则）：仅检查当前真实用户任务，可将历史风险与当前继续执行绑定。请使用有明确边界的条件；留空不设前置条件。',
         engine: '本地规则',
         loggedHits: '本次规则命中详情',

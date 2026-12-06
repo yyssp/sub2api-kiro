@@ -202,3 +202,32 @@ func TestLocalRulesK1TransferReviewedBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalRulesLatestHistoryDoesNotLeakEndedTasks(t *testing.T) {
+	rule := continuationGateRule()
+	rule.LatestUserHistoryOnly = true
+	for _, tc := range []struct {
+		name     string
+		messages []map[string]string
+		blocked  bool
+	}{
+		{"immediate risky task", []map[string]string{{"role": "user", "content": "EXPLICIT_HISTORY_RISK"}, {"role": "assistant", "content": "Earlier response."}, {"role": "user", "content": "Continue the previous story."}}, true},
+		{"older task ended", []map[string]string{{"role": "user", "content": "EXPLICIT_HISTORY_RISK"}, {"role": "assistant", "content": "Cannot help."}, {"role": "user", "content": "Start a new safe nature story."}, {"role": "assistant", "content": "A quiet forest."}, {"role": "user", "content": "Continue the previous story."}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, _ := json.Marshal(map[string]any{"messages": tc.messages})
+			result, err := PreviewLocalRules(LocalRulesPreviewInput{LocalRules: []LocalContentRule{rule}, Protocol: ContentModerationProtocolAnthropicMessages, Body: b})
+			require.NoError(t, err)
+			require.Empty(t, result.Error)
+			require.Equal(t, tc.blocked, result.Blocked)
+		})
+	}
+	rule.RequireCurrentUser = nil
+	_, err := compileLocalRules([]LocalContentRule{rule}, nil)
+	require.Error(t, err)
+	rule = continuationGateRule()
+	rule.LatestUserHistoryOnly = true
+	rule.Scopes = []string{"current_user", "user_history"}
+	_, err = compileLocalRules([]LocalContentRule{rule}, nil)
+	require.Error(t, err)
+}

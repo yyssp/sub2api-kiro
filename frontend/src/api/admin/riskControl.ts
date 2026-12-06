@@ -49,6 +49,7 @@ export interface LocalContentRule {
   not: LocalTextCondition[]
   exceptions: LocalTextCondition[]
   require_current_user?: LocalTextCondition[]
+  latest_user_history_only?: boolean
 }
 export interface KeywordException {
   keyword: string
