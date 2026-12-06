@@ -1,0 +1,25 @@
+{
+  "atUTC": "2026-12-06T04:48:39.047679+00:00",
+  "startUTC": "2026-12-06T04:41:16.351463+00:00",
+  "recorded_gateway_checks": 789,
+  "decisions": {
+    "allow": 788,
+    "content_policy_violation": 1
+  },
+  "recorded_business_http_statuses": {
+    "200": 678,
+    "499": 9,
+    "429": 61,
+    "400": 1
+  },
+  "technical_rejection_decisions": 0,
+  "allowed_checks_with_http_status": {
+    "200": 678,
+    "429": 61,
+    "499": 9,
+    "not_joined": 40
+  },
+  "scope_note": "Observed records only. Exempt groups also appear in business HTTP totals; no recall/false-positive/SLA rate inferred.",
+  "usage_rows": 678,
+  "output_tokens": 436154
+}

@@ -64,3 +64,48 @@ docker compose -p lanjie-stability-validation down
 - 原始案例只读来源：`/root/ops/k1-rule-console/data/console.sqlite3` 与其 `data/evidence/`。不修改 K1 控制台、自动规则服务或 K1 上游。
 
 本次只能减少 lanjie 自身误伤和故障拒绝，不能保证零误伤、零漏拦或官方账号不掉模型。审核不可用/不确定时放行也意味着这部分请求仍会到达上游；K1、客户端和其他网关层可能有独立拦截。缺少可靠标签与请求总数时不报告误伤率或召回率。
+
+## 本轮本地验收结果
+
+源码提交 `bbc14a0580dc26acc1b65fb33e08662d3d3dac52`。完整单元 35,533 项/子测试通过、49 项按项目条件跳过；完整集成 20,017 项/子测试通过、20 项跳过，真实 PostgreSQL/Redis、迁移和仓储均运行。新增无 key 的 allow/block 与本地风险优先检查另在相关回归运行中通过。计数含子测试，不等于独立业务样本数量。
+
+相关审核/协议回归和竞态检查通过，golangci-lint 为 0 issues，前端 438 个文件/3,693 项通过，类型、全量 lint、Docker 构建通过。49 项规则边界、21 项原机制、18 项新增稳定性、6 项 B 镜像链路验证通过。风险测试通过本地预览或隔离桩执行，官方业务上游危险请求数为 0。
+
+第一次前端完整运行虽全部断言通过，但出现一个账户表测试在销毁后延迟执行的 mock promise 未处理异常，因此没有计为验收通过；限制 worker 后整套复跑通过且无未处理异常。首次竞态命令缺少 CGO 工具链、首次语义夹具遗漏响应 model，以及 HTTP 夹具误把终止错误预期成 403，均保留失败日志并纠正后复验。最终证据见本目录 evidence；发布门禁还要求同一提交的远端 CI 与安全扫描成功。
+
+额外检查：现网没有启用分组安全词封禁，预拦截哈希关闭；事故以来自动封禁日志为 0，被禁用的普通用户为 0。故障与观察结果不作为违规。本机 availability monitor 只读，cooldown reset 只处理既有空流冷却，均不覆盖镜像或审核配置。K1 控制台自动化保持原状。
+
+## 021 发布与实际上线
+
+同一提交的 [CI](https://github.com/yyssp/sub2api-kiro/actions/runs/47607352255) 和 [安全扫描](https://github.com/yyssp/sub2api-kiro/actions/runs/47607352344) 均成功后，才推送 `v0.2.26-kiro-021`。正式 [Release 作业](https://github.com/yyssp/sub2api-kiro/actions/runs/47608488205) 全部成功，版本准备、前端、五个平台程序、镜像校验/推送和 VERSION 同步均完成。
+
+正式镜像：
+
+```text
+ghcr.io/yyssp/sub2api:0.2.26-kiro-021
+ghcr.io/yyssp/sub2api@sha256:298002a7e46d8f25022e1df23c77188cb7c475c11a60b1f9fefa54ed5821ac1b
+```
+
+OCI revision 和 `--version` 均为 `bbc14a0580dc26acc1b65fb33e08662d3d3dac52`。正式镜像又通过 21 项原机制、18 项稳定性和 6 项 B 镜像链路检查，证据 [release-artifact-validation.json](evidence/release-artifact-validation.json)。首次正式镜像复跑时，复用审核桩残留上一轮无效响应模式，导致预热冻结固定测试 key；没有将其计为通过，也没有此时更新生产。修正验收夹具为先复位桩状态/计数、每轮使用独立测试 key 后重跑通过。该修正只涉及验收脚本，不改变发布程序代码，实际脚本哈希写入正式镜像验收收据。
+
+**2026-12-06 04:41:16 UTC** 本机 `sub2api-lanjie` 已运行正式镜像，容器与外部域名健康通过，真实温和 JSON 和 SSE 均返回200。首次外部探测继承本机代理环境返回403，改为与正式本机检查一致的直连方式后为200，不据代理403判业务异常。账号凭据及分组路由指纹保持；F1–F5 没有更新。
+
+回读配置：failure allow、current_user、分数下限0.90、并发4、排队100ms、RPM0（未猜测服务商配额）、总审核截止5秒、单次2秒/不重试。全部保留 group1..52 范围、group53豁免和49条现有规则；openai/typesafe两个引擎派生 scope 均核对一致。
+
+### 重建引起的 B 入口临时冷却与恢复
+
+重建短暂连接拒绝导致 B 的7个原启用入口进入10分钟 transport 临时不可调度；只有 lanjie/public 健康200不足以证明整条链路恢复。本次在 B 容器内确认到 `http://lanjie:8080/health` 200后，通过 B 正式管理 DELETE temp-unschedulable，逐一精确清理此次连接拒绝冷却。账号为2331、2335、2337、2342、2394、2475、2549；没有改变原 status/schedulable、凭据、分组、模型限流和其他保护，也没有启用库存/停用账号。详见 [恢复摘要](evidence/b-transport-recovery.json)，具名分组与逐条原因/截止时间的私有收据在本机 `b-transport-recovery.private.json`。
+
+恢复后04:45分钟usage197，04:46分钟持续正常产生输出。后续发布须在重建前保留原启用入口快照，重建后同时验证 B→lanjie 网络和临时冷却；只能恢复这次发布导致、原因和时间精确闭合的原启用入口，不得整池解除限制。原可用性监控/空流恢复服务继续运行，本次不扩大其自动恢复范围。
+
+截至04:46:39 UTC：上线后记录网关检查415、放行414、内容拒绝1，技术拒绝0；usage353，输出151742 tokens。两条审核容量不足日志的 disposition 均为 allowed，group53审核日志0。同期仍有上游429等业务错误，不能据这份网关统计宣布完整业务SLA或零误伤；冷却恢复前没有到达lanjie的B请求也不在网关检查分母内。后续最新观测以 [production-after-observation.json](evidence/production-after-observation.json) 为准。
+
+私有回滚备份：`/root/ops/lanjie-021-stability-20261206/deployment-backup.private.json`，仅root可读。需要回滚时执行同目录 `deploy_lanjie.py rollback`，恢复本次前的镜像和故障放行/分组豁免配置；不要执行020历史脚本以免恢复故障拒绝。此次测试容器/数据库/Redis/临时网络和Docker日志适配器已清理，生产采集和监控未停止。
+
+## K1/K2 协同追加事项
+
+用户追加交接已读取，并回写 `/root/ops/lanjie-k1-k2-supervision-20261206T0320Z/安全审查会话接手回执.md`，其中列明接手范围、原主线继续、已改字段、源会话分工、证据和下一轮计划。原始具名用户、完整原文、精确逐次attempt映射和AI回执保留在本机私有证据，不复制到公开仓库。
+
+本轮独立只读核对K1仍为47条规则，hash `bf9141fb79c4281d64965ec1913c1b1d26f3556a05c33deca70fa74a19a5294e`，30个本地凭据/4个启用；没有改K1规则、持久标签、账号启停或旧会话门禁。1640案例/34既有回归差异属于源交接最新基线，不能写成“所有案例通过”。K2保留lanjie组53放行；本地凭据计数与外部池逐次账号不能混为同一指标。
+
+K1既有capture/AI/review及观察服务保持active；K2/lanjie完整原文捕获和持久AI监督仍有待扩展，此次未以规则同步或健康检查替代该覆盖。后续按exact request_id/ingress_id核用户/中文分组/入口/逐次账号，分开本地规则、旧门禁、上游拒答和模型权限。未完整展示的system/历史、0.93判断和旧案超时均保持原未知/限制，不据新preview放行直接解封。F1/F5 Qwen工具合约与其发布由源会话继续推进。

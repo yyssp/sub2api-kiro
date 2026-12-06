@@ -1,0 +1,11 @@
+{
+  "id": 47608488205,
+  "name": "Release",
+  "status": "completed",
+  "conclusion": "success",
+  "html_url": "https://github.com/yyssp/sub2api-kiro/actions/runs/47608488205",
+  "head_sha": "bbc14a0580dc26acc1b65fb33e08662d3d3dac52",
+  "head_branch": "v0.2.26-kiro-021",
+  "created_at": "2026-12-06T04:29:49Z",
+  "updated_at": "2026-12-06T04:37:31Z"
+}

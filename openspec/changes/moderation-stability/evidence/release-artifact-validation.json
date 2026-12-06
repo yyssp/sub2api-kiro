@@ -1,0 +1,43 @@
+{
+  "atUTC": "2026-12-06T04:40:51.377348+00:00",
+  "image": "ghcr.io/yyssp/sub2api@sha256:298002a7e46d8f25022e1df23c77188cb7c475c11a60b1f9fefa54ed5821ac1b",
+  "source_commit": "bbc14a0580dc26acc1b65fb33e08662d3d3dac52",
+  "checks": [
+    {
+      "name": "sandbox-results.json",
+      "checks": 21,
+      "sha256": "d8164d47144c46df988c7c8256a751c24eec1aae67fdadb5e493273ac2b61c0b"
+    },
+    {
+      "name": "sandbox-stability-results.json",
+      "checks": 18,
+      "sha256": "73e83fb2cb4d3c52048927b7a27cc0322a1b410ab9efde5f0e4a1b6b7db468b9"
+    },
+    {
+      "name": "chain-results.json",
+      "checks": 6,
+      "sha256": "255642d0b7dcebcd87bf1489656aa11e84c1226387223d7dca8cff3fd34dc6c7"
+    }
+  ],
+  "passed": true,
+  "official_upstream_calls": 0,
+  "harness_manifest": [
+    {
+      "path": "openspec/changes/moderation-stability/tests/stub.py",
+      "sha256": "de7ca2ddd7157d21365be5e9694363376726d7706875a7a8ce699566e3905594"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/verify_stability.py",
+      "sha256": "fa436cae59c6e240fbb6b5ba82a3fec3e8536a0dfe9d40c85b9ffc936ba97b7a"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/verify.py",
+      "sha256": "fec789b7aa3c973700beb3ecd842b3683cdaf080c5e7f787cccfc2ffc0713c19"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/verify_chain.py",
+      "sha256": "d3c5563c7961e6837281d66928b5b07be7dca69bba6dbe25a3c01da77464c280"
+    }
+  ],
+  "harness_initialization_fix": "Reset reused audit stub and use a unique audit key per verification run. Initial run failed on stale invalid-response mode; retained failure logs. Application code unchanged."
+}

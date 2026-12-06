@@ -1,0 +1,20 @@
+{
+  "atUTC": "2026-12-06T04:41:32.451333+00:00",
+  "image": "ghcr.io/yyssp/sub2api@sha256:298002a7e46d8f25022e1df23c77188cb7c475c11a60b1f9fefa54ed5821ac1b",
+  "checks": [
+    {
+      "label": "safe-json",
+      "status": 200,
+      "seconds": 2.046,
+      "received_bytes": 1144
+    },
+    {
+      "label": "safe-sse",
+      "status": 200,
+      "seconds": 1.792,
+      "received_bytes": 2238
+    }
+  ],
+  "protection_readback": true,
+  "dangerous_official_upstream_calls": 0
+}

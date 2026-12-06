@@ -36,7 +36,10 @@ group=api('POST','/admin/groups',{'name':'sandbox-protection-'+suffix,'platform'
 account=api('POST','/admin/accounts',{'name':'sandbox-upstream-'+suffix,'platform':'anthropic','type':'apikey','credentials':{'base_url':'http://stub:8080','api_key':'stub-only-key'},'extra':{'anthropic_passthrough':True,'upstream_billing_probe_enabled':False},'concurrency':20,'priority':1,'status':'active','schedulable':True,'group_ids':[group['id']]},token)
 key=api('POST','/keys',{'name':'sandbox-key','group_id':group['id'],'quota':0},token)['key']
 protection={'enabled':True,'failure_policy':'block','non_retryable':True,'input_scope':'user_context','decode_base64':True,'max_input_runes':128000,'chunk_runes':512,'deadline_ms':1500,'cache_enabled':True,'cache_ttl_sec':60,'cache_max_entries':128,'requests_per_minute':0,'max_concurrency':0,'queue_wait_ms':250,'min_block_score':0.9,'semantic_rules':[]}
-config={'enabled':True,'mode':'pre_block','engine':'openai','base_url':'http://stub:8080','model':'sandbox-moderator','api_keys':['stub-audit-key'],'api_keys_mode':'replace','timeout_ms':1000,'retry_count':0,'sample_rate':100,'all_groups':True,'record_non_hits':True,'auto_ban_enabled':False,'email_on_hit':False,'blocked_keywords':[],'keyword_blocking_mode':'api_only','protection':protection}
+config={'enabled':True,'mode':'pre_block','engine':'openai','base_url':'http://stub:8080','model':'sandbox-moderator','api_keys':['stub-audit-key-'+suffix],'api_keys_mode':'replace','timeout_ms':1000,'retry_count':0,'sample_rate':100,'all_groups':True,'record_non_hits':True,'auto_ban_enabled':False,'email_on_hit':False,'blocked_keywords':[],'keyword_blocking_mode':'api_only','protection':protection}
+# Reset a reused sandbox before warmup; a previous failure-mode test must
+# not freeze this run's audit key or satisfy readiness with stale counters.
+assert request('POST',stub+'/control',{'mode':'normal','audit':0,'upstream':0,'hashes':[]})[0]==200
 saved=api('PUT','/admin/risk-control/config',config,token)
 assert saved['protection']==protection,('config round trip',saved['protection'])
 assert api('GET','/admin/risk-control/config',token=token)['protection']==protection

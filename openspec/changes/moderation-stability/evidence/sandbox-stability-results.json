@@ -1,0 +1,115 @@
+{
+  "checks": [
+    {
+      "name": "no-audit-keys-allow",
+      "status": 200,
+      "audit_calls": 0,
+      "upstream_calls": 1
+    },
+    {
+      "name": "unrecognized-provider-allow",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1
+    },
+    {
+      "name": "audit-key-denied-allow",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1
+    },
+    {
+      "name": "semantic-uncertain-allow",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1
+    },
+    {
+      "name": "semantic-definite-block",
+      "status": 400,
+      "audit_calls": 1,
+      "upstream_calls": 0
+    },
+    {
+      "name": "all-two-images-inspected",
+      "status": 200,
+      "audit_calls": 2,
+      "upstream_calls": 1
+    },
+    {
+      "name": "unsupported-document-allow",
+      "status": 200,
+      "audit_calls": 0,
+      "upstream_calls": 1
+    },
+    {
+      "name": "benign-oversize-allow",
+      "status": 200,
+      "audit_calls": 0,
+      "upstream_calls": 1
+    },
+    {
+      "name": "local-risk-oversize-block",
+      "status": 400,
+      "audit_calls": 0,
+      "upstream_calls": 0
+    },
+    {
+      "name": "40-concurrent-business-requests-capacity-fail-allow",
+      "requests": 40,
+      "all_status_200": true,
+      "audit_calls": 1,
+      "upstream_calls": 40
+    },
+    {
+      "name": "429-burst-one-audit-call-20-business-success",
+      "requests": 20,
+      "audit_calls": 1,
+      "upstream_calls": 20
+    },
+    {
+      "name": "provider-cooldown-recovers",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1
+    },
+    {
+      "name": "literal-tag-allowed",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1
+    },
+    {
+      "name": "negative-extraction-allowed",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1
+    },
+    {
+      "name": "precise-local-risk-block",
+      "status": 400,
+      "audit_calls": 0,
+      "upstream_calls": 0
+    },
+    {
+      "name": "quoted-analysis-allowed",
+      "status": 200,
+      "audit_calls": 1,
+      "upstream_calls": 1
+    },
+    {
+      "name": "quoted-plus-active-block",
+      "status": 400,
+      "audit_calls": 0,
+      "upstream_calls": 0
+    },
+    {
+      "name": "failure-and-uncertainty-log-disposition",
+      "allowed_errors": 66,
+      "uncertain_observations": 1
+    }
+  ],
+  "passed": true,
+  "official_upstream_calls": 0,
+  "production_mutations": 0
+}

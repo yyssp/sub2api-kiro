@@ -1,0 +1,103 @@
+{
+  "atUTC": "2026-12-06T04:29:36.284193+00:00",
+  "source_commit": "bbc14a0580dc26acc1b65fb33e08662d3d3dac52",
+  "checks": [
+    {
+      "name": "backend-unit-final.jsonl",
+      "passed": true,
+      "tests_passed": 35533,
+      "tests_skipped": 49,
+      "packages_passed": 67,
+      "unfinished_packages": [],
+      "failures": []
+    },
+    {
+      "name": "backend-integration.jsonl",
+      "passed": true,
+      "tests_passed": 20017,
+      "tests_skipped": 20,
+      "packages_passed": 61,
+      "unfinished_packages": [],
+      "failures": []
+    },
+    {
+      "name": "backend-race-final.log",
+      "passed": true
+    },
+    {
+      "name": "backend-targeted-gate.log",
+      "passed": true
+    },
+    {
+      "name": "golangci-lint",
+      "passed": true
+    },
+    {
+      "name": "frontend full tests",
+      "passed": true,
+      "files": 438,
+      "tests": 3693
+    },
+    {
+      "name": "frontend typecheck",
+      "passed": true
+    },
+    {
+      "name": "frontend lint",
+      "passed": true
+    },
+    {
+      "name": "docker build",
+      "passed": true
+    },
+    {
+      "name": "sandbox-results.json",
+      "passed": true,
+      "checks": 21
+    },
+    {
+      "name": "sandbox-stability-results.json",
+      "passed": true,
+      "checks": 18
+    },
+    {
+      "name": "chain-results.json",
+      "passed": true,
+      "checks": 6
+    },
+    {
+      "name": "reviewed policy boundaries",
+      "passed": true,
+      "checks": 49
+    },
+    {
+      "name": "tested source preserved",
+      "passed": true
+    }
+  ],
+  "ci": [
+    {
+      "run": 47607352255,
+      "url": "https://github.com/yyssp/sub2api-kiro/actions/runs/47607352255",
+      "status": "completed",
+      "conclusion": "success",
+      "passed": true
+    },
+    {
+      "run": 47607352344,
+      "url": "https://github.com/yyssp/sub2api-kiro/actions/runs/47607352344",
+      "status": "completed",
+      "conclusion": "success",
+      "passed": true
+    }
+  ],
+  "release_allowed": true,
+  "evidence_directory": "/root/ops/lanjie-021-stability-20261206",
+  "target": "lanjie only",
+  "known_failed_attempts": [
+    "Initial race command lacked CGO; rerun with gcc/musl and CGO passed.",
+    "First frontend run had all assertions pass but an unrelated delayed account-table mock promise rejected after teardown. Full rerun with bounded workers passed with no unhandled error.",
+    "Initial uncertainty fixture omitted required provider model; corrected fixture and reran the tests.",
+    "Initial HTTP harness expected legacy 403 for a local keyword; verified terminal protection response is 400 and corrected expected status."
+  ]
+}

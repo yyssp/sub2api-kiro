@@ -1,0 +1,110 @@
+{
+  "atUTC": "2026-12-06T04:18:47.422072+00:00",
+  "source_commit": "bbc14a0580dc26acc1b65fb33e08662d3d3dac52",
+  "files": [
+    {
+      "path": "backend/internal/service/content_moderation.go",
+      "sha256": "e4abbff8ba6130b7d936ad458cecc7594906adc7e5daf8cf448122ac8a849a0f"
+    },
+    {
+      "path": "backend/internal/service/content_moderation_admission.go",
+      "sha256": "45f3a321e4264687886eb3ea9fe0a0861dc1734302a9cc8804bd9f019c13db2b"
+    },
+    {
+      "path": "backend/internal/service/content_moderation_engines.go",
+      "sha256": "4afc41e8ce11b3f06ff4e7a0eddf70e67ab047e5bfcbce7ffa39da3fb11a0cec"
+    },
+    {
+      "path": "backend/internal/service/content_moderation_local_rules.go",
+      "sha256": "2448a1f81881b14ec732b8bc68f1e9f9abb2e51158b36a7f500177c981cacfec"
+    },
+    {
+      "path": "backend/internal/service/content_moderation_protection.go",
+      "sha256": "3a6866ffa48753c37757556002d98c92dc2b7e53617ece88c2b997bf97b7b663"
+    },
+    {
+      "path": "backend/internal/service/content_moderation_protection_test.go",
+      "sha256": "30bf27a5180234358296e688b7f536e379c22590994d30cf0299375219545062"
+    },
+    {
+      "path": "backend/internal/service/content_moderation_stability_test.go",
+      "sha256": "fd38e2fa1d985ca35e68254946fd3b583730dbd52c172c788e4d227bd14e3280"
+    },
+    {
+      "path": "backend/internal/service/testdata/moderation_stability_cases.json",
+      "sha256": "85b06daf85023b19c2b2e52c4174ce5f7b88479cce9e21563272d8c9d950b1e2"
+    },
+    {
+      "path": "backend/internal/service/testdata/moderation_stability_policy.json",
+      "sha256": "4cd69d4c70bfc735a62c67c5328240c069d76aa7fd2da7e8cc30a1065b285152"
+    },
+    {
+      "path": "frontend/src/api/admin/riskControl.ts",
+      "sha256": "ca2271d8b002612ae8c599b56c5a016e28369199052ccb553b9a2ad799e1f109"
+    },
+    {
+      "path": "frontend/src/components/admin/ModerationProtectionFields.vue",
+      "sha256": "8622f405e2f9ae2e19cf182a8c3fdeba26e7657430a8797024fdf5cc528e07bf"
+    },
+    {
+      "path": "frontend/src/components/admin/__tests__/ModerationProtectionFields.spec.ts",
+      "sha256": "9e60ee844967f3f47c7da831a742cb818f5eb5341a9b7b610c17c4b33cb4fbc8"
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/channels.ts",
+      "sha256": "d66b6e9f5f7d75e57cf767b2f17799700efbdacaff739cfdd8fc2f205dfb9fae"
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
+      "sha256": "8b8aaee77f554b4b69a2bf9db2787c15acbe699ad738498669dbaffd73fa0d45"
+    },
+    {
+      "path": "frontend/src/views/admin/RiskControlView.vue",
+      "sha256": "704c8ddf764dd521ed2be115e87c4561c4c0e6bc60f72f305a6873c49caffc9d"
+    },
+    {
+      "path": "openspec/changes/moderation-protection/README.md",
+      "sha256": "eb4746ee3933fc7fc9000b240c3af1dbfa2b99afe3b2c502c3824edc45dacb0b"
+    },
+    {
+      "path": "openspec/changes/moderation-protection/tests/verify.py",
+      "sha256": "f61b3cea2900520b6d64a05edd552823b868d2cc63755b13d4e1e2d7c8ce99fc"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/README.md",
+      "sha256": "5bad6488ec27b26c9e8aeaf870f18e135b6fb2579c754e906fbce637a1a0f133"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/evidence/rule-boundary-results.json",
+      "sha256": "a7202d0a5e6e830c075db3d0a84640aba0633443179342c4529e5c6fb92ea03f"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/evidence/rule-change-plan.json",
+      "sha256": "d48a8263da9b8df3018814287236accd233ba6d73d122e44a55a48a6befac0f8"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/evidence/rule-publication-receipt-final.json",
+      "sha256": "eb30c8b9a582ec1340bc3abd95dd22bfd433671b51171f3ece91b4812df32b23"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/compose.json",
+      "sha256": "bd032436c067449c36a31d4a48a766433292cfeaefb1f253302b21ee93f6a2d4"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/stub.py",
+      "sha256": "de7ca2ddd7157d21365be5e9694363376726d7706875a7a8ce699566e3905594"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/verify.py",
+      "sha256": "f61b3cea2900520b6d64a05edd552823b868d2cc63755b13d4e1e2d7c8ce99fc"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/verify_chain.py",
+      "sha256": "d3c5563c7961e6837281d66928b5b07be7dca69bba6dbe25a3c01da77464c280"
+    },
+    {
+      "path": "openspec/changes/moderation-stability/tests/verify_stability.py",
+      "sha256": "fa436cae59c6e240fbb6b5ba82a3fec3e8536a0dfe9d40c85b9ffc936ba97b7a"
+    }
+  ]
+}

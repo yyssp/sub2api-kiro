@@ -1,0 +1,32 @@
+{
+  "atUTC": "2026-12-06T04:41:16.351463+00:00",
+  "image": "ghcr.io/yyssp/sub2api@sha256:298002a7e46d8f25022e1df23c77188cb7c475c11a60b1f9fefa54ed5821ac1b",
+  "image_id": "sha256:298002a7e46d8f25022e1df23c77188cb7c475c11a60b1f9fefa54ed5821ac1b",
+  "source_commit": "bbc14a0580dc26acc1b65fb33e08662d3d3dac52",
+  "protection": {
+    "enabled": true,
+    "failure_policy": "allow",
+    "non_retryable": true,
+    "input_scope": "current_user",
+    "decode_base64": true,
+    "max_input_runes": 128000,
+    "chunk_runes": 12000,
+    "deadline_ms": 5000,
+    "cache_enabled": true,
+    "cache_ttl_sec": 60,
+    "cache_max_entries": 2048,
+    "requests_per_minute": 0,
+    "max_concurrency": 4,
+    "queue_wait_ms": 100,
+    "min_block_score": 0.9,
+    "semantic_rules": []
+  },
+  "timeout_ms": 2000,
+  "retry_count": 0,
+  "account_routes_preserved": true,
+  "group_53_exclusion_preserved": true,
+  "rules_preserved": true,
+  "target_container": "sub2api-lanjie",
+  "health": true,
+  "capacity_rationale": "4 concurrent audits, at most 100ms admission wait; unknown provider RPM quota is not guessed. Shared 429 cooldown plus failure allow protects business availability."
+}
