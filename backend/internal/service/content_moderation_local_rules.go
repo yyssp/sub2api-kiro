@@ -954,7 +954,10 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 		result.fail(fmt.Errorf("单个来源的语句或段落超过%d个", maxLocalRuleMatches))
 		return
 	}
+unitsLoop:
 	for _, unit := range units {
+		unitBudget := min(maxLocalRuleScanBytes, max(64*1024, 64*(unit.end-unit.start)))
+		budget = &unitBudget
 		text := src.text[unit.start:unit.end]
 		// Reuse a folded view for every condition in this unit. In particular,
 		// absent literal prefixes in exceptions must not force repeated RE2 scans.
@@ -998,7 +1001,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 			spans, err := spansFor(c)
 			if err != nil {
 				result.fail(err)
-				return
+				continue unitsLoop
 			}
 			exceptions = append(exceptions, spans...)
 		}
@@ -1007,7 +1010,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 			spans, err := spansFor(c)
 			if err != nil {
 				result.fail(err)
-				return
+				continue unitsLoop
 			}
 			negative = append(negative, spans...)
 		}
@@ -1021,13 +1024,19 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 		}
 		events := []localEvent{}
 		for group, c := range cr.conditions {
+			savedBudget := budget
+			branchBudget := *budget
+			if rule.Match == "any" {
+				budget = &branchBudget
+			}
 			spans, err := spansFor(c)
+			budget = savedBudget
 			if err != nil {
 				result.fail(err)
 				if rule.Match == "any" {
 					continue
 				}
-				return
+				continue unitsLoop
 			}
 			for _, span := range spans {
 				if localCovered(span, exceptions) {
@@ -1044,7 +1053,7 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 			}
 			if rule.Match != "any" && len(events) > maxLocalRuleMatches {
 				result.fail(fmt.Errorf("单条规则的命中超过%d处", maxLocalRuleMatches))
-				return
+				continue unitsLoop
 			}
 		}
 		sort.Slice(events, func(i, j int) bool {
