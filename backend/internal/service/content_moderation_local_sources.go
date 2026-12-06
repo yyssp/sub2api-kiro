@@ -27,6 +27,7 @@ type localRuleSourceCollector struct {
 	bytes        int
 	limited      bool
 	itemsLimited bool
+	unresolved   bool
 	visited      int
 }
 
@@ -102,6 +103,9 @@ func extractLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 	}
 	if c.limited || c.itemsLimited {
 		c.sources = append(c.sources, localRuleSource{scope: "limit_exceeded", messageIndex: -1})
+	}
+	if c.unresolved {
+		c.sources = append(c.sources, localRuleSource{scope: "limit_exceeded", messageIndex: -1, text: "unresolved_item_reference"})
 	}
 	return c.sources
 }
@@ -376,8 +380,20 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		return
 	}
 	current := -1
+	lastReference := -1
 	if c.wantsUsers() {
+		for i, item := range items {
+			if localSourceString(localSourceGet(item, "type")) == "item_reference" {
+				lastReference = i
+				c.unresolved = true
+			}
+		}
 		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
+			if i <= lastReference {
+				// A reference may hide a newer real user task. Without resolving
+				// it, an earlier task cannot be called the current task.
+				break
+			}
 			if content, user := localResponseUserContent(items[i]); user && c.hasText(content, 0) {
 				current = i
 				break
@@ -389,6 +405,9 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 			return
 		}
 		if content, user := localResponseUserContent(item); user {
+			if lastReference >= 0 && current < 0 {
+				continue
+			}
 			c.addText(c.userScope(index, current), index, content)
 			continue
 		}

@@ -259,6 +259,11 @@ func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
 	switch root.Get("type").String() {
 	case "input_audio", "audio", "input_file", "file", "document", "video", "video_url":
 		return true
+	case "tool_use", "server_tool_use", "function_call", "custom_tool_call", "tool_call", "mcp_call", "mcp_tool_call":
+		// Tool arguments are application data, even when they contain fields
+		// named input/content or values such as type=file. They are not media
+		// content blocks. Actual tool-result attachments are visited below.
+		return false
 	}
 	for _, field := range []string{"inlineData", "inline_data", "fileData", "file_data"} {
 		media := root.Get(field)
@@ -273,7 +278,13 @@ func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
 			return true
 		}
 	}
-	for _, key := range []string{"messages", "input", "response", "content", "contents", "parts", "output", "traces", "items"} {
+	keys := []string{"content", "parts", "items", "functionResponse.parts", "function_response.parts"}
+	if depth == 0 {
+		// Envelope fields are only meaningful at the request boundary. Never
+		// follow arbitrary nested input/output/response objects in tool data.
+		keys = []string{"messages", "input", "response.input", "content", "contents", "parts", "output", "traces", "items", "system", "systemInstruction", "system_instruction"}
+	}
+	for _, key := range keys {
 		if child := root.Get(key); child.Exists() && moderationUnsupportedMedia(child, depth+1) {
 			return true
 		}
@@ -302,6 +313,9 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 	parts, decoded, runes := []string{}, 0, 0
 	for _, source := range sources {
 		if source.scope == "limit_exceeded" {
+			if source.text == "unresolved_item_reference" {
+				return ContentModerationInput{}, decoded, errors.New("unresolved_item_reference")
+			}
 			return ContentModerationInput{}, decoded, errors.New("source_extraction_limit")
 		}
 		text := source.text

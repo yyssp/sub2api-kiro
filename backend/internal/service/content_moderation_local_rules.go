@@ -692,7 +692,11 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 	}
 	for _, src := range sources {
 		if src.scope == "limit_exceeded" {
-			result.fail(fmt.Errorf("本地规则输入超过4MiB、4096个来源或结构遍历上限"))
+			if src.text == "unresolved_item_reference" {
+				result.fail(fmt.Errorf("本地规则输入包含未解析引用，无法确认完整任务身份"))
+			} else {
+				result.fail(fmt.Errorf("本地规则输入超过4MiB、4096个来源或结构遍历上限"))
+			}
 			blockingIncomplete = blockingIncomplete || e.hasBlocking()
 			continue
 		}
@@ -902,6 +906,9 @@ func localCurrentUserGate(conditions []localCondition, sources []localRuleSource
 	var task strings.Builder
 	for _, source := range sources {
 		if source.scope == "limit_exceeded" {
+			if source.text == "unresolved_item_reference" {
+				return false, fmt.Errorf("当前用户任务包含未解析引用")
+			}
 			return false, fmt.Errorf("当前用户前置条件输入超过处理上限")
 		}
 		if source.scope != "current_user" {
