@@ -119,6 +119,7 @@ type localCondition struct {
 	definition      LocalTextCondition
 	regex           *regexp.Regexp
 	overlap         *regexp.Regexp
+	prunedOverlap   *regexp.Regexp
 	maxBytes        int
 	overlapMaxBytes int
 	required        []string
@@ -199,9 +200,31 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	if err != nil {
 		return localCondition{}, err
 	}
+	var prunedOverlap *regexp.Regexp
+	if localRegexContainsBeginText(tree) {
+		// A whole-source negative check can prove that every remaining branch
+		// is absent, even when its maximum width is unbounded. It retains
+		// original coordinates for all other zero-width guards.
+		prunedOverlap, err = regexp.Compile(overlapTree.String())
+		if err != nil {
+			return localCondition{}, err
+		}
+	}
 	required := localRequiredLiterals(tree)
 	initialLiteral, initialFold := localRegexInitialLiteral(program)
-	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold}, nil
+	return localCondition{definition: c, regex: re, overlap: overlap, prunedOverlap: prunedOverlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold}, nil
+}
+
+func localRegexContainsBeginText(tree *syntax.Regexp) bool {
+	if tree.Op == syntax.OpBeginText {
+		return true
+	}
+	for _, child := range tree.Sub {
+		if localRegexContainsBeginText(child) {
+			return true
+		}
+	}
+	return false
 }
 
 func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
@@ -975,6 +998,13 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 	if c.absoluteStart {
 		// No later starting position can match. Preserve the regex's default
 		// branch/greediness semantics; do not switch to Longest matching.
+		return sortLocalSpans(out), inspectionError
+	}
+	// This extra whole-source scan runs once only for a condition with pruned
+	// absolute branches. A negative result completes overlap enumeration, but
+	// cannot erase an earlier seed-count error. A positive result is inconclusive
+	// and leaves the original overlap work allowance untouched.
+	if len(matches) > 0 && c.prunedOverlap != nil && !c.prunedOverlap.MatchString(text) {
 		return sortLocalSpans(out), inspectionError
 	}
 	probeNext := 0
