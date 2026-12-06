@@ -205,8 +205,8 @@ func (c *localRuleSourceCollector) addText(scope string, index int, value gjson.
 	}
 	c.inspectMedia(value, scope == "tool_results")
 	var builder strings.Builder
-	c.appendText(&builder, value, 0)
-	if builder.Len() == 0 && (scope == "current_user" || scope == "user_history") && c.hasText(value, 0) {
+	hasTask := c.appendText(&builder, value, 0)
+	if builder.Len() == 0 && (scope == "current_user" || scope == "user_history") && hasTask {
 		c.addTaskBoundary(scope, index)
 		return
 	}
@@ -239,26 +239,45 @@ func (c *localRuleSourceCollector) appendString(builder *strings.Builder, value 
 	}
 	_, _ = builder.WriteString(text)
 }
-func (c *localRuleSourceCollector) appendText(builder *strings.Builder, value gjson.Result, depth int) {
+
+// Return task identity during the existing extraction walk. A second hasText
+// walk over empty text plus media would consume the structural allowance again
+// and could erase later independent sources that the deployed engine handled.
+func (c *localRuleSourceCollector) appendText(builder *strings.Builder, value gjson.Result, depth int) bool {
 	if c.limited || !value.Exists() || !c.visit(depth) {
-		return
+		return false
 	}
+	hasTask := false
 	switch {
 	case value.Type == gjson.String:
 		c.appendString(builder, value)
+		hasTask = localSourceHasText(value.Raw)
 	case value.IsArray():
-		localSourceEach(value, func(item gjson.Result) bool { c.appendText(builder, item, depth+1); return !c.limited })
+		localSourceEach(value, func(item gjson.Result) bool {
+			// Always visit the item; an earlier boundary must not short-circuit
+			// extraction of subsequent ordinary text in the same source.
+			itemHasTask := c.appendText(builder, item, depth+1)
+			hasTask = hasTask || itemHasTask
+			return !c.limited
+		})
 	case value.IsObject():
-		switch localSourceString(localSourceGet(value, "type")) {
+		kind := localSourceString(localSourceGet(value, "type"))
+		if localMediaContentType(kind) {
+			return true
+		}
+		switch kind {
 		case "", "text", "input_text", "output_text", "message":
 			if text := localSourceGet(value, "text"); text.Type == gjson.String {
 				c.appendString(builder, text)
+				hasTask = localSourceHasText(text.Raw)
 			}
 			if content := localSourceGet(value, "content"); content.Exists() {
-				c.appendText(builder, content, depth+1)
+				contentHasTask := c.appendText(builder, content, depth+1)
+				hasTask = hasTask || contentHasTask
 			}
 		}
 	}
+	return hasTask
 }
 func (c *localRuleSourceCollector) hasText(value gjson.Result, depth int) bool {
 	if c.limited || !value.Exists() || !c.visit(depth) {

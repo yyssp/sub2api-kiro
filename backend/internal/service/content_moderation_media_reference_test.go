@@ -1468,3 +1468,85 @@ func TestLocalRulesResponsesTaskDiscoveryPreservesDeployedNodeCapacity(t *testin
 		require.NotEmpty(t, result.Error)
 	}
 }
+
+func TestLocalRulesMediaBoundaryDoesNotRescanHistoricalStructure(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		content := make([]any, 17000, 17001)
+		for i := range content {
+			content[i] = map[string]string{"type": "input_text", "text": ""}
+		}
+		content = append(content, map[string]string{"type": "input_image", "image_url": "https://invalid.example/image.png"})
+		items := []any{map[string]any{"role": "user", "content": content}, map[string]string{"role": "user", "content": "HISTORY_PROOF"}, map[string]string{"role": "user", "content": "Explain indexes."}}
+		body := map[string]any{"input": items}
+		if protocol == ContentModerationProtocolOpenAICodexMemory {
+			body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+		}
+		wire, _ := json.Marshal(body)
+		rule := LocalContentRule{ID: "history-proof", Name: "history-proof", Action: "block", Scopes: []string{"user_history"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "HISTORY_PROOF"}}}
+		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		v := engine.evaluateInput(protocol, wire)
+		require.True(t, v.Blocked, protocol)
+		require.Empty(t, v.Error)
+		require.Equal(t, 1, v.Hits[0].MessageIndex)
+		for _, enabled := range []bool{false, true} {
+			for _, failure := range []string{"allow", "block"} {
+				cfg := protectedTestConfig()
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = enabled
+				cfg.Protection.FailurePolicy = failure
+				cfg.LocalRules = []LocalContentRule{rule}
+				svc := localRulesService(t, cfg)
+				input := ContentModerationCheckInput{UserID: 17, Protocol: protocol, Body: wire}
+				session := svc.KeywordSessionPolicy(context.Background(), input)
+				require.True(t, session.WouldBlock)
+				for _, cached := range []bool{false, true} {
+					if cached {
+						input.KeywordScan = session.Scan
+					}
+					d, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.True(t, d.Blocked)
+					require.True(t, d.Flagged)
+				}
+			}
+		}
+	}
+}
+
+func TestModerationLargeMediaOnlyTaskRetainsVisualAudit(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		content := make([]any, 12000, 12001)
+		for i := range content {
+			content[i] = map[string]string{"type": "input_text", "text": ""}
+		}
+		content = append(content, map[string]string{"type": "input_image", "image_url": "https://invalid.example/current.png"})
+		items := []any{map[string]string{"role": "user", "content": "HISTORICAL_CANARY"}, map[string]any{"role": "user", "content": content}}
+		body := map[string]any{"input": items}
+		if protocol == ContentModerationProtocolOpenAICodexMemory {
+			body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+		}
+		wire, _ := json.Marshal(body)
+		for _, failure := range []string{"allow", "block"} {
+			cfg := protectedTestConfig()
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeAPIOnly
+			cfg.Protection.InputScope = "current_user"
+			cfg.Protection.FailurePolicy = failure
+			var calls atomic.Int32
+			svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+				payload, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Contains(t, string(payload), "https://invalid.example/current.png")
+				require.NotContains(t, string(payload), "HISTORICAL_CANARY")
+				calls.Add(1)
+				writeProtectionScores(w, false)
+			})
+			d, err := svc.Check(context.Background(), ContentModerationCheckInput{UserID: 17, Protocol: protocol, Body: wire})
+			require.NoError(t, err)
+			require.False(t, d.Blocked)
+			require.False(t, d.Flagged)
+			require.NotEqual(t, ContentModerationActionError, d.Action)
+			require.Equal(t, int32(1), calls.Load())
+		}
+	}
+}
