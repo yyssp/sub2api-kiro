@@ -239,33 +239,57 @@ func moderationBase64Byte(b byte) bool {
 	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || strings.ContainsRune("+/=_-", rune(b))
 }
 
-// Text moderation cannot establish safety for attached audio, video or files.
-// Inspect only content-bearing request fields, never strings inside tool schemas.
-func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
-	if depth > 32 {
-		return true
+// Media inspection uses the same selected task sources as text extraction.
+// Local lexical rules intentionally keep their existing text-only contract.
+type moderationMediaInspection struct {
+	unsupported bool
+	images      []string
+	nodes       int
+}
+
+func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolResults bool) {
+	if !root.Exists() {
+		return
+	}
+	m.nodes++
+	if depth > maxLocalRuleTextDepth || m.nodes > maxLocalRuleTextNodes {
+		m.unsupported = true
+		return
 	}
 	if root.IsArray() {
-		unsupported := false
 		root.ForEach(func(_, child gjson.Result) bool {
-			unsupported = moderationUnsupportedMedia(child, depth+1)
-			return !unsupported
+			m.inspect(child, depth+1, toolResults)
+			return m.nodes <= maxLocalRuleTextNodes
 		})
-		return unsupported
+		return
 	}
 	if !root.IsObject() {
-		return false
+		return
 	}
 	kind := root.Get("type").String()
-	if localMediaContentType(kind) && kind != "image" && kind != "image_url" && kind != "input_image" {
-		return true
-	}
 	switch kind {
 	case "tool_use", "server_tool_use", "function_call", "custom_tool_call", "tool_call", "mcp_call", "mcp_tool_call":
-		// Tool arguments are application data, even when they contain fields
-		// named input/content or values such as type=file. They are not media
-		// content blocks. Actual tool-result attachments are visited below.
-		return false
+		return
+	case "tool_result":
+		if !toolResults {
+			return
+		}
+	}
+	if localMediaContentType(kind) {
+		if kind != "image" && kind != "image_url" && kind != "input_image" {
+			m.unsupported = true
+			return
+		}
+		if len(m.images) <= 16 {
+			before := len(m.images)
+			var ignored []string
+			moderationTextCollector{}.collectContentValue(root, &ignored, &m.images)
+			if len(m.images) == before {
+				m.unsupported = true
+			}
+			m.images = normalizeModerationImages(m.images)
+		}
+		return
 	}
 	for _, field := range []string{"inlineData", "inline_data", "fileData", "file_data"} {
 		media := root.Get(field)
@@ -277,27 +301,35 @@ func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
 			mime = media.Get("mime_type").String()
 		}
 		if !strings.HasPrefix(strings.ToLower(mime), "image/") {
-			return true
+			m.unsupported = true
+			continue
 		}
+		if len(m.images) > 16 {
+			continue
+		}
+		before := len(m.images)
+		if data := media.Get("data").String(); data != "" {
+			addModerationImageData(&m.images, mime, data)
+		} else {
+			uri := media.Get("fileUri").String()
+			if uri == "" {
+				uri = media.Get("file_uri").String()
+			}
+			addModerationImage(&m.images, uri)
+		}
+		if len(m.images) == before {
+			m.unsupported = true
+		}
+		m.images = normalizeModerationImages(m.images)
 	}
-	keys := []string{"content", "parts", "items", "functionResponse.parts", "function_response.parts"}
-	switch root.Get("type").String() {
+	keys := []string{"content", "parts"}
+	switch kind {
 	case "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output":
-		// Structured results can carry real content blocks. Invocation input
-		// remains excluded; an output string is never parsed as JSON media.
 		keys = append(keys, "output")
 	}
-	if depth == 0 {
-		// Envelope fields are only meaningful at the request boundary. Never
-		// follow arbitrary nested input/output/response objects in tool data.
-		keys = []string{"messages", "input", "response.input", "content", "contents", "parts", "output", "traces", "items", "system", "systemInstruction", "system_instruction"}
-	}
 	for _, key := range keys {
-		if child := root.Get(key); child.Exists() && moderationUnsupportedMedia(child, depth+1) {
-			return true
-		}
+		m.inspect(root.Get(key), depth+1, toolResults)
 	}
-	return false
 }
 
 func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentModerationConfig) (ContentModerationInput, int, error) {
@@ -307,9 +339,6 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 	if !utf8.Valid(input.Body) || !gjson.ValidBytes(input.Body) {
 		return ContentModerationInput{}, 0, errors.New("invalid_input_json")
 	}
-	if moderationUnsupportedMedia(gjson.ParseBytes(input.Body), 0) {
-		return ContentModerationInput{}, 0, errors.New("unsupported_media_input")
-	}
 	scopes := map[string]bool{"current_user": true}
 	if cfg.Protection.InputScope != "current_user" {
 		scopes["system"], scopes["user_history"] = true, true
@@ -317,7 +346,11 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 	if cfg.Protection.InputScope == "with_tools" {
 		scopes["tool_results"] = true
 	}
-	sources := extractLocalRuleSourcesForScopes(input.Protocol, input.Body, scopes)
+	media := &moderationMediaInspection{}
+	sources := collectLocalRuleSourcesForScopes(input.Protocol, input.Body, scopes, media)
+	if media.unsupported {
+		return ContentModerationInput{}, 0, errors.New("unsupported_media_input")
+	}
 	parts, decoded, runes := []string{}, 0, 0
 	for _, source := range sources {
 		if source.scope == "limit_exceeded" {
@@ -347,10 +380,11 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		parts = append(parts, labelled)
 	}
 	legacy := extractContentModerationInput(input.Protocol, input.Body, false)
-	if len(legacy.Images) > 16 {
+	images := normalizeModerationImages(media.images)
+	if len(images) > 16 {
 		return ContentModerationInput{}, decoded, errors.New("image_inspection_limit")
 	}
-	if cfg.Engine == ContentModerationEngineTypeSafe && len(legacy.Images) > 0 {
+	if cfg.Engine == ContentModerationEngineTypeSafe && len(images) > 0 {
 		return ContentModerationInput{}, decoded, errors.New("audit_engine_does_not_inspect_images")
 	}
 	// Non-conversation endpoints (image prompts, System One, etc.) still carry
@@ -366,7 +400,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		}
 		parts = append(parts, text)
 	}
-	result := ContentModerationInput{Text: strings.Join(parts, "\n\n"), Images: legacy.Images}
+	result := ContentModerationInput{Text: strings.Join(parts, "\n\n"), Images: images}
 	if result.IsEmpty() {
 		return ContentModerationInput{}, decoded, errors.New("no_inspectable_input")
 	}

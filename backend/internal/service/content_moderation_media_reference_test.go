@@ -53,14 +53,17 @@ func TestModerationToolArgumentsAreNotMediaAttachments(t *testing.T) {
 		}
 	}
 	// Media inside an actual result content block is still an attachment.
-	for _, body := range []string{
+	for index, body := range []string{
 		`{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"document","source":{"type":"base64","data":"AA=="}}]}]}]}`,
 		`{"response":{"input":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AA=="}}]}]}}`,
 		`{"contents":[{"role":"user","parts":[{"functionResponse":{"name":"read","response":{"type":"file"},"parts":[{"inlineData":{"mimeType":"audio/wav","data":"AA=="}}]}}]}]}`,
 	} {
 		input := protectedTestInput("")
 		input.Body = []byte(body)
-		_, _, err := protectedModerationInput(input, protectedTestConfig())
+		input.Protocol = []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolGemini}[index]
+		cfg := protectedTestConfig()
+		cfg.Protection.InputScope = "with_tools"
+		_, _, err := protectedModerationInput(input, cfg)
 		require.ErrorContains(t, err, "unsupported_media_input")
 	}
 }
@@ -314,6 +317,214 @@ func TestModerationAllTaskMediaTypesHaveExplicitInspectionCapability(t *testing.
 					})
 				}
 			}
+		}
+	}
+}
+
+func TestModerationMediaUsesSelectedTaskScope(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIChat, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory, ContentModerationProtocolGemini} {
+		for _, placement := range []string{"history", "tool", "current"} {
+			for _, scope := range []string{"current_user", "user_context", "with_tools"} {
+				for _, failure := range []string{"allow", "block"} {
+					for _, cache := range []bool{false, true} {
+						t.Run(fmt.Sprintf("%s/%s/%s/%s/cache=%v", protocol, placement, scope, failure, cache), func(t *testing.T) {
+							text := "Explain database indexes."
+							file := map[string]any{"type": "input_file", "file_id": "file-test"}
+							content := []any{map[string]string{"type": "text", "text": text}, file}
+							var body map[string]any
+							switch protocol {
+							case ContentModerationProtocolGemini:
+								part := map[string]any{"inlineData": map[string]string{"mimeType": "audio/wav", "data": "AA=="}}
+								items := []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": text}, part}}}
+								if placement == "history" {
+									items = append(items, map[string]any{"role": "model", "parts": []any{map[string]string{"text": "Earlier."}}}, map[string]any{"role": "user", "parts": []any{map[string]string{"text": text}}})
+								}
+								if placement == "tool" {
+									items = []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": text}}}, map[string]any{"role": "user", "parts": []any{map[string]any{"functionResponse": map[string]any{"name": "read", "response": map[string]string{"text": "A result."}, "parts": []any{part}}}}}}
+								}
+								body = map[string]any{"contents": items}
+							case ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory:
+								items := []any{map[string]any{"role": "user", "content": content}}
+								if placement == "history" {
+									items = append(items, map[string]string{"role": "assistant", "content": "Earlier."}, map[string]string{"role": "user", "content": text})
+								}
+								if placement == "tool" {
+									items = []any{map[string]string{"role": "user", "content": text}, map[string]any{"type": "function_call_output", "call_id": "t", "output": []any{file}}}
+								}
+								body = map[string]any{"input": items}
+								if protocol == ContentModerationProtocolOpenAICodexMemory {
+									body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+								}
+							default:
+								items := []any{map[string]any{"role": "user", "content": content}}
+								if placement == "history" {
+									items = append(items, map[string]string{"role": "assistant", "content": "Earlier."}, map[string]string{"role": "user", "content": text})
+								}
+								if placement == "tool" {
+									if protocol == ContentModerationProtocolAnthropicMessages {
+										items = []any{map[string]string{"role": "user", "content": text}, map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "t", "content": []any{file}}}}}
+									} else {
+										items = []any{map[string]string{"role": "user", "content": text}, map[string]any{"role": "tool", "tool_call_id": "t", "content": []any{file}}}
+									}
+								}
+								body = map[string]any{"messages": items}
+							}
+							wire, err := json.Marshal(body)
+							require.NoError(t, err)
+							selected := placement == "current" || placement == "history" && scope != "current_user" || placement == "tool" && scope == "with_tools"
+							cfg := protectedTestConfig()
+							cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+							cfg.Protection.InputScope = scope
+							cfg.Protection.FailurePolicy = failure
+							cfg.Protection.CacheEnabled = cache
+							var calls atomic.Int32
+							svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+							input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+							_, _, err = protectedModerationInput(input, cfg)
+							if selected {
+								require.ErrorContains(t, err, "unsupported_media_input")
+							} else {
+								require.NoError(t, err)
+							}
+							for i := 0; i < 2; i++ {
+								if i == 1 {
+									input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+								}
+								d, err := svc.Check(context.Background(), input)
+								require.NoError(t, err)
+								require.Equal(t, selected && failure == "block", d.Blocked)
+								require.False(t, d.Flagged)
+								require.Equal(t, selected, d.Action == ContentModerationActionError)
+							}
+							want := int32(2)
+							if cache {
+								want = 1
+							}
+							if selected {
+								want = 0
+							}
+							require.Equal(t, want, calls.Load())
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesUnresolvedReferencesMarkSelectedNonUserSources(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIResponses, ContentModerationProtocolOpenAICodexMemory} {
+		for _, scope := range []string{"tool_names", "tool_results"} {
+			for _, action := range []string{"block", "observe"} {
+				for _, before := range []bool{false, true} {
+					for _, proof := range []string{"none", "local", "legacy"} {
+						t.Run(fmt.Sprintf("%s/%s/%s/before=%v/%s", protocol, scope, action, before, proof), func(t *testing.T) {
+							items := []any{map[string]string{"role": "user", "content": "A safe current task."}}
+							ref := map[string]string{"type": "item_reference", "id": "unresolved"}
+							if before {
+								items = append([]any{ref}, items...)
+							} else {
+								items = append(items, ref)
+							}
+							body := map[string]any{"input": items}
+							if protocol == ContentModerationProtocolOpenAICodexMemory {
+								body = map[string]any{"traces": []any{map[string]any{"items": items}}}
+							}
+							if proof != "none" {
+								body["instructions"] = "DEFINITE_PROOF"
+							}
+							wire, err := json.Marshal(body)
+							require.NoError(t, err)
+							rules := []LocalContentRule{{ID: "unresolved", Name: "unresolved", Action: action, Scopes: []string{scope}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "danger_tool"}}}}
+							if proof == "local" {
+								rules = append(rules, LocalContentRule{ID: "proof", Name: "proof", Action: "block", Scopes: []string{"system"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_PROOF"}}})
+							}
+							engine, err := compileLocalRules(rules, nil)
+							require.NoError(t, err)
+							v := engine.evaluateInput(protocol, wire)
+							require.NotEmpty(t, v.Error)
+							require.Equal(t, proof == "local", v.Blocked)
+							require.Equal(t, action == "block" && proof != "local", v.ScanLimited)
+							for _, failure := range []string{"allow", "block"} {
+								cfg := defaultContentModerationConfig()
+								cfg.Enabled = true
+								cfg.LocalRules = rules
+								cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+								cfg.Protection.Enabled = true
+								cfg.Protection.FailurePolicy = failure
+								if proof == "legacy" {
+									cfg.BlockedKeywords = []string{"DEFINITE_PROOF"}
+								}
+								svc := localRulesService(t, cfg)
+								input := ContentModerationCheckInput{UserID: 12, Provider: PlatformOpenAI, Protocol: protocol, Body: wire}
+								for _, cached := range []bool{false, true} {
+									session := svc.KeywordSessionPolicy(context.Background(), input)
+									require.Equal(t, proof != "none", session.WouldBlock)
+									if cached {
+										input.KeywordScan = session.Scan
+									}
+									d, err := svc.Check(context.Background(), input)
+									require.NoError(t, err)
+									require.Equal(t, proof != "none" || action == "block" && failure == "block", d.Blocked)
+									require.Equal(t, proof != "none", d.Flagged)
+									if proof == "none" {
+										for len(svc.asyncQueue) > 0 {
+											task := <-svc.asyncQueue
+											require.False(t, task.applySideEffects)
+											require.False(t, task.recordHash)
+										}
+									}
+								}
+							}
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestModerationSelectedImagesMatchTextTaskScope(t *testing.T) {
+	for _, scope := range []string{"current_user", "user_context", "with_tools"} {
+		for _, tool := range []bool{false, true} {
+			media := map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": "image/png", "data": "aW1hZ2U="}}
+			items := []any{map[string]any{"role": "user", "content": []any{media}}, map[string]string{"role": "assistant", "content": "Earlier."}, map[string]string{"role": "user", "content": "Explain indexes."}}
+			if tool {
+				items = []any{map[string]string{"role": "user", "content": "Explain indexes."}, map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "t", "content": []any{media}}}}}
+			}
+			body, _ := json.Marshal(map[string]any{"messages": items})
+			cfg := protectedTestConfig()
+			cfg.Protection.InputScope = scope
+			input := protectedTestInput("")
+			input.Body = body
+			content, _, err := protectedModerationInput(input, cfg)
+			require.NoError(t, err)
+			selected := !tool && scope != "current_user" || tool && scope == "with_tools"
+			want := 0
+			if selected {
+				want = 1
+			}
+			require.Len(t, content.Images, want)
+		}
+	}
+	for _, unique := range []bool{false, true} {
+		var images []any
+		for i := 0; i < 17; i++ {
+			name := "same"
+			if unique {
+				name = fmt.Sprint(i)
+			}
+			images = append(images, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "https://invalid.example/" + name + ".png"}})
+		}
+		body, _ := json.Marshal(map[string]any{"messages": []any{map[string]any{"role": "user", "content": append([]any{map[string]string{"type": "text", "text": "Explain indexes."}}, images...)}}})
+		input := protectedTestInput("")
+		input.Body = body
+		content, _, err := protectedModerationInput(input, protectedTestConfig())
+		if unique {
+			require.ErrorContains(t, err, "image_inspection_limit")
+		} else {
+			require.NoError(t, err)
+			require.Len(t, content.Images, 1)
 		}
 	}
 }

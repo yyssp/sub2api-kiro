@@ -29,6 +29,7 @@ type localRuleSourceCollector struct {
 	itemsLimited bool
 	unresolved   bool
 	visited      int
+	media        *moderationMediaInspection
 }
 
 func extractLocalRuleSources(protocol string, body []byte) []localRuleSource {
@@ -38,6 +39,10 @@ func extractLocalRuleSources(protocol string, body []byte) []localRuleSource {
 // A nil selection preserves the all-source contract. Unselected values stay in
 // their original JSON representation, including escaped strings.
 func extractLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[string]bool) []localRuleSource {
+	return collectLocalRuleSourcesForScopes(protocol, body, scopes, nil)
+}
+
+func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[string]bool, media *moderationMediaInspection) []localRuleSource {
 	if scopes != nil && !scopes["system"] && !scopes["current_user"] && !scopes["user_history"] && !scopes["tool_results"] && !scopes["tool_names"] {
 		return nil
 	}
@@ -45,7 +50,7 @@ func extractLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 		return nil
 	}
 	root := gjson.ParseBytes(body)
-	c := &localRuleSourceCollector{scopes: scopes}
+	c := &localRuleSourceCollector{scopes: scopes, media: media}
 	switch protocol {
 	case ContentModerationProtocolAnthropicMessages:
 		c.fieldText("system", -1, root, "system")
@@ -87,6 +92,9 @@ func extractLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 		c.gemini(root)
 	case ContentModerationProtocolOpenAIImages:
 		c.fieldText("current_user", 0, root, "prompt")
+		if c.accepts("current_user") {
+			c.inspectMedia(localSourceGet(root, "images"), false)
+		}
 	default:
 		switch {
 		case localSourceGet(root, "messages").IsArray():
@@ -170,6 +178,7 @@ func (c *localRuleSourceCollector) addText(scope string, index int, value gjson.
 	if !c.accepts(scope) {
 		return
 	}
+	c.inspectMedia(value, scope == "tool_results")
 	var builder strings.Builder
 	c.appendText(&builder, value, 0)
 	if builder.Len() == 0 && (scope == "current_user" || scope == "user_history") && c.hasText(value, 0) {
@@ -177,6 +186,12 @@ func (c *localRuleSourceCollector) addText(scope string, index int, value gjson.
 		return
 	}
 	c.add(scope, index, builder.String())
+}
+
+func (c *localRuleSourceCollector) inspectMedia(value gjson.Result, toolResults bool) {
+	if c.media != nil {
+		c.media.inspect(value, 1, toolResults)
+	}
 }
 func (c *localRuleSourceCollector) appendString(builder *strings.Builder, value gjson.Result) {
 	if c.limited {
@@ -347,6 +362,7 @@ func (c *localRuleSourceCollector) contentToolResults(content gjson.Result, inde
 			return false
 		}
 		if localSourceString(localSourceGet(block, "type")) == "tool_result" {
+			c.inspectMedia(localSourceGet(block, "content"), true)
 			c.appendText(&builder, localSourceGet(block, "content"), 0)
 		}
 		return !c.limited
@@ -393,12 +409,12 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 	}
 	current := -1
 	lastReference := -1
-	if c.wantsUsers() {
-		for i, item := range items {
-			if localSourceString(localSourceGet(item, "type")) == "item_reference" {
-				lastReference = i
-			}
+	for i, item := range items {
+		if localSourceString(localSourceGet(item, "type")) == "item_reference" {
+			lastReference = i
 		}
+	}
+	if c.wantsUsers() {
 		for i := len(items) - 1; i >= 0 && !c.limited; i-- {
 			if i <= lastReference {
 				// A reference may hide a newer real user task. Without resolving
@@ -413,8 +429,10 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		// A later explicit user task is authoritative for current_user alone.
 		// The earlier reference still makes user_history incomplete. A trailing
 		// reference may itself be the current task, so never borrow its prefix.
-		c.unresolved = c.unresolved || lastReference >= 0 && (c.accepts("user_history") || current < 0)
 	}
+	// References can hide conversation/tool items, while the explicitly
+	// supplied top-level instructions remain independently inspectable.
+	c.unresolved = c.unresolved || lastReference >= 0 && (c.accepts("user_history") || c.accepts("tool_names") || c.accepts("tool_results") || c.wantsUsers() && current < 0)
 	for index, item := range items {
 		if c.limited {
 			return
@@ -530,12 +548,18 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 				return false
 			}
 			if ordinarySelected {
+				if !localSourceGet(part, "functionResponse").Exists() && !localSourceGet(part, "function_response").Exists() {
+					c.inspectMedia(part, false)
+				}
 				mediaTask = mediaTask || localSourceGet(part, "inlineData").Exists() || localSourceGet(part, "inline_data").Exists() || localSourceGet(part, "fileData").Exists() || localSourceGet(part, "file_data").Exists()
 				c.appendText(&ordinary, localSourceGet(part, "text"), 0)
 			}
 			if resultsSelected {
+				c.inspectMedia(localSourceGet(part, "functionResponse.parts"), true)
+				c.inspectMedia(localSourceGet(part, "function_response.parts"), true)
 				for _, path := range []string{"functionResponse.response", "function_response.response"} {
 					response := localSourceGet(part, path)
+					c.inspectMedia(localSourceGet(response, "content"), true)
 					c.appendText(&results, localSourceGet(response, "content"), 0)
 					c.appendText(&results, localSourceGet(response, "text"), 0)
 				}
