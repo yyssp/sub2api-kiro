@@ -1203,10 +1203,10 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 				return fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
 			}
 			scanned += len(text)
-			remaining := maxLocalRuleScanBytes - scanned
 			var err error
-			spans, err = condition.spans(lowered, &remaining)
-			scanned = maxLocalRuleScanBytes - remaining
+			// Preserve the deployed per-condition overlap allowance. The
+			// cumulative base text scans remain bounded separately.
+			spans, err = condition.spans(lowered)
 			// Enumeration may be incomplete while its retained positive
 			// spans are complete. Finish exceptions before deciding whether
 			// any of those independent spans is a non-exempted proof.
@@ -1226,9 +1226,7 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 					return fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
 				}
 				scanned += len(text)
-				remaining := maxLocalRuleScanBytes - scanned
-				matches, err := exception.condition.spans(text, &remaining)
-				scanned = maxLocalRuleScanBytes - remaining
+				matches, err := exception.condition.spans(text)
 				if err != nil {
 					return err
 				}
@@ -1299,9 +1297,7 @@ func previewLegacyRules(engine *localRuleEngine, text string, keywords []string)
 			if !strings.EqualFold(x.keyword, keyword) {
 				continue
 			}
-			remaining := maxLocalRuleScanBytes - scanned
-			matches, err := x.condition.spans(text, &remaining)
-			scanned = maxLocalRuleScanBytes - remaining
+			matches, err := x.condition.spans(text)
 			if err != nil {
 				result.fail(err)
 				return result

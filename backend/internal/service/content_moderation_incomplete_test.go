@@ -1582,3 +1582,61 @@ func TestLocalRulesRetainsDeployedExceptionInspectionAllowance(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRulesLegacyExceptionBudgetsRemainIndependent(t *testing.T) {
+	text := "BEGIN" + strings.Repeat("a", 2300) + "END START" + strings.Repeat("b", 2300) + "STOP " + strings.Repeat("甲", 20000) + " LEGACY_RISK"
+	exceptions := []KeywordException{
+		{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "regex", Value: "BEGINa*END"}},
+		{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "regex", Value: "STARTb*STOP"}},
+	}
+	raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
+	require.NoError(t, err)
+	var policy LocalRulesPreviewInput
+	require.NoError(t, json.Unmarshal(raw, &policy))
+	sets := [][]KeywordException{exceptions[:1], exceptions[1:], exceptions, {exceptions[1], exceptions[0]}}
+	for order, set := range sets {
+		t.Run(fmt.Sprint(order), func(t *testing.T) {
+			engine, err := compileLocalRules(nil, set)
+			require.NoError(t, err)
+			engine.prepareLegacy([]string{"LEGACY_RISK"})
+			keyword, hits, err := engine.legacy(text, []string{"LEGACY_RISK"})
+			require.NoError(t, err)
+			require.Equal(t, "LEGACY_RISK", keyword)
+			require.NotEmpty(t, hits)
+			require.False(t, hits[len(hits)-1].Exempted)
+			preview, err := PreviewLocalRules(LocalRulesPreviewInput{Text: &text, BlockedKeywords: []string{"LEGACY_RISK"}, KeywordExceptions: set})
+			require.NoError(t, err)
+			require.Empty(t, preview.Error)
+			require.True(t, preview.Blocked)
+			for _, count := range []int{0, 49, 52} {
+				for _, enabled := range []bool{false, true} {
+					for _, failure := range []string{"allow", "block"} {
+						cfg := defaultContentModerationConfig()
+						cfg.Enabled = true
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+						cfg.Protection.Enabled = enabled
+						cfg.Protection.DecodeBase64 = false
+						cfg.Protection.FailurePolicy = failure
+						cfg.LocalRules = policy.LocalRules[:count]
+						cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+						cfg.KeywordExceptions = set
+						svc := localRulesService(t, cfg)
+						input := localIntegrationInput(text)
+						session := svc.KeywordSessionPolicy(context.Background(), input)
+						require.True(t, session.WouldBlock)
+						require.Empty(t, session.Scan.ScanError)
+						for _, cached := range []bool{false, true} {
+							if cached {
+								input.KeywordScan = session.Scan
+							}
+							decision, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.True(t, decision.Blocked)
+							require.True(t, decision.Flagged)
+						}
+					}
+				}
+			}
+		})
+	}
+}
