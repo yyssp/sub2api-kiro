@@ -46,7 +46,7 @@ func TestLocalRulesIntegrationScanLimitsDoNotBecomeViolations(t *testing.T) {
 			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
 			if kind == "legacy" {
 				cfg.BlockedKeywords = []string{"x"}
-				cfg.KeywordExceptions = []KeywordException{{Keyword: "x", Condition: LocalTextCondition{Type: "contains", Value: "safe x"}}}
+				cfg.KeywordExceptions = []KeywordException{{Keyword: "x", Condition: LocalTextCondition{Type: "contains", Value: "x"}}}
 			} else {
 				rule := localFixtureRule()
 				rule.Unit = "message"

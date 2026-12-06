@@ -1103,13 +1103,16 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			keywordText = extractOpenAIKeywordText(input.Protocol, input.Body)
 		}
 	}
+	var keywordDecodeError error
 	if protectedModerationEnabled(cfg) {
 		// Keyword policy keeps its original task view. Wider semantic scopes
 		// must not turn a quoted history/system token into a new raw-word ban.
 		if cfg.Protection.DecodeBase64 {
-			if view, _, _ := moderationDecodedView(keywordText); view != "" {
+			view, _, decodeErr := moderationDecodedView(keywordText)
+			if view != "" {
 				keywordText = view
 			}
+			keywordDecodeError = decodeErr
 		}
 		reusedScan = nil
 		input.KeywordScan = nil
@@ -1117,6 +1120,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	var legacyKeyword string
 	var legacyHit bool
 	var legacyScanError string
+	if keywordDecodeError != nil && cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
+		legacyScanError = keywordDecodeError.Error()
+	}
 	if cfg.Mode == ContentModerationModePreBlock && cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 		var scanError string
 		if reusedScan != nil {
@@ -1137,7 +1143,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		return decision, nil
 	}
 	// Definite local evidence takes precedence over an unrelated legacy failure.
-	if legacyScanError != "" && !input.riskControlLogOnly && protectedModerationEnabled(cfg) && cfg.Protection.FailurePolicy == "block" {
+	if legacyScanError != "" && !legacyHit && !input.riskControlLogOnly && protectedModerationEnabled(cfg) && cfg.Protection.FailurePolicy == "block" {
 		return protectionFailure(cfg, "moderation_input_incomplete"), nil
 	}
 	if !protectedModerationEnabled(cfg) && content.IsEmpty() && strings.TrimSpace(keywordText) == "" {
@@ -2159,15 +2165,20 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 	} else {
 		keywordText = extractContentModerationKeywordText(input.Protocol, input.Body)
 	}
+	var keywordDecodeError error
 	if protectedModerationEnabled(cfg) && cfg.Protection.DecodeBase64 {
-		if view, _, _ := moderationDecodedView(keywordText); view != "" {
+		view, _, decodeErr := moderationDecodedView(keywordText)
+		if view != "" {
 			keywordText = view
 		}
+		keywordDecodeError = decodeErr
 	}
 	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText)
 	scan := &ContentModerationKeywordScan{Version: version, Text: keywordText, Keyword: keyword, Hit: hit}
 	if scanErr != nil {
 		scan.ScanError = scanErr.Error()
+	} else if keywordDecodeError != nil && len(cfg.BlockedKeywords) > 0 {
+		scan.ScanError = keywordDecodeError.Error()
 	}
 	wouldBlock := hit
 	if snapshot.localRules.enabled() {

@@ -1407,3 +1407,99 @@ func TestLocalRulesLegacyPartialPositiveStillChecksCompleteExceptions(t *testing
 		}
 	}
 }
+
+func TestLocalRulesLegacyWrappedResponsesAndDecodeFailurePolicy(t *testing.T) {
+	for _, wrapped := range []bool{false, true} {
+		for _, encoded := range []bool{false, true} {
+			for _, exempt := range []bool{false, true} {
+				text := "LEGACY_RISK" + strings.Repeat("!", 24)
+				if exempt {
+					text = "safe " + text
+				}
+				if encoded {
+					text = base64.StdEncoding.EncodeToString([]byte(text))
+				}
+				body := map[string]any{"input": []any{map[string]string{"role": "user", "content": text}}}
+				if wrapped {
+					body = map[string]any{"response": body}
+				}
+				wire, err := json.Marshal(body)
+				require.NoError(t, err)
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = true
+				cfg.Protection.DecodeBase64 = true
+				cfg.Protection.FailurePolicy = "allow"
+				cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+				cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "contains", Value: "safe LEGACY_RISK"}}}
+				for _, provider := range []string{PlatformOpenAI, ""} {
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Provider: provider, Protocol: ContentModerationProtocolOpenAIResponses, Body: wire}
+					policy := svc.KeywordSessionPolicy(context.Background(), input)
+					require.Equal(t, !exempt, policy.WouldBlock)
+					for _, cached := range []bool{false, true} {
+						if cached {
+							input.KeywordScan = policy.Scan
+						}
+						decision, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.Equal(t, !exempt, decision.Blocked)
+						require.Equal(t, !exempt, decision.Flagged)
+					}
+				}
+				preview, err := PreviewLocalRules(LocalRulesPreviewInput{Protocol: ContentModerationProtocolOpenAIResponses, Body: wire, BlockedKeywords: []string{"LEGACY_RISK"}, KeywordExceptions: cfg.KeywordExceptions})
+				require.NoError(t, err)
+				if !encoded {
+					require.Equal(t, !exempt, preview.Blocked)
+				}
+			}
+		}
+	}
+	for _, observe := range []bool{false, true} {
+		for _, enabled := range []bool{false, true} {
+			for _, failure := range []string{"allow", "block"} {
+				for _, proof := range []bool{false, true} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = enabled
+					cfg.Protection.DecodeBase64 = true
+					cfg.Protection.FailurePolicy = failure
+					cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+					cfg.LocalRules = nil
+					if observe {
+						cfg.LocalRules = []LocalContentRule{{ID: "observation", Name: "observation", Action: "observe", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "OBSERVE"}}}}
+					}
+					text := strings.Repeat("A", 300*1024)
+					if proof {
+						text = "LEGACY_RISK\n" + text
+					}
+					svc := localRulesService(t, cfg)
+					input := localIntegrationInput(text)
+					policy := svc.KeywordSessionPolicy(context.Background(), input)
+					require.Equal(t, proof, policy.WouldBlock)
+					if enabled {
+						require.Contains(t, policy.Scan.ScanError, "encoded_text_limit")
+					}
+					for _, cached := range []bool{false, true} {
+						if cached {
+							input.KeywordScan = policy.Scan
+						}
+						decision, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.Equal(t, proof || enabled && failure == "block", decision.Blocked)
+						require.Equal(t, proof, decision.Flagged)
+					}
+					for len(svc.asyncQueue) > 0 {
+						task := <-svc.asyncQueue
+						if !proof {
+							require.False(t, task.applySideEffects)
+							require.False(t, task.recordHash)
+						}
+					}
+				}
+			}
+		}
+	}
+}

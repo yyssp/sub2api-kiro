@@ -56,7 +56,7 @@ func extractOpenAIKeywordText(protocol string, body []byte) string {
 		collectOpenAIToolNameTree(gjson.GetBytes(body, "tools"), &keywordParts)
 	case ContentModerationProtocolOpenAIResponses:
 		collector.addModerationText(&keywordParts, gjson.GetBytes(body, "instructions").String())
-		collectOpenAIKeywordItems(gjson.GetBytes(body, "input"), &keywordParts, &images)
+		collectOpenAIKeywordItems(responseInput(gjson.ParseBytes(body)), &keywordParts, &images)
 		collectOpenAIToolNameTree(gjson.GetBytes(body, "tools"), &keywordParts)
 	case ContentModerationProtocolOpenAICodexMemory:
 		collector.addModerationText(&keywordParts, gjson.GetBytes(body, "instructions").String())
@@ -188,7 +188,7 @@ func extractContentModerationInput(protocol string, body []byte, filterReminders
 	case ContentModerationProtocolOpenAIChat:
 		collector.collectLastRoleMessage(gjson.GetBytes(body, "messages"), "user", &parts, &images)
 	case ContentModerationProtocolOpenAIResponses:
-		collector.collectLastResponsesInput(gjson.GetBytes(body, "input"), &parts, &images)
+		collector.collectLastResponsesInput(responseInput(gjson.ParseBytes(body)), &parts, &images)
 	case ContentModerationProtocolGemini:
 		collector.collectLastGeminiContent(gjson.GetBytes(body, "contents"), &parts, &images)
 	case ContentModerationProtocolOpenAIImages:
@@ -201,7 +201,7 @@ func extractContentModerationInput(protocol string, body []byte, filterReminders
 	case ContentModerationProtocolOpenAICodexMemory:
 		collectCodexMemoryTraceInput(gjson.GetBytes(body, "traces"), &parts, &images)
 	default:
-		collector.collectLastResponsesInput(gjson.GetBytes(body, "input"), &parts, &images)
+		collector.collectLastResponsesInput(responseInput(gjson.ParseBytes(body)), &parts, &images)
 		collector.collectLastRoleMessage(gjson.GetBytes(body, "messages"), "user", &parts, &images)
 		collector.collectLastGeminiContent(gjson.GetBytes(body, "contents"), &parts, &images)
 	}
