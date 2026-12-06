@@ -2222,7 +2222,8 @@ func TestLocalRulesRawIndependenceSuffixProperty(t *testing.T) {
 				continue
 			}
 			budget := maxLocalRuleScanBytes
-			if !e.legacyRawProofIndependent("TOK", raw, span, localKeywordDecodeState{true, len(raw)}, &budget) {
+			prefixBudget := maxLocalRuleTextBytes * 8
+			if !e.legacyRawProofIndependent("TOK", raw, span, localKeywordDecodeState{true, len(raw)}, &budget, &prefixBudget) {
 				continue
 			}
 			for _, suffix := range suffixes {
@@ -2521,5 +2522,107 @@ func TestLocalRulesReverseFutureFrontierDoesNotRestartInsideRaw(t *testing.T) {
 		require.NoError(t, err)
 		budget := maxLocalRuleScanBytes
 		require.Equal(t, tc.possible, c.mayExtendOriginalPrefix(tc.raw, strings.Index(tc.raw, "TOK"), &budget), tc.pattern+"/"+tc.raw)
+	}
+}
+
+func TestLocalRulesInitialPrefixRetainsUnboundedRawProof(t *testing.T) {
+	for _, tc := range []struct{ pattern, raw string }{
+		{`SAFE LEGACY_RISK A{1000}A*`, "LEGACY_RISK " + strings.Repeat("A", 300*1024)},
+		{`SAFE` + strings.Repeat(`A{1000}`, 5) + `(?s:.*)`, strings.Repeat("A", 300*1024) + " LEGACY_RISK"},
+		{`(?i:SAFE)` + strings.Repeat(`A{1000}`, 5) + `(?s:.*)`, strings.Repeat("A", 300*1024) + " LEGACY_RISK"},
+		{`安全` + strings.Repeat(`甲{1000}`, 5) + `(?s:.*)`, strings.Repeat("甲", 100*1024) + " LEGACY_RISK"},
+	} {
+		for _, sensitive := range []bool{false, true} {
+			for _, failure := range []string{"allow", "block"} {
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = true
+				cfg.Protection.DecodeBase64 = true
+				cfg.Protection.FailurePolicy = failure
+				cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+				cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "regex", Value: tc.pattern, CaseSensitive: sensitive}}}
+				svc := localRulesService(t, cfg)
+				input := localIntegrationInput(tc.raw)
+				session := svc.KeywordSessionPolicy(context.Background(), input)
+				require.True(t, session.WouldBlock, tc.pattern)
+				for _, cached := range []bool{false, true} {
+					if cached {
+						input.KeywordScan = session.Scan
+					}
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.True(t, decision.Blocked, tc.pattern)
+					require.True(t, decision.Flagged, tc.pattern)
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesInitialPrefixFutureSuffixSoundness(t *testing.T) {
+	patterns := []string{`SAFE TOK.*END`, `(?i:K)S TOK.*END`, `K(?i:S) TOK.*END`, `\bSAFE TOK.*END`, `\ASAFE TOK.*END`, `(?:SAFE|OTHER) TOK.*END`, `SAFE(?: TOK)? END`, `S(?:A|B)FE TOK.*END`, `SAFE\z TOK`, `安全 TOK.*结束`, `😀TOK.*END`, `(?:A{8})SAFE TOK.*END`, `(?m)^SAFE TOK.*END$`}
+	raws := []string{"TOK", "SAFE TOK", "safe TOK", "ſafe TOK", "KS TOK", "Kſ TOK", "kſ TOK", "xSAFE TOK", "head\nSAFE TOK", "安全 TOK", "😀TOK", "AAAAAAAA TOK", "SAFE TOK junk", "SAFE TOK EN"}
+	suffixes := []string{"", " END", "D", "\nEND", "结束", " SAFE TOK END", " TOK END"}
+	checked := 0
+	for _, pattern := range patterns {
+		for _, sensitive := range []bool{false, true} {
+			c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern, CaseSensitive: sensitive})
+			require.NoError(t, err)
+			for _, raw := range raws {
+				start := strings.Index(raw, "TOK")
+				budget := maxLocalRuleScanBytes
+				impossible := c.initialPrefixImpossible(raw, start, &budget)
+				for _, suffix := range suffixes {
+					spans, err := c.spans(raw + suffix)
+					require.NoError(t, err)
+					for _, span := range spans {
+						if span.start <= start && span.end >= len(raw) {
+							require.False(t, impossible, "%s raw=%q suffix=%q", pattern, raw, suffix)
+						}
+					}
+					checked++
+				}
+			}
+		}
+	}
+	t.Logf("INITIAL_PREFIX_SUFFIX_CHECKS=%d", checked)
+	for _, pattern := range []string{`SAFE TOK FUTURE`, `(?i:S)AFE TOK FUTURE`, `KS TOK FUTURE`, `安全 TOK FUTURE`, `😀TOK FUTURE`} {
+		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern})
+		require.NoError(t, err)
+		for _, raw := range []string{"SAFE TOK", "ſafe TOK", "KS TOK", "安全 TOK", "😀TOK"} {
+			budget := maxLocalRuleScanBytes
+			spans, err := c.spans(raw + " FUTURE")
+			require.NoError(t, err)
+			if len(spans) != 0 {
+				possible := c.mayExtendOriginalPrefix(raw, strings.Index(raw, "TOK"), &budget)
+				require.True(t, possible, pattern+"/"+raw)
+			}
+		}
+	}
+	c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: `SAFE TOK`})
+	require.NoError(t, err)
+	budget := 0
+	require.True(t, c.mayExtendOriginalPrefix("TOK", 0, &budget))
+	budget = maxLocalRuleScanBytes
+	require.True(t, c.mayExtendOriginalPrefix("😀TOK", 1, &budget), "invalid byte boundary stays unknown")
+}
+
+func TestLocalRulesInitialPrefixCannotConsumeReverseProofAllowance(t *testing.T) {
+	c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: `SAFE` + strings.Repeat(`A{1000}`, 5) + `(?s:.*)`, CaseSensitive: true})
+	require.NoError(t, err)
+	for _, raw := range []string{"xSAFE" + strings.Repeat("A", 256) + "B" + strings.Repeat("A", 9197) + " LEGACY_RISK", "SAFE" + strings.Repeat("A", 256) + "B" + strings.Repeat("A", 9197) + " LEGACY_RISK"} {
+		start := strings.Index(raw, "LEGACY_RISK")
+		original, filtered := maxLocalRuleScanBytes, maxLocalRuleScanBytes
+		withoutFilter, withFilter := 0, maxLocalRuleTextBytes*8
+		require.False(t, c.mayExtendOriginalPrefixWithFilter(raw, start, &original, &withoutFilter))
+		require.False(t, c.mayExtendOriginalPrefixWithFilter(raw, start, &filtered, &withFilter))
+		require.Equal(t, original, filtered, "inconclusive prefix scan must retain full reverse allowance")
+		require.Positive(t, filtered)
+		require.Less(t, withFilter, maxLocalRuleTextBytes*8, "optional work is charged separately")
+	}
+	for _, available := range []int{0, 3} {
+		prefixBudget, originalBudget := maxLocalRuleTextBytes*8, available
+		require.True(t, c.mayExtendOriginalPrefixWithFilter("TOK", 0, &originalBudget, &prefixBudget))
 	}
 }

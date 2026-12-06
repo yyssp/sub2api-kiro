@@ -126,6 +126,8 @@ type localCondition struct {
 	absoluteStart   bool
 	program         *syntax.Prog
 	reverse         [][]uint32
+	initialLiteral  []rune
+	initialFold     bool
 }
 type compiledLocalRule struct {
 	definition                  LocalContentRule
@@ -198,7 +200,8 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 		return localCondition{}, err
 	}
 	required := localRequiredLiterals(tree)
-	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program)}, nil
+	initialLiteral, initialFold := localRegexInitialLiteral(program)
+	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold}, nil
 }
 
 func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
@@ -258,7 +261,7 @@ type localKeywordDecodeState struct {
 
 // Only original-prefix spans are stable when skipped decoded fragments might
 // later insert before accepted fragments. Existing exclusions must be complete.
-func (e *localRuleEngine) legacyRawProofIndependent(keyword, text string, span localSpan, state localKeywordDecodeState, budget *int) bool {
+func (e *localRuleEngine) legacyRawProofIndependent(keyword, text string, span localSpan, state localKeywordDecodeState, budget, prefixBudget *int) bool {
 	if span.start < 0 || span.end > state.stablePrefixBytes || span.end < span.start || state.stablePrefixBytes > len(text) {
 		return false
 	}
@@ -270,7 +273,7 @@ func (e *localRuleEngine) legacyRawProofIndependent(keyword, text string, span l
 		if c.maxBytes < maxLocalRuleTextBytes && span.start+c.maxBytes+utf8.UTFMax < state.stablePrefixBytes {
 			continue
 		}
-		if c.mayExtendOriginalPrefix(text[:state.stablePrefixBytes], span.start, budget) {
+		if c.mayExtendOriginalPrefixWithFilter(text[:state.stablePrefixBytes], span.start, budget, prefixBudget) {
 			return false
 		}
 	}
@@ -296,14 +299,97 @@ func localRegexReverseEdges(program *syntax.Prog) [][]uint32 {
 	return reverse
 }
 
+// Every successful path consumes these initial literals before reaching its
+// first choice. Ignoring zero-width guards and folding an entire mixed-case
+// prefix only enlarges the candidate set; neither can manufacture independence.
+func localRegexInitialLiteral(program *syntax.Prog) ([]rune, bool) {
+	pc := uint32(program.Start)
+	seen := make([]bool, len(program.Inst))
+	prefix, folded := []rune{}, false
+	for int(pc) < len(program.Inst) && !seen[pc] && len(prefix) < 256 {
+		seen[pc] = true
+		instruction := &program.Inst[pc]
+		switch instruction.Op {
+		case syntax.InstCapture, syntax.InstNop, syntax.InstEmptyWidth:
+		case syntax.InstRune, syntax.InstRune1:
+			if len(instruction.Rune) != 1 {
+				return prefix, folded
+			}
+			prefix = append(prefix, instruction.Rune[0])
+			folded = folded || instruction.Arg&uint32(syntax.FoldCase) != 0
+		default:
+			return prefix, folded
+		}
+		pc = instruction.Out
+	}
+	return prefix, folded
+}
+
+// A covering match starts no later than latestStart. There are k known runes
+// after every such start, so a missing initial k-rune prefix cannot be supplied
+// by future decoded text. A positive filter is deliberately inconclusive.
+func (c localCondition) initialPrefixImpossible(raw string, latestStart int, budget *int) bool {
+	end, k := latestStart, 0
+	for end < len(raw) && k < len(c.initialLiteral) {
+		_, width := utf8.DecodeRuneInString(raw[end:])
+		end += width
+		k++
+	}
+	if k == 0 || budget == nil {
+		return false
+	}
+	needle := string(c.initialLiteral[:k])
+	firstEnd := 0
+	for n := 0; n < k; n++ {
+		_, width := utf8.DecodeRuneInString(raw[firstEnd:])
+		firstEnd += width
+	}
+	// Common repeated prefixes should retain the original reverse proof budget.
+	// In particular, finding a prefix never bypasses the reverse automaton.
+	quickCost := 8 * (firstEnd + len(needle))
+	if *budget >= quickCost {
+		first := raw[:firstEnd]
+		if c.initialFold {
+			first, needle = localFoldText(first), localFoldText(needle)
+		}
+		*budget -= quickCost
+		if first == needle {
+			return false
+		}
+	}
+	cost := 8 * (end + len(needle))
+	if *budget < cost {
+		return false
+	}
+	*budget -= cost
+	known := raw[:end]
+	if c.initialFold {
+		known, needle = localFoldText(known), localFoldText(needle)
+	}
+	return !strings.Contains(known, needle)
+}
+
 // Work backwards from the unknown suffix frontier. Every program counter is
 // initially possible, including Match (an empty suffix); this over-approximates
 // every future suffix. No new frontier is introduced inside the known text.
 // Reaching Start before the proof means future coverage may exist. Only an
 // exhausted set of paths proves independence; uncertain work stays unknown.
 func (c localCondition) mayExtendOriginalPrefix(raw string, latestStart int, budget *int) bool {
-	if c.program == nil || len(c.reverse) != len(c.program.Inst) || len(raw) > maxLocalRuleTextBytes || latestStart < 0 || latestStart > len(raw) || !utf8.ValidString(raw) {
+	prefixBudget := maxLocalRuleTextBytes * 8
+	return c.mayExtendOriginalPrefixWithFilter(raw, latestStart, budget, &prefixBudget)
+}
+
+func (c localCondition) mayExtendOriginalPrefixWithFilter(raw string, latestStart int, budget, prefixBudget *int) bool {
+	if c.program == nil || len(c.reverse) != len(c.program.Inst) || len(raw) > maxLocalRuleTextBytes || latestStart < 0 || latestStart > len(raw) || !utf8.ValidString(raw) || (latestStart < len(raw) && !utf8.RuneStart(raw[latestStart])) {
 		return true
+	}
+	// An unavailable original proof allowance remains unknown even if the
+	// optional filter could have ruled out a prefix with its own allowance.
+	if budget == nil || *budget < utf8.UTFMax {
+		return true
+	}
+	if c.initialPrefixImpossible(raw, latestStart, prefixBudget) {
+		return false
 	}
 	program := c.program
 	lower := 0
@@ -1566,10 +1652,14 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...
 			exceptions = indexLocalCoverage(exceptions)
 			definite := false
 			proofBudget := maxLocalRuleScanBytes
+			// Optional linear filtering has a separate allowance shared across
+			// every span and exception of this keyword. Inconclusive filtering
+			// cannot take capacity away from the existing reverse proof.
+			prefixBudget := maxLocalRuleTextBytes * 8
 			for _, span := range spans {
 				hit := localHit("legacy-keywords", keyword, "block", source, span, index)
 				hit.Exempted = localCovered(span, exceptions)
-				if !hit.Exempted && len(decodeState) > 0 && decodeState[0].incomplete && !e.legacyRawProofIndependent(keyword, text, span, decodeState[0], &proofBudget) {
+				if !hit.Exempted && len(decodeState) > 0 && decodeState[0].incomplete && !e.legacyRawProofIndependent(keyword, text, span, decodeState[0], &proofBudget, &prefixBudget) {
 					inspectionError = fmt.Errorf("关键词解码例外语境未完整检查")
 					continue
 				}
