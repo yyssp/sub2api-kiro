@@ -2073,11 +2073,21 @@ func TestLocalRulesDecodedUnusedNotCannotConsumeProofBudget(t *testing.T) {
 				}
 			}
 		}
-		// An unanchored raw exclusion can still exhaust genuine overlap work.
+		// A unique unanchored origin now completes without pointless probes;
+		// its long NOT is still outside the configured local window.
 		rule.Not[0].Value = strings.TrimPrefix(fixture.not, `\A`)
 		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
 		require.NoError(t, err)
 		result := engine.evaluate([]localRuleSource{{scope: "current_user", text: plain}})
+		require.True(t, result.Blocked)
+		require.False(t, result.ScanLimited)
+		require.Empty(t, result.Error)
+		// Retain a genuinely incomplete exclusion with many eligible origins.
+		// This changes only the synthetic resource control, not any case label.
+		rule.Not[0].Value = `a(?s:.*)END\z`
+		engine, err = compileLocalRules([]LocalContentRule{rule}, nil)
+		require.NoError(t, err)
+		result = engine.evaluate([]localRuleSource{{scope: "current_user", text: plain}})
 		require.False(t, result.Blocked)
 		require.True(t, result.ScanLimited)
 		require.NotEmpty(t, result.Error)
@@ -2696,9 +2706,10 @@ func TestLocalRulesPrunedUnboundedBranchDoesNotEraseDecodedProof(t *testing.T) {
 						pattern = other + `|` + anchored
 					}
 					text := ends.begin + strings.Repeat("a ", 16384) + ends.end + "\nDEFINITE_RISK"
-					if otherHit == 1 {
+					switch otherHit {
+					case 1:
 						text = ends.begin + strings.Repeat("a ", 16384) + ends.end + "\n" + ends.missing + " " + ends.finish + "\nDEFINITE_RISK"
-					} else if otherHit == 2 {
+					case 2:
 						text += "\n" + ends.missing + " " + ends.finish
 					}
 					if covered {
@@ -2815,4 +2826,100 @@ func TestLocalRulesOverlapSearchMatchesOriginalCoordinateOracle(t *testing.T) {
 		}
 	}
 	t.Logf("ORIGINAL_COORDINATE_OVERLAP_DIFFERENTIALS=%d", checked)
+}
+
+func TestLocalRulesLaterIncompleteExceptionCannotEraseEarlierDecodedProof(t *testing.T) {
+	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	for _, position := range []string{"before", "inside", "later"} {
+		first := "DEFINITE_RISK\n" + strings.Repeat("A ", 5000) + "END"
+		if position == "inside" {
+			first = "A DEFINITE_RISK\n" + strings.Repeat("A ", 5000) + "END"
+		}
+		if position == "later" {
+			first = strings.Repeat("A ", 5000) + "DEFINITE_RISK END"
+		}
+		text := encode(first) + " " + encode("This is a harmless trailing documentation note.")
+		for _, failure := range []string{"allow", "block"} {
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.DecodeBase64 = true
+			cfg.Protection.FailurePolicy = failure
+			cfg.LocalRules = []LocalContentRule{{ID: "exception-frontier", Name: "exception-frontier", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: `A(?s:.*)END\z`, CaseSensitive: true}}}}
+			svc := localRulesService(t, cfg)
+			input := localIntegrationInput(text)
+			session := svc.KeywordSessionPolicy(context.Background(), input)
+			require.Equal(t, position == "before", session.WouldBlock, position)
+			for _, cached := range []bool{false, true} {
+				if cached {
+					input.KeywordScan = session.Scan
+				}
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				if position == "before" {
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+				} else {
+					require.False(t, decision.Flagged)
+					// The first retained complete exception also covers later
+					// text; unknown additional starts cannot undo that exemption.
+					require.True(t, decision.Allowed)
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesRelevantUnseenExceptionRemainsUnknown(t *testing.T) {
+	text := strings.Repeat("AB ", maxLocalRuleMatches) + "X DEFINITE_RISK Z"
+	for _, failure := range []string{"allow", "block"} {
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		cfg.Protection.Enabled = true
+		cfg.Protection.DecodeBase64 = false
+		cfg.Protection.FailurePolicy = failure
+		cfg.LocalRules = []LocalContentRule{{ID: "unseen-exception", Name: "unseen-exception", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: `AB|X.*Z`, CaseSensitive: true}}}}
+		svc := localRulesService(t, cfg)
+		decision, err := svc.Check(context.Background(), localIntegrationInput(text))
+		require.NoError(t, err)
+		require.Equal(t, failure == "block", decision.Blocked)
+		require.Equal(t, failure == "allow", decision.Allowed)
+		require.False(t, decision.Flagged)
+	}
+}
+
+func TestLocalRulesExceptionIncompleteFrontierIsSound(t *testing.T) {
+	for _, pattern := range []string{`A.*END`, `A.*?END`, `\AA.*END|B.*END`, `(?:A|B).*END`, `(?m)^A.*END`, `\bA.*END`, `\BA.*END`} {
+		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern, CaseSensitive: true})
+		require.NoError(t, err)
+		for _, text := range []string{"RISK A A END B END", "A RISK END A END", "xA END RISK B END", "RISK\nA END\nB END"} {
+			complete, err := c.spans(text)
+			require.NoError(t, err)
+			for _, amount := range []int{0, 4, 8, 16, 24, 32, 64} {
+				budget := amount
+				partial, err := c.spans(text, &budget)
+				if err == nil {
+					require.Equal(t, complete, partial)
+					continue
+				}
+				frontier, ok := err.(*localSpanInspectionError)
+				require.True(t, ok)
+				for _, span := range complete {
+					if span.start < frontier.completeBefore {
+						require.Contains(t, partial, span, "%s %q frontier=%d", pattern, text, frontier.completeBefore)
+					}
+				}
+			}
+		}
+	}
+	c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: `A.*END`, CaseSensitive: true})
+	require.NoError(t, err)
+	text := "RISK " + strings.Repeat("A ", 5000) + "END"
+	_, err = c.spans(text)
+	require.Error(t, err)
+	frontier, ok := err.(*localSpanInspectionError)
+	require.True(t, ok)
+	require.Greater(t, frontier.completeBefore, strings.Index(text, "RISK"))
 }

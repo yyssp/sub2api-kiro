@@ -1239,13 +1239,10 @@ func TestLocalRulesPartialPositiveProofSurvivesOverlapBudget(t *testing.T) {
 			}
 		}
 	}
-	// Absolute anchors have one possible start and can finish directly;
-	// retain a genuinely limited non-anchored overlap control as well.
-	for _, anchored := range []bool{false, true} {
-		pattern := `(?s)BEGIN.*END$`
-		if anchored {
-			pattern = `(?s)^BEGIN.*END$`
-		}
+	// Unique origins complete in anchored and unanchored forms. Repeated
+	// actual origins retain a genuinely limited overlap control.
+	for _, pattern := range []string{`(?s)BEGIN.*END$`, `(?s)^BEGIN.*END$`, `(?s)a.*END$`} {
+		limited := pattern == `(?s)a.*END$`
 		for _, match := range []string{"any", "all"} {
 			rule := LocalContentRule{ID: "positive", Name: "positive", Action: "block", Scopes: []string{"current_user"}, Match: match, Unit: "message", Conditions: []LocalTextCondition{{Type: "regex", Value: pattern}}, Exceptions: []LocalTextCondition{{Type: "contains", Value: "SAFE_EXEMPT"}}}
 			if match == "all" {
@@ -1256,21 +1253,21 @@ func TestLocalRulesPartialPositiveProofSurvivesOverlapBudget(t *testing.T) {
 			body, _ := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": "BEGIN" + strings.Repeat("a", 32768) + "END"}}})
 			v := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
 			require.True(t, v.Blocked)
-			if anchored {
-				require.Empty(t, v.Error)
-			} else {
+			if limited {
 				require.NotEmpty(t, v.Error)
+			} else {
+				require.Empty(t, v.Error)
 			}
 			rule.Exceptions = []LocalTextCondition{{Type: "regex", Value: pattern}}
 			engine, err = compileLocalRules([]LocalContentRule{rule}, nil)
 			require.NoError(t, err)
 			v = engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
 			require.False(t, v.Blocked)
-			require.Equal(t, !anchored, v.ScanLimited)
-			if anchored {
-				require.Empty(t, v.Error)
-			} else {
+			require.Equal(t, limited, v.ScanLimited)
+			if limited {
 				require.NotEmpty(t, v.Error)
+			} else {
+				require.Empty(t, v.Error)
 			}
 		}
 	}

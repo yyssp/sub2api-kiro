@@ -918,6 +918,25 @@ func (e *localRuleEngine) enabled() bool {
 	return false
 }
 func localWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
+
+// Every possible start strictly before completeBefore was inspected. The scan
+// can be incomplete later without erasing a positive proof before that point.
+type localSpanInspectionError struct {
+	cause          error
+	completeBefore int
+}
+
+func (e *localSpanInspectionError) Error() string { return e.cause.Error() }
+func (e *localSpanInspectionError) Unwrap() error { return e.cause }
+func localSpanIncomplete(cause error, start int, prior error) error {
+	if old, ok := prior.(*localSpanInspectionError); ok {
+		start = min(start, old.completeBefore)
+	} else if prior != nil {
+		start = 0
+	}
+	return &localSpanInspectionError{cause: cause, completeBefore: start}
+}
+
 func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error) {
 	remaining := maxLocalRuleScanBytes
 	if len(budgets) > 0 && budgets[0] != nil {
@@ -941,7 +960,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			}
 			attempts++
 			if attempts > maxLocalRuleMatches {
-				return matches, fmt.Errorf("单个条件的候选命中超过%d处", maxLocalRuleMatches)
+				return matches, localSpanIncomplete(fmt.Errorf("单个条件的候选命中超过%d处", maxLocalRuleMatches), offset+location[0], nil)
 			}
 			span := localSpan{offset + location[0], offset + location[1]}
 			valid := true
@@ -964,7 +983,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 	matches := c.regex.FindAllStringIndex(text, maxLocalRuleMatches+1)
 	var inspectionError error
 	if len(matches) > maxLocalRuleMatches {
-		inspectionError = fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches)
+		inspectionError = localSpanIncomplete(fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches), matches[maxLocalRuleMatches][0], nil)
 		matches = matches[:maxLocalRuleMatches]
 	}
 	// Keep every complete non-overlapping proof before attempting the optional
@@ -988,7 +1007,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 	// between seeds are not searched repeatedly. The original complete seeds
 	// and any seed-count error remain independent of expansion.
 	if c.overlapSearch == nil {
-		return sortLocalSpans(out), fmt.Errorf("正则重叠检查器不可用")
+		return sortLocalSpans(out), localSpanIncomplete(fmt.Errorf("正则重叠检查器不可用"), 0, inspectionError)
 	}
 	probeNext := 0
 	pending := localSpan{}
@@ -1009,7 +1028,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 				// never reserve or execute the same search twice.
 				cost := min(len(text)-previous, c.overlapMaxBytes+utf8.UTFMax)
 				if cost > remaining {
-					return sortLocalSpans(out), fmt.Errorf("正则重叠检查超过本次处理预算")
+					return sortLocalSpans(out), localSpanIncomplete(fmt.Errorf("正则重叠检查超过本次处理预算"), start, inspectionError)
 				}
 				remaining -= cost
 				found := c.overlapSearch.FindStringIndex(text[previous:])
@@ -1023,7 +1042,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 				// than take capacity away from the original overlap allowance.
 				gapCost := max(0, gapEnd-max(previous, gapHighWater))
 				if gapCost > gapBudget {
-					return sortLocalSpans(out), fmt.Errorf("正则重叠间隙检查超过来源处理预算")
+					return sortLocalSpans(out), localSpanIncomplete(fmt.Errorf("正则重叠间隙检查超过来源处理预算"), start, inspectionError)
 				}
 				gapBudget -= gapCost
 				gapHighWater = max(gapHighWater, gapEnd)
@@ -1044,7 +1063,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			if pending.end > pending.start {
 				if !seen[pending.start] {
 					if len(out) >= maxLocalRuleMatches {
-						return sortLocalSpans(out), fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
+						return sortLocalSpans(out), localSpanIncomplete(fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches), pending.start, inspectionError)
 					}
 					out = append(out, pending)
 					seen[pending.start] = true
@@ -1583,11 +1602,17 @@ unitsLoop:
 			continue
 		}
 		exceptions, negative := []localSpan{}, []localSpan{}
+		exceptionCompleteBefore := len(text) + 1
+		var exceptionInspectionError error
 		for _, c := range cr.exceptions {
 			spans, err := spansFor(c)
 			if err != nil {
-				result.fail(err)
-				continue unitsLoop
+				exceptionInspectionError = err
+				frontier := 0
+				if partial, ok := err.(*localSpanInspectionError); ok {
+					frontier = partial.completeBefore
+				}
+				exceptionCompleteBefore = min(exceptionCompleteBefore, frontier)
 			}
 			exceptions = append(exceptions, spans...)
 		}
@@ -1635,6 +1660,13 @@ unitsLoop:
 					} else {
 						result.Truncated = true
 					}
+					continue
+				}
+				// An unenumerated exception starting after this proof cannot
+				// cover it. Starts at or before it remain unknown and cannot
+				// become guilt; complete authoritative context is still required.
+				if span.start >= exceptionCompleteBefore {
+					result.fail(exceptionInspectionError)
 					continue
 				}
 				events = append(events, localEvent{span, group})
