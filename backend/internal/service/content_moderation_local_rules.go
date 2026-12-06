@@ -1821,17 +1821,27 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...
 				spans[i] = localSpan{index.byteAt(loweredIndex.runeAt(span.start)), index.byteAt(loweredIndex.runeAt(span.end))}
 			}
 			exceptions := []localSpan{}
+			exceptionCompleteBefore := len(text) + 1
+			var exceptionInspectionError error
 			for _, exception := range e.exceptions {
 				if !strings.EqualFold(exception.keyword, keyword) {
 					continue
 				}
 				if len(text) > maxLocalRuleScanBytes-scanned {
-					return fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
+					// An entirely unscanned exception may cover any proof.
+					exceptionInspectionError = fmt.Errorf("关键词例外累计扫描超过256MiB处理预算")
+					exceptionCompleteBefore = 0
+					break
 				}
 				scanned += len(text)
 				matches, err := exception.condition.spans(text)
 				if err != nil {
-					return err
+					exceptionInspectionError = err
+					frontier := 0
+					if partial, ok := err.(*localSpanInspectionError); ok {
+						frontier = partial.completeBefore
+					}
+					exceptionCompleteBefore = min(exceptionCompleteBefore, frontier)
 				}
 				exceptions = append(exceptions, matches...)
 			}
@@ -1845,6 +1855,10 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...
 			for _, span := range spans {
 				hit := localHit("legacy-keywords", keyword, "block", source, span, index)
 				hit.Exempted = localCovered(span, exceptions)
+				if !hit.Exempted && span.start >= exceptionCompleteBefore {
+					inspectionError = exceptionInspectionError
+					continue
+				}
 				if !hit.Exempted && len(decodeState) > 0 && decodeState[0].incomplete && !e.legacyRawProofIndependent(keyword, text, span, decodeState[0], &proofBudget, &prefixBudget) {
 					inspectionError = fmt.Errorf("关键词解码例外语境未完整检查")
 					continue

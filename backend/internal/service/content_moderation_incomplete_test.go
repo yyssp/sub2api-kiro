@@ -38,7 +38,10 @@ func TestLocalRulesIncompleteDoesNotInventOrEraseEvidence(t *testing.T) {
 							fail.Unit = "sentence"
 							text = strings.Repeat("x。", maxLocalRuleMatches+1)
 						case "budget":
-							text = "x" + strings.Repeat("a", 32*1024) + "Z"
+							// The incomplete exception origins precede the positive
+							// proof, so they can still affect its disposition. The
+							// original early-x fixture is retained separately below.
+							text = strings.Repeat("a", 32*1024) + "Z x"
 							fail.Exceptions = []LocalTextCondition{{Type: "regex", Value: `a.*Z`}}
 						case "source":
 							text = strings.Repeat("x", maxLocalRuleTextBytes+1)
@@ -70,6 +73,57 @@ func TestLocalRulesIncompleteDoesNotInventOrEraseEvidence(t *testing.T) {
 						require.Equal(t, position != "none", decision.Flagged)
 					})
 				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesIncompleteLaterBudgetPreservesEarlierProof(t *testing.T) {
+	// Preserve the original budget fixture: every exception origin is after x.
+	// A later incomplete origin cannot cover that already established proof.
+	text := "x" + strings.Repeat("a", 32*1024) + "Z"
+	condition, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: `a.*Z`})
+	require.NoError(t, err)
+	_, err = condition.spans(text)
+	require.Error(t, err, "the fixture must still exercise incomplete exception inspection")
+	frontier, ok := err.(*localSpanInspectionError)
+	require.True(t, ok)
+	require.Greater(t, frontier.completeBefore, 0, "all uninspected origins follow x")
+	for _, enabled := range []bool{false, true} {
+		for _, policy := range []string{"allow", "block"} {
+			for _, position := range []string{"none", "before", "after"} {
+				t.Run(fmt.Sprintf("%v/%s/%s", enabled, policy, position), func(t *testing.T) {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = enabled
+					cfg.Protection.FailurePolicy = policy
+					proof := LocalContentRule{ID: "early-proof", Name: "early-proof", Action: "block", Scopes: []string{"current_user"}, Match: "all", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "x"}}, Exceptions: []LocalTextCondition{{Type: "regex", Value: `a.*Z`}}}
+					definite := LocalContentRule{ID: "definite", Name: "definite", Action: "block", Scopes: []string{"system"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}
+					cfg.LocalRules = []LocalContentRule{proof}
+					body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": text}}}
+					if position == "before" {
+						cfg.LocalRules = append([]LocalContentRule{definite}, cfg.LocalRules...)
+					} else if position == "after" {
+						cfg.LocalRules = append(cfg.LocalRules, definite)
+					}
+					if position != "none" {
+						body["system"] = "DEFINITE_RISK"
+					}
+					wire, err := json.Marshal(body)
+					require.NoError(t, err)
+					engine, err := compileLocalRules(cfg.LocalRules, nil)
+					require.NoError(t, err)
+					result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, wire)
+					require.Empty(t, result.Error)
+					require.False(t, result.ScanLimited)
+					require.True(t, result.Blocked)
+					svc := localRulesService(t, cfg)
+					decision, err := svc.Check(context.Background(), ContentModerationCheckInput{UserID: 12, Protocol: ContentModerationProtocolAnthropicMessages, Body: wire})
+					require.NoError(t, err)
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+				})
 			}
 		}
 	}
@@ -2209,6 +2263,96 @@ func TestLocalRulesPartialDecodeRetainsIndependentOriginalLegacyProof(t *testing
 			}
 		}
 	}
+}
+
+func TestLocalRulesLegacyLaterIncompleteExceptionPreservesEarlyRawProof(t *testing.T) {
+	for _, count := range []int{maxLocalRuleMatches - 1, maxLocalRuleMatches, maxLocalRuleMatches + 1} {
+		decoded := strings.Repeat("安全 LEGACY_RISK ", count)
+		encoded := base64.StdEncoding.EncodeToString([]byte(decoded))
+		for _, failureFirst := range []bool{false, true} {
+			text := "LEGACY_RISK\n" + encoded + "\n" + strings.Repeat("A", 300*1024)
+			if failureFirst {
+				text = "LEGACY_RISK\n" + strings.Repeat("A", 300*1024) + "\n" + encoded
+			}
+			for _, protection := range []bool{false, true} {
+				for _, decode := range []bool{false, true} {
+					for _, failure := range []string{"allow", "block"} {
+						t.Run(fmt.Sprintf("%d/failure-first=%v/protection=%v/decode=%v/%s", count, failureFirst, protection, decode, failure), func(t *testing.T) {
+							cfg := defaultContentModerationConfig()
+							cfg.Enabled = true
+							cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+							cfg.Protection.Enabled = protection
+							cfg.Protection.DecodeBase64 = decode
+							cfg.Protection.FailurePolicy = failure
+							cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+							cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "contains", Value: "安全 LEGACY_RISK"}}}
+							svc := localRulesService(t, cfg)
+							input := localIntegrationInput(text)
+							session := svc.KeywordSessionPolicy(context.Background(), input)
+							require.True(t, session.WouldBlock, "later exception origins cannot cover the original keyword")
+							require.True(t, session.Scan.Hit)
+							for _, cached := range []bool{false, true} {
+								if cached {
+									input.KeywordScan = session.Scan
+								}
+								decision, err := svc.Check(context.Background(), input)
+								require.NoError(t, err)
+								require.True(t, decision.Blocked)
+								require.True(t, decision.Flagged)
+							}
+							preview, err := PreviewLocalRules(LocalRulesPreviewInput{Text: &text, BlockedKeywords: cfg.BlockedKeywords, KeywordExceptions: cfg.KeywordExceptions})
+							require.NoError(t, err)
+							require.True(t, preview.Blocked)
+							require.NotEmpty(t, preview.Hits)
+							require.Equal(t, 0, preview.Hits[0].Start)
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesLegacyPartialExclusionsPreserveUncertaintyAndCoverage(t *testing.T) {
+	for _, count := range []int{maxLocalRuleMatches - 1, maxLocalRuleMatches, maxLocalRuleMatches + 1} {
+		text := strings.Repeat("AB ", count) + "X RISK Z"
+		exceptions := []KeywordException{{Keyword: "RISK", Condition: LocalTextCondition{Type: "regex", Value: `AB|X.*Z`, CaseSensitive: true}}}
+		engine, err := compileLocalRules(nil, exceptions)
+		require.NoError(t, err)
+		engine.prepareLegacy([]string{"RISK"})
+		keyword, _, err := engine.legacy(text, []string{"RISK"})
+		require.Empty(t, keyword)
+		if count < maxLocalRuleMatches {
+			require.NoError(t, err, "the relevant exception was enumerated and covers RISK")
+		} else {
+			require.Error(t, err, "an unseen relevant exception must remain unknown")
+		}
+		for _, coveredFirst := range []bool{false, true} {
+			cover := KeywordException{Keyword: "RISK", Condition: LocalTextCondition{Type: "regex", Value: `\A(?s:.+)`, CaseSensitive: true}}
+			all := append(append([]KeywordException{}, exceptions...), cover)
+			if coveredFirst {
+				all = append([]KeywordException{cover}, exceptions...)
+			}
+			engine, err := compileLocalRules(nil, all)
+			require.NoError(t, err)
+			engine.prepareLegacy([]string{"RISK"})
+			keyword, hits, err := engine.legacy(text, []string{"RISK"})
+			require.NoError(t, err, "a retained complete cover remains an exemption regardless of exception order")
+			require.Empty(t, keyword)
+			require.Len(t, hits, 1)
+			require.True(t, hits[0].Exempted)
+		}
+	}
+	// Origin completeness does not establish independence from future decoded
+	// suffixes: SAFE_CONTEXT could still complete an exemption at the raw EOF.
+	raw := "RISK"
+	text := raw + "\n" + strings.Repeat("安全 RISK ", maxLocalRuleMatches+1)
+	engine, err := compileLocalRules(nil, []KeywordException{{Keyword: "RISK", Condition: LocalTextCondition{Type: "contains", Value: "安全 RISK"}}, {Keyword: "RISK", Condition: LocalTextCondition{Type: "regex", Value: `RISK\s+SAFE_CONTEXT`}}})
+	require.NoError(t, err)
+	engine.prepareLegacy([]string{"RISK"})
+	keyword, _, err := engine.legacy(text, []string{"RISK"}, localKeywordDecodeState{incomplete: true, stablePrefixBytes: len(raw)})
+	require.Empty(t, keyword)
+	require.Error(t, err)
 }
 
 func TestLocalRulesRawIndependenceSuffixProperty(t *testing.T) {
