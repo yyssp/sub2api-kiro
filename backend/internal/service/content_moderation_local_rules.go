@@ -1149,10 +1149,12 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 			if !exempted && first == "" {
 				first = keyword
 			}
+			hit := localHit("legacy-keywords", keyword, "block", source, span, index)
+			hit.Exempted = exempted
 			if len(hits) < maxLocalRuleHits {
-				hit := localHit("legacy-keywords", keyword, "block", source, span, index)
-				hit.Exempted = exempted
 				hits = append(hits, hit)
+			} else if !exempted {
+				hits[len(hits)-1] = hit
 			}
 		}
 		if first == keyword {
@@ -1296,7 +1298,7 @@ func PreviewLocalRules(input LocalRulesPreviewInput) (*LocalRuleResult, error) {
 	if strings.EqualFold(input.Provider, PlatformOpenAI) && usesExtendedOpenAIKeywordText(input.Protocol) {
 		legacyText = extractOpenAIKeywordText(input.Protocol, body)
 	}
-	keyword, _, legacyErr := engine.legacy(legacyText, input.BlockedKeywords)
+	keyword, runtimeHits, legacyErr := engine.legacy(legacyText, input.BlockedKeywords)
 	legacy := previewLegacyRules(engine, legacyText, input.BlockedKeywords)
 	legacy.Blocked = keyword != ""
 	if legacyErr != nil {
@@ -1314,6 +1316,15 @@ func PreviewLocalRules(input LocalRulesPreviewInput) (*LocalRuleResult, error) {
 			if hit.Name == keyword && !hit.Exempted {
 				retained = true
 				break
+			}
+		}
+		if !retained {
+			for _, hit := range runtimeHits {
+				if hit.Name == keyword && !hit.Exempted {
+					legacy.add(hit)
+					retained = true
+					break
+				}
 			}
 		}
 		if !retained {

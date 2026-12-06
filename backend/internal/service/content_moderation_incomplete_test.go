@@ -290,3 +290,20 @@ func TestLocalRulesIncompleteCannotEraseLegacyKeywordOrObservation(t *testing.T)
 		}
 	}
 }
+
+func TestLocalRulesLegacyPreviewTruncationRetainsActualUnexemptedPosition(t *testing.T) {
+	text := strings.Repeat("safe x ", 128) + "x"
+	result, err := PreviewLocalRules(LocalRulesPreviewInput{Text: &text, BlockedKeywords: []string{"x"}, KeywordExceptions: []KeywordException{{Keyword: "x", Condition: LocalTextCondition{Type: "contains", Value: "safe x"}}}})
+	require.NoError(t, err)
+	require.True(t, result.Blocked)
+	require.True(t, result.Truncated)
+	found := false
+	for _, hit := range result.Hits {
+		if hit.Action == "block" && !hit.Exempted {
+			found = true
+			require.Equal(t, 128*len("safe x "), hit.Start)
+			require.Equal(t, 128*len("safe x ")+1, hit.End)
+		}
+	}
+	require.True(t, found)
+}
