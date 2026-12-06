@@ -423,7 +423,8 @@ func localResponseUserContent(item gjson.Result) (gjson.Result, bool) {
 	if role != "user" && role != "" {
 		return gjson.Result{}, false
 	}
-	if role == "" && kind != "message" && kind != "text" && kind != "input_text" && !(kind == "" && (localSourceGet(item, "content").Exists() || localSourceGet(item, "text").Exists())) {
+	explicitUntyped := kind == "" && (localSourceGet(item, "content").Exists() || localSourceGet(item, "text").Exists())
+	if role == "" && kind != "message" && kind != "text" && kind != "input_text" && !explicitUntyped {
 		return gjson.Result{}, false
 	}
 	if kind == "text" || kind == "input_text" || kind == "" && localSourceGet(item, "text").Exists() {

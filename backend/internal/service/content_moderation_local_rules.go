@@ -524,33 +524,42 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		inspectionError = fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches)
 		matches = matches[:maxLocalRuleMatches]
 	}
+	// Keep every complete non-overlapping proof before attempting the optional
+	// overlap expansion. An early expansion failure must not erase a later
+	// seed (the earlier seed may be exempted or outside an ALL window).
 	out := make([]localSpan, 0, len(matches))
-	lastStart := -1
+	seen := make(map[int]bool, len(matches))
 	for _, match := range matches {
-		if match[0] == match[1] || match[0] <= lastStart {
+		if match[0] != match[1] {
+			out = append(out, localSpan{match[0], match[1]})
+			seen[match[0]] = true
+		}
+	}
+	for _, match := range matches {
+		if match[0] == match[1] {
 			continue
 		}
-		out = append(out, localSpan{match[0], match[1]})
-		lastStart = match[0]
 		scanEnd := match[1]
 		_, size := utf8.DecodeRuneInString(text[match[0]:])
 		for start := match[0] + size; start < scanEnd; {
 			if len(out) >= maxLocalRuleMatches {
-				return out, fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
+				return sortLocalSpans(out), fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
 			}
 			_, previousSize := utf8.DecodeLastRuneInString(text[:start])
 			previous := start - previousSize
 			cost := min(len(text)-previous, c.maxBytes+utf8.UTFMax)
 			if cost > remaining {
-				return out, fmt.Errorf("正则重叠检查超过本次处理预算")
+				return sortLocalSpans(out), fmt.Errorf("正则重叠检查超过本次处理预算")
 			}
 			remaining -= cost
 			// One consumed prefix rune preserves ^, \A and word-boundary context at the original position.
 			found := c.overlap.FindStringIndex(text[previous:])
 			if found != nil && previous+found[1] > start {
 				end := previous + found[1]
-				out = append(out, localSpan{start, end})
-				lastStart = start
+				if !seen[start] {
+					out = append(out, localSpan{start, end})
+					seen[start] = true
+				}
 				if end > scanEnd {
 					scanEnd = end
 				}
@@ -559,7 +568,7 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			start += width
 		}
 	}
-	return out, inspectionError
+	return sortLocalSpans(out), inspectionError
 }
 func sortLocalSpans(spans []localSpan) []localSpan {
 	sort.Slice(spans, func(i, j int) bool {
@@ -864,22 +873,29 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 			}
 		}
 		if len(protection) > 0 && protection[0].Enabled && protection[0].DecodeBase64 {
-			for i := range sources {
-				view, _, err := moderationDecodedView(sources[i].text)
-				sources[i].text = view
+			// Decode into independent text sources. Never replace or append to
+			// the raw source: doing so invalidates exact/anchored positive and
+			// exception matches, or combines unrelated ALL evidence.
+			var decodedSources []localRuleSource
+			for _, source := range sources {
+				if source.scope == "limit_exceeded" {
+					continue
+				}
+				_, decoded, _, err := moderationDecodedViews(source.text)
+				for _, text := range decoded {
+					view := source
+					view.text = text
+					decodedSources = append(decodedSources, view)
+				}
 				if err != nil {
-					// Keep the original source available to definite local rules.
-					// A decoding failure is incomplete inspection, not a reason
-					// to skip another source's explicit active risk.
 					result.Error = err.Error()
 					result.Truncated = true
 					if action == "block" {
 						gateFailed = true
 					}
-					continue
 				}
-				sources[i].text = view
 			}
+			sources = append(sources, decodedSources...)
 		}
 		// Restrict this opt-in rule to the immediately preceding real user
 		// task. A completed older risky task must not taint a later safe story.

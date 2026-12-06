@@ -160,6 +160,14 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 // Keep raw text and decoded views together. Never delete encoded input, decode
 // images, guess binary text, or silently truncate an oversized encoded segment.
 func moderationDecodedView(text string) (string, int, error) {
+	view, _, total, err := moderationDecodedViews(text)
+	return view, total, err
+}
+
+// Return each accepted decoded segment separately for lexical rules. The
+// combined view remains available to existing semantic/legacy consumers.
+func moderationDecodedViews(text string) (string, []string, int, error) {
+	var decodedViews []string
 	view, current, total := text, text, 0
 	var inspectionError error
 	for pass := 0; pass < 3; pass++ {
@@ -214,7 +222,7 @@ func moderationDecodedView(text string) (string, int, error) {
 			}
 			total++
 			if total > 24 {
-				return view, total, errors.New("encoded_segment_limit")
+				return view, decodedViews, total, errors.New("encoded_segment_limit")
 			}
 			addition := "\n[decoded text for safety inspection]\n" + string(decoded)
 			if len(view)+len(addition) > 2*1024*1024 {
@@ -222,6 +230,7 @@ func moderationDecodedView(text string) (string, int, error) {
 				continue
 			}
 			view += addition
+			decodedViews = append(decodedViews, string(decoded))
 			additions = append(additions, string(decoded))
 		}
 		if len(additions) == 0 {
@@ -229,10 +238,10 @@ func moderationDecodedView(text string) (string, int, error) {
 		}
 		current = strings.Join(additions, "\n")
 		if len(view) > 2*1024*1024 {
-			return view, total, errors.New("decoded_text_limit")
+			return view, decodedViews, total, errors.New("decoded_text_limit")
 		}
 	}
-	return view, total, inspectionError
+	return view, decodedViews, total, inspectionError
 }
 
 func moderationBase64Byte(b byte) bool {

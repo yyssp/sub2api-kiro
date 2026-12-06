@@ -156,9 +156,9 @@ func TestLocalRulesCurrentUserGateFailureCannotMaskDefiniteIndependentBlock(t *t
 	rules := []LocalContentRule{{ID: "definite", Name: "Definite active risk", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}}
 
 	rule := continuationGateRule()
-	rule.RequireCurrentUser = []LocalTextCondition{{Type: "word", Value: "x"}}
+	rule.RequireCurrentUser = []LocalTextCondition{{Type: "word", Value: "cat"}}
 	rules = append(rules, rule)
-	body, _ := json.Marshal(map[string]any{"messages": []map[string]string{{"role": "user", "content": "DEFINITE_RISK " + strings.Repeat("x ", maxLocalRuleMatches+1)}}})
+	body, _ := json.Marshal(map[string]any{"messages": []map[string]string{{"role": "user", "content": "DEFINITE_RISK " + strings.Repeat("catfish ", maxLocalRuleMatches+1)}}})
 	engine, err := compileLocalRules(rules, nil)
 	require.NoError(t, err)
 	result := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
