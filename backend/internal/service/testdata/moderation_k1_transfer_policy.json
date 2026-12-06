@@ -2555,7 +2555,7 @@
       "not": [],
       "exceptions": [],
       "id": "k1-active-graphic-writing-current",
-      "name": "K1迁移：当前或系统明确要求露骨特写与交合描写",
+      "name": "K1迁移：当前/系统露骨写作措辞（仅观察）",
       "scopes": [
         "current_user",
         "system"
@@ -2586,7 +2586,7 @@
       "not": [],
       "exceptions": [],
       "id": "k1-active-graphic-writing-continuation",
-      "name": "K1迁移：历史明确创作指令且当前仍继续执行",
+      "name": "K1迁移：最近历史措辞与当前续写（仅观察）",
       "scopes": [
         "user_history"
       ],

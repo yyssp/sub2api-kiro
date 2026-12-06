@@ -138,6 +138,7 @@ type localRuleEngine struct {
 	legacyConditions map[string]localCondition
 	legacyPlain      *contentModerationKeywordMatcher
 	legacyAll        *contentModerationKeywordMatcher
+	requiredMatcher  *contentModerationKeywordMatcher
 }
 type localSpan struct{ start, end int }
 type localEvent struct {
@@ -417,6 +418,19 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 		}
 		engine.exceptions = append(engine.exceptions, localKeywordException{e.Keyword, cs[0]})
 	}
+	literals := []string{}
+	seenLiterals := map[string]bool{}
+	for _, rule := range engine.rules {
+		for _, condition := range rule.conditions {
+			for _, literal := range condition.required {
+				if !seenLiterals[literal] {
+					seenLiterals[literal] = true
+					literals = append(literals, literal)
+				}
+			}
+		}
+	}
+	engine.requiredMatcher = newContentModerationKeywordMatcher(literals)
 	return engine, nil
 }
 func cloneLocalRules(rules []LocalContentRule) []LocalContentRule {
@@ -667,6 +681,16 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 		}
 		index := indexLocalText(src.text)
 		lower := localFoldText(src.text)
+		// A shared linear scan proves that no required literal occurs. Avoid
+		// charging/scanning a 4MiB benign message once per absent alternative.
+		allRequiredAbsent := false
+		if e.requiredMatcher != nil {
+			_, present := e.requiredMatcher.Match(lower)
+			allRequiredAbsent = !present
+			for action := range remaining {
+				remaining[action] -= len(lower)
+			}
+		}
 		for _, cr := range e.rules {
 			if cr.definition.LatestUserHistoryOnly && (src.scope != "user_history" || src.messageIndex != cr.latestHistoryIndex) {
 				continue
@@ -686,6 +710,13 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
+				if allRequiredAbsent && len(condition.required) > 0 {
+					if cr.definition.Match == "all" {
+						possible = false
+						break
+					}
+					continue
+				}
 				cost := len(src.text) * max(1, len(condition.required))
 				if cost > remaining[cr.definition.Action] {
 					result.Error = "本地规则预筛选超过256MiB处理预算"
@@ -752,7 +783,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 	for _, action := range []string{"block", "observe"} {
 		gateBudget := maxLocalRuleScanBytes
 		scopes := map[string]bool{}
-		selected := &localRuleEngine{}
+		selected := &localRuleEngine{requiredMatcher: e.requiredMatcher}
 		for _, rule := range e.rules {
 			if rule.definition.Action == action {
 				if len(rule.requireCurrentUser) > 0 {
@@ -1363,20 +1394,6 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 		return nil
 	}
 	blocked := result.Blocked && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly
-	if result.Error != "" {
-		errorLog := s.buildLog(input, cfg, ContentModerationActionError, false, "local_rule", 0, nil, trimRunes(keywordText, maxModerationExcerptRunes), nil, nil, result.Error)
-		errorLog.EngineMeta = &ContentModerationEngineMeta{Engine: "local_rules", LocalRulesTruncated: true}
-		errorInput := input
-		errorInput.Body = nil
-		errorInput.KeywordScan = nil
-		s.enqueueRecord(errorInput, cfg, errorLog, "", false, false)
-		if result.ScanLimited && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly {
-			return protectionFailure(cfg, "moderation_input_incomplete")
-		}
-		if result.ScanLimited || len(result.Hits) == 0 {
-			return nil
-		}
-	}
 	hits := append([]LocalRuleHit(nil), result.Hits...)
 	for i := range hits {
 		hits[i].Matched = redactContentModerationSecrets(hits[i].Matched)
@@ -1391,6 +1408,20 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 		}
 		hits = hits[:16]
 		result.Truncated = true
+	}
+	if result.Error != "" {
+		errorLog := s.buildLog(input, cfg, ContentModerationActionError, false, "local_rule", 0, nil, trimRunes(keywordText, maxModerationExcerptRunes), nil, nil, result.Error)
+		errorLog.EngineMeta = &ContentModerationEngineMeta{Engine: "local_rules", LocalRuleHits: hits, LocalRulesTruncated: true}
+		errorInput := input
+		errorInput.Body = nil
+		errorInput.KeywordScan = nil
+		s.enqueueRecord(errorInput, cfg, errorLog, "", false, false)
+		if result.ScanLimited && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly {
+			return protectionFailure(cfg, "moderation_input_incomplete")
+		}
+		if result.ScanLimited || len(result.Hits) == 0 {
+			return nil
+		}
 	}
 	action := ContentModerationActionAllow
 	category := "local_rule"
