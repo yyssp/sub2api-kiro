@@ -95,3 +95,5 @@ K1规则源是实际 `GET http://127.0.0.1:59137/api/admin/config/runtime` 的 `
 解码器还需对称处理坏片段在前：超长片段记录encoded_text_limit后跳过该片段，在原长度/片段/解码总量边界内继续后续独立片段，返回已有view和error。两种顺序风险/安全对照及故障矩阵回归通过17.063s。观察构造样本`expected_observed=false`仅表示不要求特定观察命中，不表示已证明无观察命中；宽泛引用/否定仍可作observe，不处罚。只有true项强制检查观察证据，公开报告不将false解释成未命中证明。
 
 解码视图容量也按单片段隔离：大段放不进剩余额度时记decoded_text_limit并继续尝试可容纳的小片段，保留2MiB视图/256KiB单段/24段/3轮上限；不在已宣告的能力之外保证完整性。新增多个192KiB明文编码段占满视图前后的小风险/安全段顺序回归与副作用对照，避免视图容量失败吞掉剩余可求证证据。
+
+Gemini媒体能力预检统一识别inlineData/inline_data/fileData/file_data及mimeType/mime_type混用：非image附件都标记unsupported_media_input，未知MIME不假装图片审核成功；故障allow/block保持，独立明确文本命中仍优先。媒体失败矩阵使用keyword_and_api路径，keyword_only本来明确不调用语义/媒体审查，其允许行为保持。

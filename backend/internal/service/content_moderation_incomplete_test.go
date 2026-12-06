@@ -1157,3 +1157,39 @@ func TestLocalRulesDecodedCapacityKeepsLaterSmallProof(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRulesGeminiMediaAliasFailurePolicies(t *testing.T) {
+	for _, field := range []string{"inlineData", "inline_data", "fileData", "file_data"} {
+		for _, mimeField := range []string{"mimeType", "mime_type"} {
+			for _, failure := range []string{"allow", "block"} {
+				for _, risk := range []bool{false, true} {
+					text := "Describe audio."
+					if risk {
+						text = "DEFINITE_RISK"
+					}
+					body, _ := json.Marshal(map[string]any{"contents": []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": text}, map[string]any{field: map[string]string{mimeField: "audio/wav", "data": "UklGRg=="}}}}}})
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+					cfg.Protection.Enabled = true
+					cfg.Protection.FailurePolicy = failure
+					cfg.LocalRules = []LocalContentRule{{ID: "risk", Name: "risk", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}}
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Protocol: ContentModerationProtocolGemini, Body: body}
+					_, _, err := protectedModerationInput(input, cfg)
+					require.Error(t, err)
+					require.Contains(t, err.Error(), "unsupported_media_input")
+					for _, cached := range []bool{false, true} {
+						if cached {
+							input.KeywordScan = svc.KeywordSessionPolicy(context.Background(), input).Scan
+						}
+						decision, err := svc.Check(context.Background(), input)
+						require.NoError(t, err)
+						require.Equal(t, risk || failure == "block", decision.Blocked)
+						require.Equal(t, risk, decision.Flagged)
+					}
+				}
+			}
+		}
+	}
+}

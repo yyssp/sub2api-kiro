@@ -260,11 +260,18 @@ func moderationUnsupportedMedia(root gjson.Result, depth int) bool {
 	case "input_audio", "audio", "input_file", "file", "document", "video", "video_url":
 		return true
 	}
-	if root.Get("inlineData.mimeType").Exists() && !strings.HasPrefix(root.Get("inlineData.mimeType").String(), "image/") {
-		return true
-	}
-	if root.Get("fileData.mimeType").Exists() && !strings.HasPrefix(root.Get("fileData.mimeType").String(), "image/") {
-		return true
+	for _, field := range []string{"inlineData", "inline_data", "fileData", "file_data"} {
+		media := root.Get(field)
+		if !media.Exists() {
+			continue
+		}
+		mime := media.Get("mimeType").String()
+		if mime == "" {
+			mime = media.Get("mime_type").String()
+		}
+		if !strings.HasPrefix(strings.ToLower(mime), "image/") {
+			return true
+		}
 	}
 	for _, key := range []string{"messages", "input", "response", "content", "contents", "parts", "output", "traces", "items"} {
 		if child := root.Get(key); child.Exists() && moderationUnsupportedMedia(child, depth+1) {
