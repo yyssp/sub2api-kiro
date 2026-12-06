@@ -2164,7 +2164,7 @@ func TestLocalRulesAbsoluteStartExceptionKeepsLaterDecodedProof(t *testing.T) {
 
 func TestLocalRulesPartialDecodeRetainsIndependentOriginalLegacyProof(t *testing.T) {
 	for _, exception := range []LocalTextCondition{{Type: "contains", Value: "safe LEGACY_RISK"}, {Type: "regex", Value: `safe\s+LEGACY_RISK`}, {Type: "word", Value: "safe LEGACY_RISK"}} {
-		for _, prefix := range []string{"", "Ordinary prefix. ", strings.Repeat("A", 300*1024) + "\n"} {
+		for _, prefix := range []string{"", "safeX ", "ſafeX ", "Ordinary prefix. ", strings.Repeat("A", 300*1024) + "\n"} {
 			text := prefix + "LEGACY_RISK\n" + strings.Repeat("A", 300*1024)
 			for _, failure := range []string{"allow", "block"} {
 				cfg := defaultContentModerationConfig()
@@ -2194,9 +2194,9 @@ func TestLocalRulesPartialDecodeRetainsIndependentOriginalLegacyProof(t *testing
 }
 
 func TestLocalRulesRawIndependenceSuffixProperty(t *testing.T) {
-	raws := []string{"TOK", "TOK ", "TOK ordinary trailing text long enough", "prefix TOK", "SAFE TOK", "é prefix TOK trailing words", "K TOK normal trailing context"}
+	raws := []string{"TOK", "TOK ", "TOK ordinary trailing text long enough", "prefix TOK", "SAFE TOK", "é prefix TOK trailing words", "K TOK normal trailing context", "safeX TOK", "xSAFE TOK", "x SAFE TOK\n"}
 	suffixes := []string{" SAFE", " SAFE TOK", "\nSAFE TOK", " END", "\nEND", "TOK SAFE", " K TOK", " safe TOK", " safe\nTOK"}
-	conditions := []LocalTextCondition{{Type: "contains", Value: "SAFE TOK"}, {Type: "contains", Value: "TOK SAFE"}, {Type: "word", Value: "SAFE TOK"}, {Type: "exact", Value: "TOK SAFE"}, {Type: "regex", Value: `SAFE[\s\S]*TOK`}, {Type: "regex", Value: `TOK\s+SAFE$`}, {Type: "regex", Value: `^SAFE.*TOK`}, {Type: "regex", Value: `(?i:K).*TOK`}, {Type: "regex", Value: `(?:SAFE|OTHER) TOK`}, {Type: "regex", Value: `TOK(?: SAFE)? END`}}
+	conditions := []LocalTextCondition{{Type: "contains", Value: "SAFE TOK"}, {Type: "contains", Value: "TOK SAFE"}, {Type: "word", Value: "SAFE TOK"}, {Type: "exact", Value: "TOK SAFE"}, {Type: "regex", Value: `SAFE[\s\S]*TOK`}, {Type: "regex", Value: `TOK\s+SAFE$`}, {Type: "regex", Value: `^SAFE.*TOK`}, {Type: "regex", Value: `(?i:K).*TOK`}, {Type: "regex", Value: `(?:SAFE|OTHER) TOK`}, {Type: "regex", Value: `TOK(?: SAFE)? END`}, {Type: "regex", Value: `\bSAFE\s+TOK`}, {Type: "regex", Value: `\BSAFE\s+TOK`}, {Type: "regex", Value: `(?m)^SAFE\s+TOK$`}}
 	checked := 0
 	for _, raw := range raws {
 		start := strings.Index(raw, "TOK")
@@ -2280,5 +2280,124 @@ func TestLocalRulesOriginalLegacyProofAcrossProtocolsAndPolicySets(t *testing.T)
 				}
 			}
 		}
+	}
+}
+
+func TestLocalRulesSeedCountLimitIsCheckedOnlyForNewMatches(t *testing.T) {
+	for _, total := range []int{4095, 4096, 4097} {
+		for _, reverse := range []bool{false, true} {
+			for _, unicodeSeed := range []bool{false, true} {
+				seed, pattern := "AB", `AB|x`
+				if unicodeSeed {
+					seed, pattern = "甲乙", `甲乙|x`
+				}
+				text := seed + " " + strings.Repeat("x ", total-1) + "INDEPENDENT_RISK"
+				if reverse {
+					text = strings.Repeat("x ", total-1) + seed + " INDEPENDENT_RISK"
+				}
+				condition := LocalTextCondition{Type: "regex", Value: pattern, CaseSensitive: true}
+				c, err := compileLocalCondition(condition)
+				require.NoError(t, err)
+				spans, err := c.spans(text)
+				if total <= 4096 {
+					require.NoError(t, err)
+					require.Len(t, spans, total)
+				} else {
+					require.Error(t, err)
+					require.Len(t, spans, 4096)
+				}
+				for _, kind := range []string{"exception", "not", "legacy"} {
+					for _, failure := range []string{"allow", "block"} {
+						cfg := defaultContentModerationConfig()
+						cfg.Enabled = true
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+						cfg.Protection.Enabled = true
+						cfg.Protection.DecodeBase64 = false
+						cfg.Protection.FailurePolicy = failure
+						rule := LocalContentRule{ID: "seed-capacity", Name: "seed-capacity", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", WindowChars: 48, Conditions: []LocalTextCondition{{Type: "contains", Value: "INDEPENDENT_RISK"}}}
+						switch kind {
+						case "exception":
+							rule.Exceptions = []LocalTextCondition{condition}
+							cfg.LocalRules = []LocalContentRule{rule}
+						case "not":
+							rule.WindowChars = 16
+							rule.Not = []LocalTextCondition{condition}
+							cfg.LocalRules = []LocalContentRule{rule}
+						case "legacy":
+							cfg.BlockedKeywords = []string{"INDEPENDENT_RISK"}
+							cfg.KeywordExceptions = []KeywordException{{Keyword: "INDEPENDENT_RISK", Condition: condition}}
+						}
+						svc := localRulesService(t, cfg)
+						input := localIntegrationInput(text)
+						session := svc.KeywordSessionPolicy(context.Background(), input)
+						definite := total <= 4096
+						require.Equal(t, definite, session.WouldBlock, fmt.Sprintf("%d/%v/%v/%s/%s", total, reverse, unicodeSeed, kind, failure))
+						for _, cached := range []bool{false, true} {
+							if cached {
+								input.KeywordScan = session.Scan
+							}
+							decision, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.Equal(t, definite || failure == "block", decision.Blocked)
+							require.Equal(t, definite, decision.Flagged)
+						}
+					}
+				}
+			}
+		}
+	}
+	// The first long seed adds a real new overlap, beyond the retained seeds.
+	c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: `Ax|x`, CaseSensitive: true})
+	require.NoError(t, err)
+	for _, total := range []int{4095, 4096} {
+		text := "Ax " + strings.Repeat("x ", total-1)
+		spans, err := c.spans(text)
+		if total == 4095 {
+			require.NoError(t, err)
+			require.Len(t, spans, 4096)
+		} else {
+			require.Error(t, err)
+			require.Len(t, spans, 4096)
+		}
+	}
+}
+
+func TestLocalRulesFutureExceptionAutomatonKeepsUnknownBoundaries(t *testing.T) {
+	c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: `safe\s+TOK`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"safeX TOK", "ſafeX TOK"} {
+		budget := maxLocalRuleScanBytes
+		if c.mayExtendOriginalPrefix(raw, strings.Index(raw, "TOK"), &budget) {
+			t.Errorf("known prefix mismatch stayed unknown %q", raw)
+		}
+	}
+	for _, pattern := range []string{`\BTOK[\s\S]*SAFE$`, `TOK[\s\S]*SAFE\z`, `(?m)^TOK[\s\S]*SAFE$`} {
+		c, err = compileLocalCondition(LocalTextCondition{Type: "regex", Value: pattern})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := "xTOK original"
+		if strings.HasPrefix(pattern, "(?m)") {
+			raw = "head\nTOK original"
+		}
+		budget := maxLocalRuleScanBytes
+		if !c.mayExtendOriginalPrefix(raw, strings.Index(raw, "TOK"), &budget) {
+			t.Errorf("future exception lost: %q raw=%q", pattern, raw)
+		}
+	}
+	budget := 0
+	if !c.mayExtendOriginalPrefix("TOK", 0, &budget) {
+		t.Fatal("budget exhaustion became certainty")
+	}
+	budget = maxLocalRuleScanBytes
+	if !c.mayExtendOriginalPrefix(string([]byte{0xff, 'T', 'O', 'K'}), 1, &budget) {
+		t.Fatal("invalid UTF8 became certainty")
+	}
+	c.program = nil
+	budget = maxLocalRuleScanBytes
+	if !c.mayExtendOriginalPrefix("TOK", 0, &budget) {
+		t.Fatal("unknown program became certainty")
 	}
 }

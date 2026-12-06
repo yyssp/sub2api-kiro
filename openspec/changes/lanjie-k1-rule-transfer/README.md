@@ -71,6 +71,7 @@ python3 verify_decoded_context_http.py
 python3 verify_decoded_not_http.py
 python3 verify_decoded_unused_not_http.py
 python3 verify_proof_budget_http.py
+python3 verify_seed_count_http.py
 docker compose -p lanjie-rule-transfer-validation down
 ```
 

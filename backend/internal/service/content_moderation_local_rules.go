@@ -123,8 +123,7 @@ type localCondition struct {
 	required       []string
 	literalMatcher *contentModerationKeywordMatcher
 	absoluteStart  bool
-	leadingLiteral []rune
-	leadingFold    bool
+	program        *syntax.Prog
 }
 type compiledLocalRule struct {
 	definition                  LocalContentRule
@@ -187,26 +186,7 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 		return localCondition{}, err
 	}
 	required := localRequiredLiterals(tree)
-	leading, fold := localRegexLeadingLiteral(tree)
-	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), leadingLiteral: leading, leadingFold: fold}, nil
-}
-
-func localRegexLeadingLiteral(tree *syntax.Regexp) ([]rune, bool) {
-	switch tree.Op {
-	case syntax.OpLiteral:
-		return tree.Rune, tree.Flags&syntax.FoldCase != 0
-	case syntax.OpCapture:
-		return localRegexLeadingLiteral(tree.Sub[0])
-	case syntax.OpConcat:
-		for _, child := range tree.Sub {
-			switch child.Op {
-			case syntax.OpEmptyMatch, syntax.OpBeginText, syntax.OpEndText, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
-				continue
-			}
-			return localRegexLeadingLiteral(child)
-		}
-	}
-	return nil, false
+	return localCondition{definition: c, regex: re, overlap: overlap, maxBytes: localRegexpMaxBytes(tree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program}, nil
 }
 
 type localKeywordDecodeState struct {
@@ -214,10 +194,10 @@ type localKeywordDecodeState struct {
 	stablePrefixBytes int
 }
 
-// Appended decoded content cannot change this original prefix. Prove that
-// every configured exception is independent of it before retaining a hit.
+// Only original-prefix spans are stable when skipped decoded fragments might
+// later insert before accepted fragments. Existing exclusions must be complete.
 func (e *localRuleEngine) legacyRawProofIndependent(keyword, text string, span localSpan, state localKeywordDecodeState, budget *int) bool {
-	if span.start < 0 || span.end > state.stablePrefixBytes || state.stablePrefixBytes > len(text) {
+	if span.start < 0 || span.end > state.stablePrefixBytes || span.end < span.start || state.stablePrefixBytes > len(text) {
 		return false
 	}
 	for _, exception := range e.exceptions {
@@ -228,60 +208,99 @@ func (e *localRuleEngine) legacyRawProofIndependent(keyword, text string, span l
 		if c.maxBytes < maxLocalRuleTextBytes && span.start+c.maxBytes+utf8.UTFMax < state.stablePrefixBytes {
 			continue
 		}
-		if len(c.leadingLiteral) == 0 {
+		if c.mayExtendOriginalPrefix(text[:state.stablePrefixBytes], span.start, budget) {
 			return false
-		}
-		raw := text[:state.stablePrefixBytes]
-		fixed := c.definition.Type == "contains" || c.definition.Type == "word" || c.definition.Type == "exact"
-		startAt := 0
-		if fixed {
-			startAt = max(0, span.end-c.maxBytes)
-			for startAt > 0 && !utf8.RuneStart(raw[startAt]) {
-				startAt--
-			}
-		}
-		for start := startAt; start <= span.start && start < len(raw); {
-			if (c.definition.Type == "exact" || c.absoluteStart) && start > 0 {
-				break
-			}
-			position, matched := start, true
-			if c.definition.Type == "word" && start > 0 {
-				previous, _ := utf8.DecodeLastRuneInString(raw[:start])
-				matched = !localWordRune(previous)
-			}
-			for _, want := range c.leadingLiteral {
-				if !matched {
-					break
-				}
-				if *budget < utf8.UTFMax {
-					return false
-				}
-				*budget -= utf8.UTFMax
-				if position >= len(raw) {
-					// A future suffix can still complete this prefix.
-					return false
-				}
-				got, width := utf8.DecodeRuneInString(raw[position:])
-				if got != want && (!c.leadingFold || !strings.EqualFold(string(got), string(want))) {
-					matched = false
-					break
-				}
-				position += width
-			}
-			if matched && c.definition.Type == "word" && position < len(raw) {
-				next, _ := utf8.DecodeRuneInString(raw[position:])
-				matched = !localWordRune(next)
-			}
-			if matched && (!fixed || position >= span.end) {
-				if c.definition.Type != "exact" || position >= len(raw) {
-					return false
-				}
-			}
-			_, width := utf8.DecodeRuneInString(raw[start:])
-			start += width
 		}
 	}
 	return true
+}
+
+// This is an over-approximation of future coverage, not another matcher:
+// all regex branches remain possible regardless of their normal priority.
+// A false result proves no future suffix can complete a match starting before
+// the existing proof. Unsupported state or exhausted work always stays unknown.
+func (c localCondition) mayExtendOriginalPrefix(raw string, latestStart int, budget *int) bool {
+	if c.program == nil || len(raw) > maxLocalRuleTextBytes || latestStart < 0 || latestStart > len(raw) || !utf8.ValidString(raw) {
+		return true
+	}
+	program := c.program
+	active, next, work := []uint32{}, []uint32{}, []uint32{}
+	visited := make([]uint32, len(program.Inst))
+	generation := uint32(0)
+	previous := rune(-1)
+	for position := 0; ; {
+		following, width := rune(-1), 0
+		if position < len(raw) {
+			following, width = utf8.DecodeRuneInString(raw[position:])
+		}
+		work = append(work[:0], active...)
+		if position <= latestStart && (c.definition.Type != "exact" || position == 0) {
+			work = append(work, uint32(program.Start))
+		}
+		next = next[:0]
+		generation++
+		context := syntax.EmptyOpContext(previous, following)
+		for len(work) > 0 {
+			pc := work[len(work)-1]
+			work = work[:len(work)-1]
+			if int(pc) >= len(program.Inst) {
+				return true
+			}
+			if visited[pc] == generation {
+				continue
+			}
+			if budget == nil || *budget < utf8.UTFMax {
+				return true
+			}
+			*budget -= utf8.UTFMax
+			visited[pc] = generation
+			instruction := &program.Inst[pc]
+			switch instruction.Op {
+			case syntax.InstFail:
+			case syntax.InstAlt, syntax.InstAltMatch:
+				work = append(work, instruction.Out, instruction.Arg)
+			case syntax.InstCapture, syntax.InstNop:
+				work = append(work, instruction.Out)
+			case syntax.InstEmptyWidth:
+				required := syntax.EmptyOp(instruction.Arg)
+				// At this frontier the next rune is unknown, not necessarily EOF.
+				if position == len(raw) || required&context == required {
+					work = append(work, instruction.Out)
+				}
+			case syntax.InstMatch:
+				if position == len(raw) {
+					return true
+				}
+			case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
+				if position == len(raw) {
+					return true
+				}
+				matches := false
+				switch instruction.Op {
+				case syntax.InstRune, syntax.InstRune1:
+					matches = instruction.MatchRune(following)
+				case syntax.InstRuneAny:
+					matches = true
+				case syntax.InstRuneAnyNotNL:
+					matches = following != '\n'
+				}
+				if matches {
+					next = append(next, instruction.Out)
+				}
+			default:
+				return true
+			}
+		}
+		if position == len(raw) {
+			return false
+		}
+		if len(next) == 0 && position >= latestStart {
+			return false
+		}
+		active, next = next, active[:0]
+		previous = following
+		position += width
+	}
 }
 
 // Every successful path must require the absolute start of the original text.
@@ -675,9 +694,6 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		scanEnd := match[1]
 		_, size := utf8.DecodeRuneInString(text[match[0]:])
 		for start := max(match[0]+size, probeNext); start < scanEnd; {
-			if len(out) >= maxLocalRuleMatches {
-				return sortLocalSpans(out), fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
-			}
 			_, previousSize := utf8.DecodeLastRuneInString(text[:start])
 			previous := start - previousSize
 			cost := min(len(text)-previous, c.maxBytes+utf8.UTFMax)
@@ -690,6 +706,9 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 			if found != nil && previous+found[1] > start {
 				end := previous + found[1]
 				if !seen[start] {
+					if len(out) >= maxLocalRuleMatches {
+						return sortLocalSpans(out), fmt.Errorf("正则重叠命中超过%d处", maxLocalRuleMatches)
+					}
 					out = append(out, localSpan{start, end})
 					seen[start] = true
 				}

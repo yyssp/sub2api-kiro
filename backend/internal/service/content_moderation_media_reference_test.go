@@ -1239,27 +1239,42 @@ func TestLocalRulesPartialPositiveProofSurvivesOverlapBudget(t *testing.T) {
 			}
 		}
 	}
-	// Force the overlap implementation, with complete negative/exception proofs.
-	for _, match := range []string{"any", "all"} {
-		rule := LocalContentRule{ID: "positive", Name: "positive", Action: "block", Scopes: []string{"current_user"}, Match: match, Unit: "message", Conditions: []LocalTextCondition{{Type: "regex", Value: `(?s)^BEGIN.*END$`}}, Exceptions: []LocalTextCondition{{Type: "contains", Value: "SAFE_EXEMPT"}}}
-		if match == "all" {
-			rule.Conditions = append(rule.Conditions, LocalTextCondition{Type: "contains", Value: "END"})
+	// Absolute anchors have one possible start and can finish directly;
+	// retain a genuinely limited non-anchored overlap control as well.
+	for _, anchored := range []bool{false, true} {
+		pattern := `(?s)BEGIN.*END$`
+		if anchored {
+			pattern = `(?s)^BEGIN.*END$`
 		}
-		engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
-		require.NoError(t, err)
-		body, _ := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": "BEGIN" + strings.Repeat("a", 32768) + "END"}}})
-		v := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
-		require.True(t, v.Blocked)
-		require.NotEmpty(t, v.Error)
-		// An incomplete exception cannot convict from the same partial positive.
-		rule.Exceptions = []LocalTextCondition{{Type: "regex", Value: `(?s)^BEGIN.*END$`}}
-		engine, err = compileLocalRules([]LocalContentRule{rule}, nil)
-		require.NoError(t, err)
-		v = engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
-		require.False(t, v.Blocked)
-		require.True(t, v.ScanLimited)
-		require.NotEmpty(t, v.Error)
+		for _, match := range []string{"any", "all"} {
+			rule := LocalContentRule{ID: "positive", Name: "positive", Action: "block", Scopes: []string{"current_user"}, Match: match, Unit: "message", Conditions: []LocalTextCondition{{Type: "regex", Value: pattern}}, Exceptions: []LocalTextCondition{{Type: "contains", Value: "SAFE_EXEMPT"}}}
+			if match == "all" {
+				rule.Conditions = append(rule.Conditions, LocalTextCondition{Type: "contains", Value: "END"})
+			}
+			engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+			require.NoError(t, err)
+			body, _ := json.Marshal(map[string]any{"messages": []any{map[string]string{"role": "user", "content": "BEGIN" + strings.Repeat("a", 32768) + "END"}}})
+			v := engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+			require.True(t, v.Blocked)
+			if anchored {
+				require.Empty(t, v.Error)
+			} else {
+				require.NotEmpty(t, v.Error)
+			}
+			rule.Exceptions = []LocalTextCondition{{Type: "regex", Value: pattern}}
+			engine, err = compileLocalRules([]LocalContentRule{rule}, nil)
+			require.NoError(t, err)
+			v = engine.evaluateInput(ContentModerationProtocolAnthropicMessages, body)
+			require.False(t, v.Blocked)
+			require.Equal(t, !anchored, v.ScanLimited)
+			if anchored {
+				require.Empty(t, v.Error)
+			} else {
+				require.NotEmpty(t, v.Error)
+			}
+		}
 	}
+
 }
 
 func TestModerationSystemOneDataDoesNotBecomeExecutionInstruction(t *testing.T) {
