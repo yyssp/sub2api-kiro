@@ -856,9 +856,9 @@ func localCurrentUserGate(conditions []localCondition, sources []localRuleSource
 			continue
 		}
 		if task.Len() > 0 {
-			task.WriteByte('\n')
+			_ = task.WriteByte('\n')
 		}
-		task.WriteString(source.text)
+		_, _ = task.WriteString(source.text)
 	}
 	text := task.String()
 	if text == "" {

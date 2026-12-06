@@ -47,9 +47,10 @@ func TestLocalRulesIncompleteDoesNotInventOrEraseEvidence(t *testing.T) {
 								cfg.LocalRules = append(cfg.LocalRules, r)
 							}
 						}
-						if position == "before" {
+						switch position {
+						case "before":
 							cfg.LocalRules = append([]LocalContentRule{definite}, cfg.LocalRules...)
-						} else if position == "after" {
+						case "after":
 							cfg.LocalRules = append(cfg.LocalRules, definite)
 						}
 						body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": text}}}
