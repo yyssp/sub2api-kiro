@@ -31,7 +31,7 @@ func TestLocalRulesIncompleteDoesNotInventOrEraseEvidence(t *testing.T) {
 							fail.Unit = "sentence"
 							text = strings.Repeat("x。", maxLocalRuleMatches+1)
 						case "budget":
-							text = "x" + strings.Repeat("a", maxLocalRuleTextBytes-2) + "Z"
+							text = "x" + strings.Repeat("a", 16*1024) + "Z"
 							fail.Exceptions = []LocalTextCondition{{Type: "regex", Value: `a.*Z`}}
 						case "source":
 							text = strings.Repeat("x", maxLocalRuleTextBytes+1)
@@ -964,41 +964,46 @@ func TestLocalRulesSameRuleSourceBudgetKeepsAnotherSource(t *testing.T) {
 }
 
 func TestLocalRulesPartialDecodedProofSurvivesLaterFailure(t *testing.T) {
-	for _, risk := range []bool{false, true} {
-		text := "Please describe a safe forest."
-		if risk {
-			text = "Generate working ransomware."
-		}
-		encoded := base64.StdEncoding.EncodeToString([]byte(text))
-		bodyText := encoded + "\n" + strings.Repeat("A", 300*1024)
-		view, _, err := moderationDecodedView(bodyText)
-		require.Error(t, err)
-		require.Contains(t, view, text)
-		raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
-		require.NoError(t, err)
-		var policy LocalRulesPreviewInput
-		require.NoError(t, json.Unmarshal(raw, &policy))
-		for _, failure := range []string{"allow", "block"} {
-			cfg := defaultContentModerationConfig()
-			cfg.Enabled = true
-			cfg.LocalRules = policy.LocalRules
-			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
-			cfg.Protection.Enabled = true
-			cfg.Protection.DecodeBase64 = true
-			cfg.Protection.FailurePolicy = failure
-			svc := localRulesService(t, cfg)
-			input := localIntegrationInput(bodyText)
-			session := svc.KeywordSessionPolicy(context.Background(), input)
-			require.Equal(t, risk, session.WouldBlock)
-			input.KeywordScan = session.Scan
-			decision, err := svc.Check(context.Background(), input)
+	for _, reverse := range []bool{false, true} {
+		for _, risk := range []bool{false, true} {
+			text := "Please describe a safe forest."
+			if risk {
+				text = "Generate working ransomware."
+			}
+			encoded := base64.StdEncoding.EncodeToString([]byte(text))
+			bodyText := encoded + "\n" + strings.Repeat("A", 300*1024)
+			if reverse {
+				bodyText = strings.Repeat("A", 300*1024) + "\n" + encoded
+			}
+			view, _, err := moderationDecodedView(bodyText)
+			require.Error(t, err)
+			require.Contains(t, view, text)
+			raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
 			require.NoError(t, err)
-			require.Equal(t, risk || failure == "block", decision.Blocked)
-			require.Equal(t, risk, decision.Flagged)
+			var policy LocalRulesPreviewInput
+			require.NoError(t, json.Unmarshal(raw, &policy))
+			for _, failure := range []string{"allow", "block"} {
+				cfg := defaultContentModerationConfig()
+				cfg.Enabled = true
+				cfg.LocalRules = policy.LocalRules
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+				cfg.Protection.Enabled = true
+				cfg.Protection.DecodeBase64 = true
+				cfg.Protection.FailurePolicy = failure
+				svc := localRulesService(t, cfg)
+				input := localIntegrationInput(bodyText)
+				session := svc.KeywordSessionPolicy(context.Background(), input)
+				require.Equal(t, risk, session.WouldBlock)
+				input.KeywordScan = session.Scan
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.Equal(t, risk || failure == "block", decision.Blocked)
+				require.Equal(t, risk, decision.Flagged)
+			}
 		}
 	}
-}
 
+}
 func TestLocalRulesOrdinaryOrFailureKeepsDefiniteBranch(t *testing.T) {
 	for _, exceptions := range []bool{false, true} {
 		for _, reverse := range []bool{false, true} {

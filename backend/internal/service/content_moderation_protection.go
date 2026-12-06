@@ -161,6 +161,7 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 // images, guess binary text, or silently truncate an oversized encoded segment.
 func moderationDecodedView(text string) (string, int, error) {
 	view, current, total := text, text, 0
+	var inspectionError error
 	for pass := 0; pass < 3; pass++ {
 		var additions []string
 		for i := 0; i < len(current); {
@@ -178,7 +179,8 @@ func moderationDecodedView(text string) (string, int, error) {
 				continue
 			}
 			if len(run) > 256*1024 {
-				return view, total, errors.New("encoded_text_limit")
+				inspectionError = errors.New("encoded_text_limit")
+				continue
 			}
 			var decoded []byte
 			var err error
@@ -229,7 +231,7 @@ func moderationDecodedView(text string) (string, int, error) {
 			return view, total, errors.New("decoded_text_limit")
 		}
 	}
-	return view, total, nil
+	return view, total, inspectionError
 }
 
 func moderationBase64Byte(b byte) bool {
