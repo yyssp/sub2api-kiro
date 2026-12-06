@@ -26,6 +26,8 @@ fixtures=[
  ('raw-legacy-end','A'*(300*1024)+'\nLEGACY_RISK',None,['LEGACY_RISK'],[{'keyword':'LEGACY_RISK','condition':{'type':'contains','value':'safe LEGACY_RISK'}}],True),
  ('raw-legacy-known-mismatch','safeX LEGACY_RISK\n'+'A'*(300*1024),None,['LEGACY_RISK'],[{'keyword':'LEGACY_RISK','condition':{'type':'regex','value':r'safe\s+LEGACY_RISK'}}],True),
  ('raw-legacy-unicode-mismatch','ſafeX LEGACY_RISK\n'+'A'*(300*1024),None,['LEGACY_RISK'],[{'keyword':'LEGACY_RISK','condition':{'type':'regex','value':r'safe\s+LEGACY_RISK'}}],True),
+ ('raw-legacy-word-boundary','A'*(300*1024)+' Xsafe LEGACY_RISK',None,['LEGACY_RISK'],[{'keyword':'LEGACY_RISK','condition':{'type':'word','value':'safe LEGACY_RISK'}}],True),
+ ('raw-legacy-word-unicode','A'*(300*1024)+' 中safe LEGACY_RISK',None,['LEGACY_RISK'],[{'keyword':'LEGACY_RISK','condition':{'type':'word','value':'safe LEGACY_RISK'}}],True),
  ('raw-legacy-regex','LEGACY_RISK\n'+'A'*(300*1024),None,['LEGACY_RISK'],[{'keyword':'LEGACY_RISK','condition':{'type':'regex','value':r'safe\s+LEGACY_RISK'}}],True),
 ]
 try:
@@ -52,4 +54,4 @@ try:
     checks.append({'name':name,'request_id':active_request_id,'audit_log_ids':[x['id']for x in exact],'flagged':any(x.get('flagged')for x in exact),'base_rules':count,'failure':failure,'status':status,'expected':expected,'proof_error_code':value['error'].get('code',value['error'].get('type'))if risk else None,'upstream_calls':state['upstream']})
 finally:
  restore={k:old[k]for k in ['enabled','mode','keyword_blocking_mode','blocked_keywords','keyword_exceptions','local_rules','protection','auto_ban_enabled','email_on_hit','all_groups','group_ids']};api('PUT','/admin/risk-control/config',restore)
-result={'passed':len(checks)==54,'checks':checks,'production_writes':0,'official_upstream_calls':0};(root/'proof-budget-http-results.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n');assert result['passed'];print(json.dumps({'passed':True,'checks':len(checks)}))
+result={'passed':len(checks)==66,'checks':checks,'production_writes':0,'official_upstream_calls':0};(root/'proof-budget-http-results.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n');assert result['passed'];print(json.dumps({'passed':True,'checks':len(checks)}))

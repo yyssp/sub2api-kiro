@@ -234,7 +234,8 @@ func (c localCondition) mayExtendOriginalPrefix(raw string, latestStart int, bud
 			following, width = utf8.DecodeRuneInString(raw[position:])
 		}
 		work = append(work[:0], active...)
-		if position <= latestStart && (c.definition.Type != "exact" || position == 0) {
+		validStart := c.definition.Type != "word" || position == 0 || !localWordRune(previous)
+		if position <= latestStart && validStart && (c.definition.Type != "exact" || position == 0) {
 			work = append(work, uint32(program.Start))
 		}
 		next = next[:0]

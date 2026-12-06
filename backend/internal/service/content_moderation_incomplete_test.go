@@ -2401,3 +2401,39 @@ func TestLocalRulesFutureExceptionAutomatonKeepsUnknownBoundaries(t *testing.T) 
 		t.Fatal("unknown program became certainty")
 	}
 }
+
+func TestLocalRulesOriginalWordExceptionBoundaryIsStable(t *testing.T) {
+	for _, prefix := range []string{"X", "7", "_", "é", "中", "K"} {
+		text := strings.Repeat("A", 300*1024) + " " + prefix + "safe LEGACY_RISK"
+		for _, failure := range []string{"allow", "block"} {
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			cfg.Protection.Enabled = true
+			cfg.Protection.DecodeBase64 = true
+			cfg.Protection.FailurePolicy = failure
+			cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+			cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "word", Value: "safe LEGACY_RISK"}}}
+			svc := localRulesService(t, cfg)
+			input := localIntegrationInput(text)
+			session := svc.KeywordSessionPolicy(context.Background(), input)
+			require.True(t, session.WouldBlock, prefix)
+			for _, cached := range []bool{false, true} {
+				if cached {
+					input.KeywordScan = session.Scan
+				}
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				require.True(t, decision.Blocked, prefix)
+				require.True(t, decision.Flagged, prefix)
+			}
+		}
+	}
+	c, err := compileLocalCondition(LocalTextCondition{Type: "word", Value: "safe LEGACY_RISK"})
+	require.NoError(t, err)
+	for _, raw := range []string{"safe LEGACY_RISK", "Xsafe LEGACY_RISK", "é safe LEGACY_RISK", "ſafe LEGACY_RISK"} {
+		budget := maxLocalRuleScanBytes
+		possible := c.mayExtendOriginalPrefix(raw, strings.Index(raw, "LEGACY_RISK"), &budget)
+		require.Equal(t, raw != "Xsafe LEGACY_RISK", possible, raw)
+	}
+}
