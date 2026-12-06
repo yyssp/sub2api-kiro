@@ -306,7 +306,7 @@ func localRegexInitialLiteral(program *syntax.Prog) ([]rune, bool) {
 	pc := uint32(program.Start)
 	seen := make([]bool, len(program.Inst))
 	prefix, folded := []rune{}, false
-	for int(pc) < len(program.Inst) && !seen[pc] && len(prefix) < 256 {
+	for int(pc) < len(program.Inst) && !seen[pc] && len(prefix) < len(program.Inst) {
 		seen[pc] = true
 		instruction := &program.Inst[pc]
 		switch instruction.Op {
@@ -325,48 +325,157 @@ func localRegexInitialLiteral(program *syntax.Prog) ([]rune, bool) {
 	return prefix, folded
 }
 
-// A covering match starts no later than latestStart. There are k known runes
-// after every such start, so a missing initial k-rune prefix cannot be supplied
-// by future decoded text. A positive filter is deliberately inconclusive.
+// Search the complete necessary initial literal with KMP. A future suffix can
+// complete only a suffix of raw that is already a prefix of this literal. Full
+// occurrences and unfinished EOF prefixes are relevant only before latestStart.
+// A positive filter is inconclusive and never changes the reverse allowance.
 func (c localCondition) initialPrefixImpossible(raw string, latestStart int, budget *int) bool {
-	end, k := latestStart, 0
-	for end < len(raw) && k < len(c.initialLiteral) {
-		_, width := utf8.DecodeRuneInString(raw[end:])
-		end += width
-		k++
-	}
-	if k == 0 || budget == nil {
+	if len(c.initialLiteral) == 0 || budget == nil || *budget < utf8.UTFMax || latestStart == len(raw) {
 		return false
 	}
-	needle := string(c.initialLiteral[:k])
-	firstEnd := 0
-	for n := 0; n < k; n++ {
-		_, width := utf8.DecodeRuneInString(raw[firstEnd:])
-		firstEnd += width
+	prefix := c.initialLiteral
+	if c.initialFold {
+		prefix = []rune(localFoldText(string(prefix)))
 	}
-	// Common repeated prefixes should retain the original reverse proof budget.
-	// In particular, finding a prefix never bypasses the reverse automaton.
-	quickCost := 8 * (firstEnd + len(needle))
-	if *budget >= quickCost {
-		first := raw[:firstEnd]
-		if c.initialFold {
-			first, needle = localFoldText(first), localFoldText(needle)
-		}
-		*budget -= quickCost
-		if first == needle {
+	failure := make([]int, len(prefix))
+	spend := func() bool {
+		if *budget < utf8.UTFMax {
 			return false
 		}
+		*budget -= utf8.UTFMax
+		return true
 	}
-	cost := 8 * (end + len(needle))
-	if *budget < cost {
-		return false
+	for i, q := 1, 0; i < len(prefix); i++ {
+		if !spend() {
+			return false
+		}
+		for q > 0 && prefix[i] != prefix[q] {
+			if !spend() {
+				return false
+			}
+			q = failure[q-1]
+		}
+		if prefix[i] == prefix[q] {
+			q++
+		}
+		failure[i] = q
 	}
-	*budget -= cost
-	known := raw[:end]
-	if c.initialFold {
-		known, needle = localFoldText(known), localFoldText(needle)
+	starts := make([]int, len(prefix))
+	q, n := 0, 0
+	for position, r := range raw {
+		if !spend() {
+			return false
+		}
+		if c.initialFold {
+			r = localFoldRune(r)
+		}
+		starts[n%len(starts)] = position
+		for q > 0 && r != prefix[q] {
+			if !spend() {
+				return false
+			}
+			q = failure[q-1]
+		}
+		if r == prefix[q] {
+			q++
+		}
+		n++
+		if q == len(prefix) {
+			if starts[(n-q)%len(starts)] <= latestStart {
+				return false
+			}
+			q = failure[q-1]
+		}
 	}
-	return !strings.Contains(known, needle)
+	return q == 0 || starts[(n-q)%len(starts)] > latestStart
+}
+
+// Optional forward proof complements the reverse frontier: an early known
+// mismatch can eliminate paths before a long unconstrained tail. Its work is
+// charged to the shared auxiliary allowance, never the existing reverse one.
+func (c localCondition) forwardPrefixPossible(raw string, latestStart int, budget *int) bool {
+	if budget == nil || *budget < utf8.UTFMax {
+		return true
+	}
+	program := c.program
+	active, next, work := []uint32{}, []uint32{}, []uint32{}
+	visited := make([]uint32, len(program.Inst))
+	generation := uint32(0)
+	previous := rune(-1)
+	position := 0
+	for {
+		following, width := rune(-1), 0
+		if position < len(raw) {
+			following, width = utf8.DecodeRuneInString(raw[position:])
+		}
+		work = append(work[:0], active...)
+		validStart := c.definition.Type != "word" || position == 0 || !localWordRune(previous)
+		if position <= latestStart && validStart && (c.definition.Type != "exact" || position == 0) {
+			work = append(work, uint32(program.Start))
+		}
+		next = next[:0]
+		generation++
+		context := syntax.EmptyOpContext(previous, following)
+		for len(work) > 0 {
+			pc := work[len(work)-1]
+			work = work[:len(work)-1]
+			if int(pc) >= len(program.Inst) {
+				return true
+			}
+			if visited[pc] == generation {
+				continue
+			}
+			if budget == nil || *budget < utf8.UTFMax {
+				return true
+			}
+			*budget -= utf8.UTFMax
+			visited[pc] = generation
+			instruction := &program.Inst[pc]
+			switch instruction.Op {
+			case syntax.InstFail:
+			case syntax.InstAlt, syntax.InstAltMatch:
+				work = append(work, instruction.Out, instruction.Arg)
+			case syntax.InstCapture, syntax.InstNop:
+				work = append(work, instruction.Out)
+			case syntax.InstEmptyWidth:
+				required := syntax.EmptyOp(instruction.Arg)
+				if position == len(raw) || required&context == required {
+					work = append(work, instruction.Out)
+				}
+			case syntax.InstMatch:
+				if position == len(raw) {
+					return true
+				}
+			case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
+				if position == len(raw) {
+					return true
+				}
+				matches := false
+				switch instruction.Op {
+				case syntax.InstRune, syntax.InstRune1:
+					matches = instruction.MatchRune(following)
+				case syntax.InstRuneAny:
+					matches = true
+				case syntax.InstRuneAnyNotNL:
+					matches = following != '\n'
+				}
+				if matches {
+					next = append(next, instruction.Out)
+				}
+			default:
+				return true
+			}
+		}
+		if position == len(raw) {
+			return false
+		}
+		if len(next) == 0 && position >= latestStart {
+			return false
+		}
+		active, next = next, active[:0]
+		previous = following
+		position += width
+	}
 }
 
 // Work backwards from the unknown suffix frontier. Every program counter is
@@ -388,7 +497,7 @@ func (c localCondition) mayExtendOriginalPrefixWithFilter(raw string, latestStar
 	if budget == nil || *budget < utf8.UTFMax {
 		return true
 	}
-	if c.initialPrefixImpossible(raw, latestStart, prefixBudget) {
+	if c.initialPrefixImpossible(raw, latestStart, prefixBudget) || !c.forwardPrefixPossible(raw, latestStart, prefixBudget) {
 		return false
 	}
 	program := c.program
@@ -513,16 +622,17 @@ func localRegexRequiresBeginText(tree *syntax.Regexp) bool {
 	}
 	return false
 }
-func localFoldText(text string) string {
-	return strings.Map(func(r rune) rune {
-		best := r
-		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
-			if next < best {
-				best = next
-			}
+func localFoldRune(r rune) rune {
+	best := r
+	for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+		if next < best {
+			best = next
 		}
-		return unicode.ToLower(best)
-	}, text)
+	}
+	return unicode.ToLower(best)
+}
+func localFoldText(text string) string {
+	return strings.Map(localFoldRune, text)
 }
 func localRequiredLiterals(tree *syntax.Regexp) []string {
 	switch tree.Op {

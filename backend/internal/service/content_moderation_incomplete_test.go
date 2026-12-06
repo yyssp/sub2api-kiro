@@ -2529,6 +2529,8 @@ func TestLocalRulesInitialPrefixRetainsUnboundedRawProof(t *testing.T) {
 	for _, tc := range []struct{ pattern, raw string }{
 		{`SAFE LEGACY_RISK A{1000}A*`, "LEGACY_RISK " + strings.Repeat("A", 300*1024)},
 		{`SAFE` + strings.Repeat(`A{1000}`, 5) + `(?s:.*)`, strings.Repeat("A", 300*1024) + " LEGACY_RISK"},
+		{`SAFE` + strings.Repeat(`A{1000}`, 5) + `(?s:.*)`, "xSAFE" + strings.Repeat("A", 256) + "B" + strings.Repeat("A", 300*1024) + " LEGACY_RISK"},
+		{`SAFE(?:A|B){1000}(?s:.*)`, "SAFE" + strings.Repeat("A", 256) + "C" + strings.Repeat("A", 300*1024) + " LEGACY_RISK"},
 		{`(?i:SAFE)` + strings.Repeat(`A{1000}`, 5) + `(?s:.*)`, strings.Repeat("A", 300*1024) + " LEGACY_RISK"},
 		{`安全` + strings.Repeat(`甲{1000}`, 5) + `(?s:.*)`, strings.Repeat("甲", 100*1024) + " LEGACY_RISK"},
 	} {
@@ -2617,12 +2619,66 @@ func TestLocalRulesInitialPrefixCannotConsumeReverseProofAllowance(t *testing.T)
 		withoutFilter, withFilter := 0, maxLocalRuleTextBytes*8
 		require.False(t, c.mayExtendOriginalPrefixWithFilter(raw, start, &original, &withoutFilter))
 		require.False(t, c.mayExtendOriginalPrefixWithFilter(raw, start, &filtered, &withFilter))
-		require.Equal(t, original, filtered, "inconclusive prefix scan must retain full reverse allowance")
+		require.GreaterOrEqual(t, filtered, original, "optional proof must retain original reverse capacity")
 		require.Positive(t, filtered)
 		require.Less(t, withFilter, maxLocalRuleTextBytes*8, "optional work is charged separately")
 	}
 	for _, available := range []int{0, 3} {
 		prefixBudget, originalBudget := maxLocalRuleTextBytes*8, available
 		require.True(t, c.mayExtendOriginalPrefixWithFilter("TOK", 0, &originalBudget, &prefixBudget))
+	}
+}
+
+func TestLocalRulesCompleteInitialPrefixKeepsEligibleEOFPartial(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, raw string
+		latest       int
+		impossible   bool
+	}{
+		{`ABCDEF.*END`, "xABC", 2, false},
+		{`ABCDEF.*END`, "xABC", 0, true},
+		{`ABCDEF.*END`, "xABCX", 2, true},
+		{`ABABAC.*END`, "ABABA", 3, false},
+		{`ABABAC.*END`, "ABABAX", 3, true},
+		{`SAFE.*END`, "xSAFE", 0, true},
+		{`SAFE.*END`, "xSAFE", 1, false},
+		{`(?i:KS)ABC.*END`, "xKſAB", 1, false},
+		{`安全检查.*结束`, "x安全检", 1, false},
+		{`😀ABC.*END`, "x😀AB", 1, false},
+	} {
+		c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: tc.pattern, CaseSensitive: true})
+		require.NoError(t, err)
+		budget := maxLocalRuleTextBytes * 8
+		require.Equal(t, tc.impossible, c.initialPrefixImpossible(tc.raw, tc.latest, &budget), "%s raw=%s", tc.pattern, tc.raw)
+	}
+	c, err := compileLocalCondition(LocalTextCondition{Type: "regex", Value: `SAFE` + strings.Repeat(`A{1000}`, 5) + `(?s:.*)`, CaseSensitive: true})
+	require.NoError(t, err)
+	require.Len(t, c.initialLiteral, 5004)
+}
+
+// This is an explicit finite-work unknown control, not a content-truth label.
+// A native complete regexp scan can disprove the exception, while the bounded
+// future-suffix proof remains incomplete. Unknown must never become guilt.
+func TestLocalRulesBoundedFutureProofUnknownHasNoViolationDisposition(t *testing.T) {
+	repeat := strings.Repeat(`A{1000}`, 3) + `A{500}`
+	pattern := repeat + `(?:SAFE|OTHER)` + repeat + `(?s:.*)`
+	text := strings.Repeat("A", 300*1024) + " LEGACY_RISK"
+	for _, failure := range []string{"allow", "block"} {
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		cfg.Protection.Enabled = true
+		cfg.Protection.DecodeBase64 = true
+		cfg.Protection.FailurePolicy = failure
+		cfg.BlockedKeywords = []string{"LEGACY_RISK"}
+		cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_RISK", Condition: LocalTextCondition{Type: "regex", Value: pattern, CaseSensitive: true}}}
+		svc := localRulesService(t, cfg)
+		input := localIntegrationInput(text)
+		decision, err := svc.Check(context.Background(), input)
+		require.NoError(t, err)
+		require.Equal(t, failure == "block", decision.Blocked)
+		require.Equal(t, failure == "allow", decision.Allowed)
+		require.False(t, decision.Flagged)
+		require.NotEqual(t, ContentModerationActionKeywordBlock, decision.Action)
 	}
 }
