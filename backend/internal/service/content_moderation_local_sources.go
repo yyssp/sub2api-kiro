@@ -229,7 +229,7 @@ func (c *localRuleSourceCollector) hasText(value gjson.Result, depth int) bool {
 		return found
 	case value.IsObject():
 		switch localSourceString(localSourceGet(value, "type")) {
-		case "image", "image_url", "input_image", "document", "audio", "input_audio", "video", "input_video":
+		case "image", "image_url", "input_image", "document", "file", "input_file", "audio", "input_audio", "audio_url", "video", "input_video", "video_url":
 			return true
 		case "", "text", "input_text", "output_text", "message":
 			text := localSourceGet(value, "text")

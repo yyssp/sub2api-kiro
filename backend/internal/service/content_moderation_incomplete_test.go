@@ -680,3 +680,100 @@ func TestLocalRulesObservationFailureCannotEraseSessionRisk(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRulesFileOnlyTaskDoesNotBorrowEarlierIntent(t *testing.T) {
+	for _, protocol := range []string{ContentModerationProtocolOpenAIChat, ContentModerationProtocolOpenAIResponses} {
+		for _, currentFile := range []bool{false, true} {
+			kind := "file"
+			if protocol == ContentModerationProtocolOpenAIResponses {
+				kind = "input_file"
+			}
+			file := []any{map[string]any{"type": kind, "file": map[string]string{"file_data": "ZmlsZQ==", "filename": "sample.txt"}, "file_data": "ZmlsZQ==", "filename": "sample.txt"}}
+			items := []any{map[string]any{"role": "user", "content": "EXPLICIT_HISTORY_RISK"}, map[string]any{"role": "assistant", "content": "Earlier."}}
+			if currentFile {
+				items = append(items, map[string]any{"role": "user", "content": "Continue the previous story."}, map[string]any{"role": "assistant", "content": "Earlier."}, map[string]any{"role": "user", "content": file})
+			} else {
+				items = append(items, map[string]any{"role": "user", "content": file}, map[string]any{"role": "assistant", "content": "A safe forest."}, map[string]any{"role": "user", "content": "Continue the previous story."})
+			}
+			body := map[string]any{"messages": items}
+			if protocol == ContentModerationProtocolOpenAIResponses {
+				body = map[string]any{"input": items}
+			}
+			wire, err := json.Marshal(body)
+			require.NoError(t, err)
+			rule := continuationGateRule()
+			rule.LatestUserHistoryOnly = true
+			engine, err := compileLocalRules([]LocalContentRule{rule}, nil)
+			require.NoError(t, err)
+			result := engine.evaluateInput(protocol, wire)
+			require.False(t, result.Blocked)
+			require.Empty(t, result.Hits)
+			require.Empty(t, result.Error)
+		}
+	}
+}
+
+func TestLocalRulesExhaustedCurrentBudgetPreservesSystemEvidence(t *testing.T) {
+	fail := LocalContentRule{ID: "exhaust", Name: "exhaust", Action: "block", Scopes: []string{"current_user"}, Match: "all", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "x"}}}
+	for i := 0; i < 16; i++ {
+		fail.Exceptions = append(fail.Exceptions, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-exception-%d", i)})
+		fail.Not = append(fail.Not, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-not-%d", i)})
+	}
+	fail.Exceptions[0].Value = "x"
+	definite := LocalContentRule{ID: "system", Name: "system", Action: "block", Scopes: []string{"system"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}
+	text := "x" + strings.Repeat("中", 1398101)
+	require.Len(t, text, maxLocalRuleTextBytes)
+	wire, err := json.Marshal(map[string]any{"system": "DEFINITE_RISK", "messages": []any{map[string]any{"role": "user", "content": text}}})
+	require.NoError(t, err)
+	for _, rules := range [][]LocalContentRule{{fail, definite}, {definite, fail}} {
+		for _, enabled := range []bool{false, true} {
+			for _, failure := range []string{"allow", "block"} {
+				for _, cached := range []bool{false, true} {
+					cfg := defaultContentModerationConfig()
+					cfg.Enabled = true
+					cfg.LocalRules = rules
+					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+					cfg.Protection.Enabled = enabled
+					cfg.Protection.FailurePolicy = failure
+					svc := localRulesService(t, cfg)
+					input := ContentModerationCheckInput{UserID: 12, Protocol: ContentModerationProtocolAnthropicMessages, Body: wire}
+					session := svc.KeywordSessionPolicy(context.Background(), input)
+					require.True(t, session.WouldBlock)
+					if cached {
+						input.KeywordScan = session.Scan
+					}
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+				}
+			}
+		}
+	}
+}
+
+func TestLocalRulesLegacyIncompletePreviewKeepsRuntimeDisposition(t *testing.T) {
+	text := strings.Repeat("x", maxLocalRuleMatches+1)
+	exceptions := []KeywordException{{Keyword: "x", Condition: LocalTextCondition{Type: "contains", Value: "safe x"}}}
+	result, err := PreviewLocalRules(LocalRulesPreviewInput{Text: &text, BlockedKeywords: []string{"x"}, KeywordExceptions: exceptions})
+	require.NoError(t, err)
+	require.False(t, result.Blocked)
+	require.True(t, result.ScanLimited)
+	require.NotEmpty(t, result.Error)
+	for _, failure := range []string{"allow", "block"} {
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		cfg.BlockedKeywords = []string{"x"}
+		cfg.KeywordExceptions = exceptions
+		cfg.Protection.Enabled = true
+		cfg.Protection.FailurePolicy = failure
+		svc := localRulesService(t, cfg)
+		input := localIntegrationInput(text)
+		require.False(t, svc.KeywordSessionPolicy(context.Background(), input).WouldBlock)
+		decision, err := svc.Check(context.Background(), input)
+		require.NoError(t, err)
+		require.Equal(t, failure == "block", decision.Blocked)
+		require.False(t, decision.Flagged)
+	}
+}

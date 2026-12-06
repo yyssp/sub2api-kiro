@@ -685,7 +685,7 @@ func localHit(ruleID, name, action string, source localRuleSource, span localSpa
 }
 func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleResult) {
 	result = LocalRuleResult{Hits: []LocalRuleHit{}}
-	remaining := map[string]int{"observe": maxLocalRuleScanBytes, "block": maxLocalRuleScanBytes}
+	scopeBudgets := map[string]map[string]int{}
 	blockingIncomplete := false
 	defer func() { result.ScanLimited = blockingIncomplete && !result.Blocked }()
 	if !e.enabled() {
@@ -696,6 +696,13 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			result.fail(fmt.Errorf("本地规则输入超过4MiB、4096个来源或结构遍历上限"))
 			blockingIncomplete = blockingIncomplete || e.hasBlocking()
 			continue
+		}
+		// A large current task must not exhaust an independent system/source
+		// class. At most five scope classes each retain finite per-action budgets.
+		remaining, ok := scopeBudgets[src.scope]
+		if !ok {
+			remaining = map[string]int{"observe": maxLocalRuleScanBytes, "block": maxLocalRuleScanBytes}
+			scopeBudgets[src.scope] = remaining
 		}
 		index := indexLocalText(src.text)
 		lower := localFoldText(src.text)
@@ -1396,10 +1403,13 @@ func PreviewLocalRules(input LocalRulesPreviewInput) (*LocalRuleResult, error) {
 			}
 		}
 	}
+	advancedBlocked := result.Blocked
 	for _, hit := range legacy.Hits {
 		result.add(hit)
 	}
-	result.Blocked = result.Blocked || legacy.Blocked
+	// Detail enumeration may be partial; only runtime proof determines the
+	// legacy disposition. Merging partial hits cannot turn failure into guilt.
+	result.Blocked = advancedBlocked || keyword != ""
 	result.ScanLimited = !result.Blocked && (result.ScanLimited || legacy.ScanLimited)
 	result.Truncated = result.Truncated || legacy.Truncated
 	if legacy.Error != "" {
