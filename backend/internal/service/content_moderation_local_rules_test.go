@@ -318,7 +318,7 @@ func TestLocalRulesAuditObserveBudgetCannotDisableBlocking(t *testing.T) {
 	result := engine.evaluate([]localRuleSource{{scope: "current_user", text: "foo bar" + strings.Repeat("a", maxLocalRuleTextBytes-7)}})
 	require.False(t, result.Blocked)
 	require.False(t, result.ScanLimited)
-	require.NotEmpty(t, result.Error, "observation budget remains visible")
+	require.Empty(t, result.Error, "independent observation rules do not consume each other's budget")
 }
 
 func TestLocalRulesAuditCloneProducesJSONArrays(t *testing.T) {
