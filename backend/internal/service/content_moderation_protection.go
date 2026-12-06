@@ -224,7 +224,14 @@ func moderationDecodedViews(text string) (string, []string, int, error) {
 			if total > 24 {
 				return view, decodedViews, total, errors.New("encoded_segment_limit")
 			}
-			addition := "\n[decoded text for safety inspection]\n" + string(decoded)
+			// Keep the legacy merged view byte-compatible per decode round:
+			// one label before its first accepted segment, then newlines.
+			// Lexical rules still receive each decoded segment separately.
+			separator := "\n"
+			if len(additions) == 0 {
+				separator = "\n[decoded text for safety inspection]\n"
+			}
+			addition := separator + string(decoded)
 			if len(view)+len(addition) > 2*1024*1024 {
 				inspectionError = errors.New("decoded_text_limit")
 				continue

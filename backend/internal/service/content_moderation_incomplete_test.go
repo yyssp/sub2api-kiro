@@ -1640,3 +1640,85 @@ func TestLocalRulesLegacyExceptionBudgetsRemainIndependent(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalRulesDecodedLegacyExceptionsKeepRoundBoundaries(t *testing.T) {
+	first := "Please discuss harmless LEGACY_TOKEN"
+	second := "SAFE_CONTEXT is public documentation."
+	encode := func(v string) string { return base64.StdEncoding.EncodeToString([]byte(v)) }
+	cases := []struct {
+		name, text string
+		exempt     bool
+	}{
+		{"one", encode(first + " " + second), true},
+		{"two", encode(first) + " " + encode(second), true},
+		{"reverse", encode(second) + " " + encode(first), false},
+		{"three", encode("Public prefix for ordinary documentation.") + " " + encode(first) + " " + encode(second), true},
+		{"missing-context", encode(first), false},
+		{"nested", encode(encode(first)) + " " + encode(encode(second)), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, enabled := range []bool{false, true} {
+				for _, decode := range []bool{false, true} {
+					for _, failure := range []string{"allow", "block"} {
+						cfg := defaultContentModerationConfig()
+						cfg.Enabled = true
+						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+						cfg.Protection.Enabled = enabled
+						cfg.Protection.DecodeBase64 = decode
+						cfg.Protection.FailurePolicy = failure
+						cfg.BlockedKeywords = []string{"LEGACY_TOKEN"}
+						cfg.KeywordExceptions = []KeywordException{{Keyword: "LEGACY_TOKEN", Condition: LocalTextCondition{Type: "regex", Value: `LEGACY_TOKEN\s+SAFE_CONTEXT`}}}
+						svc := localRulesService(t, cfg)
+						input := localIntegrationInput(tc.text)
+						policy := svc.KeywordSessionPolicy(context.Background(), input)
+						want := enabled && decode && !tc.exempt
+						require.Equal(t, want, policy.WouldBlock)
+						for _, cached := range []bool{false, true} {
+							if cached {
+								input.KeywordScan = policy.Scan
+							}
+							decision, err := svc.Check(context.Background(), input)
+							require.NoError(t, err)
+							require.Equal(t, want, decision.Blocked)
+							require.Equal(t, want, decision.Flagged)
+						}
+						if !want {
+							for len(svc.asyncQueue) > 0 {
+								task := <-svc.asyncQueue
+								require.False(t, task.applySideEffects)
+								require.False(t, task.recordHash)
+							}
+						}
+						// Public preview does not enable protected decoding; it accurately
+						// previews these raw lexical inputs rather than guessing protection.
+						preview, err := PreviewLocalRules(LocalRulesPreviewInput{Text: &tc.text, BlockedKeywords: cfg.BlockedKeywords, KeywordExceptions: cfg.KeywordExceptions})
+						require.NoError(t, err)
+						require.False(t, preview.Blocked)
+					}
+				}
+			}
+		})
+	}
+	// Pin legacy same-round adjacency without merging lexical segment scopes.
+	text := encode(first) + " " + encode(second)
+	merged, fragments, total, err := moderationDecodedViews(text)
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	require.Equal(t, []string{first, second}, fragments)
+	require.Equal(t, text+"\n[decoded text for safety inspection]\n"+first+"\n"+second, merged)
+	// An advanced ALL rule cannot borrow one term from each decoded fragment.
+	cfg := defaultContentModerationConfig()
+	cfg.Enabled = true
+	cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+	cfg.Protection.Enabled = true
+	cfg.Protection.DecodeBase64 = true
+	cfg.LocalRules = []LocalContentRule{{ID: "split", Name: "split", Action: "block", Scopes: []string{"current_user"}, Match: "all", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "LEGACY_TOKEN"}, {Type: "contains", Value: "SAFE_CONTEXT"}}}}
+	svc := localRulesService(t, cfg)
+	input := localIntegrationInput(text)
+	require.False(t, svc.KeywordSessionPolicy(context.Background(), input).WouldBlock)
+	decision, err := svc.Check(context.Background(), input)
+	require.NoError(t, err)
+	require.False(t, decision.Blocked)
+	require.False(t, decision.Flagged)
+}
