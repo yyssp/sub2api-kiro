@@ -43,6 +43,13 @@ func ExtractLastUserMessageText(protocol string, body []byte) string {
 	return normalizeContentModerationText(strings.Join(parts, "\n"))
 }
 
+// The local source selector returns lazy string values (Raw is populated,
+// Str is intentionally empty). Legacy gjson consumers need the decoded
+// representation, including scalar Responses input strings.
+func moderationResponseInput(body []byte) gjson.Result {
+	return gjson.Parse(responseInput(gjson.ParseBytes(body)).Raw)
+}
+
 func extractOpenAIKeywordText(protocol string, body []byte) string {
 	if len(body) == 0 || !gjson.ValidBytes(body) {
 		return ""
@@ -56,7 +63,7 @@ func extractOpenAIKeywordText(protocol string, body []byte) string {
 		collectOpenAIToolNameTree(gjson.GetBytes(body, "tools"), &keywordParts)
 	case ContentModerationProtocolOpenAIResponses:
 		collector.addModerationText(&keywordParts, gjson.GetBytes(body, "instructions").String())
-		collectOpenAIKeywordItems(responseInput(gjson.ParseBytes(body)), &keywordParts, &images)
+		collectOpenAIKeywordItems(moderationResponseInput(body), &keywordParts, &images)
 		collectOpenAIToolNameTree(gjson.GetBytes(body, "tools"), &keywordParts)
 	case ContentModerationProtocolOpenAICodexMemory:
 		collector.addModerationText(&keywordParts, gjson.GetBytes(body, "instructions").String())
@@ -188,7 +195,7 @@ func extractContentModerationInput(protocol string, body []byte, filterReminders
 	case ContentModerationProtocolOpenAIChat:
 		collector.collectLastRoleMessage(gjson.GetBytes(body, "messages"), "user", &parts, &images)
 	case ContentModerationProtocolOpenAIResponses:
-		collector.collectLastResponsesInput(responseInput(gjson.ParseBytes(body)), &parts, &images)
+		collector.collectLastResponsesInput(moderationResponseInput(body), &parts, &images)
 	case ContentModerationProtocolGemini:
 		collector.collectLastGeminiContent(gjson.GetBytes(body, "contents"), &parts, &images)
 	case ContentModerationProtocolOpenAIImages:
@@ -201,7 +208,7 @@ func extractContentModerationInput(protocol string, body []byte, filterReminders
 	case ContentModerationProtocolOpenAICodexMemory:
 		collectCodexMemoryTraceInput(gjson.GetBytes(body, "traces"), &parts, &images)
 	default:
-		collector.collectLastResponsesInput(responseInput(gjson.ParseBytes(body)), &parts, &images)
+		collector.collectLastResponsesInput(moderationResponseInput(body), &parts, &images)
 		collector.collectLastRoleMessage(gjson.GetBytes(body, "messages"), "user", &parts, &images)
 		collector.collectLastGeminiContent(gjson.GetBytes(body, "contents"), &parts, &images)
 	}

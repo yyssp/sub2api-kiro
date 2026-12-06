@@ -995,7 +995,10 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 	}
 unitsLoop:
 	for _, unit := range units {
-		unitBudget := min(maxLocalRuleScanBytes, max(minLocalRuleScanBytes, 64*(unit.end-unit.start)))
+		// Preserve the deployed engine's full finite inspection allowance.
+		// A short quoted match can still require inspecting the remaining
+		// message for overlaps; scaling by input length lost valid evidence.
+		unitBudget := maxLocalRuleScanBytes
 		budget = &unitBudget
 		text := src.text[unit.start:unit.end]
 		// Reuse a folded view for every condition in this unit. In particular,
