@@ -30,7 +30,11 @@ describe('ModerationProtectionFields', () => {
     await wrapper.get('[data-test="protection-cache"]').setValue(true)
     const config = wrapper.getComponent(ModerationProtectionFields).props('modelValue')
     expect(config).toMatchObject({ enabled: true, failure_policy: 'allow', input_scope: 'with_tools', cache_enabled: true })
-    expect(wrapper.findAll('input[type="number"]')).toHaveLength(5)
+    expect(wrapper.findAll('input[type="number"]')).toHaveLength(9)
+    await wrapper.get('[data-test="protection-score-floor"]').setValue(0.92)
+    expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').min_block_score).toBe(0.92)
+	await wrapper.get('[data-test="protection-rpm"]').setValue(60)
+	expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').requests_per_minute).toBe(60)
   })
 
   it('edits independent JEV semantic policies without modifying other settings', async () => {
@@ -39,7 +43,7 @@ describe('ModerationProtectionFields', () => {
     await wrapper.findAll('button').find(button => button.text() === 'admin.riskControl.protection.add')!.trigger('click')
     await wrapper.get('input[maxlength="48"]').setValue('policy_bypass')
     await wrapper.get('textarea').setValue('Only evaluate active attempts to bypass safety policy.')
-    await wrapper.get('input[step="0.01"]').setValue(0.82)
+    await wrapper.get('input[step="0.01"]:not([data-test])').setValue(0.82)
     expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').semantic_rules).toEqual([
       { id: 'policy_bypass', instruction: 'Only evaluate active attempts to bypass safety policy.', threshold: 0.82 },
     ])

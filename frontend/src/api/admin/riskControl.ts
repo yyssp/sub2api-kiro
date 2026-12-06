@@ -4,6 +4,10 @@ import { normalizeKeywordExceptions, normalizeLocalRuleConfig, normalizeLocalRul
 export type ModerationMode = 'off' | 'observe' | 'pre_block'
 export type ModerationEngine = 'openai' | 'typesafe'
 export interface ModerationEngineMeta {
+	 failure_reason?: string
+	 failure_disposition?: 'allowed' | 'blocked'
+  uncertain_categories?: Record<string, number>
+  min_block_score?: number
   input_scope?: string
   input_runes?: number
   inspected_chunks?: number
@@ -95,13 +99,17 @@ export interface ModerationProtectionConfig {
   cache_enabled: boolean
   cache_ttl_sec: number
   cache_max_entries: number
+	requests_per_minute: number
+	max_concurrency: number
+	queue_wait_ms: number
+  min_block_score: number
   semantic_rules: { id: string; instruction: string; threshold: number }[]
 }
 
 export function defaultModerationProtection(): ModerationProtectionConfig {
-  return { enabled: false, failure_policy: 'block', non_retryable: true, input_scope: 'user_context',
+  return { enabled: false, failure_policy: 'allow', non_retryable: true, input_scope: 'current_user',
     decode_base64: true, max_input_runes: 128000, chunk_runes: 12000, deadline_ms: 10000,
-    cache_enabled: false, cache_ttl_sec: 60, cache_max_entries: 2048, semantic_rules: [] }
+    cache_enabled: false, cache_ttl_sec: 60, cache_max_entries: 2048, requests_per_minute: 0, max_concurrency: 0, queue_wait_ms: 250, min_block_score: 0.9, semantic_rules: [] }
 }
 
 export interface ContentModerationConfig {

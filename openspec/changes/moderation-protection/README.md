@@ -1,5 +1,7 @@
 # lanjie 审核保护改造与验收
 
+> **2026-12-06 事故修正：** 020 的故障拒绝/宽上下文默认配置已在现网撤回。当前要求是故障与不确定放行，详见 [021 稳定性修复](../moderation-stability/README.md)。本文下方 020 上线值与回滚命令为历史证据，勿直接用于现网恢复。
+
 目标是降低 `sub2api-b → lanjie → K1` 链路中，未完成审核或检查范围不足的请求接触业务上游的机会。更新对象是 lanjie。F1–F5 不属于本次更新范围。
 
 依据：[JEV 安全审查与 lanjie 能力比较](../../../docs/reports/jev-safety-gateway-security-and-lanjie-comparison-20261205.md)。参考项目为 [2ue/jev-safety-gateway](https://github.com/2ue/jev-safety-gateway/tree/91d2c4446f4579aa36eb6b0ae5e71b781de1c5d8)，本机审查源码位于 `/root/code/jev-safety-gateway`。本次在现有 lanjie 中吸收有用能力，不增加该项目的代理服务或 SQLite 数据库。

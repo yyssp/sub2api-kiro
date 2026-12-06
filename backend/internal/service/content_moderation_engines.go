@@ -58,19 +58,23 @@ func (input *UpdateContentModerationEngineInput) UnmarshalJSON(data []byte) erro
 }
 
 type ContentModerationEngineMeta struct {
-	InputScope          string         `json:"input_scope,omitempty"`
-	InputRunes          int            `json:"input_runes,omitempty"`
-	InspectedChunks     int            `json:"inspected_chunks,omitempty"`
-	TotalChunks         int            `json:"total_chunks,omitempty"`
-	DecodedSegments     int            `json:"decoded_segments,omitempty"`
-	CacheHit            bool           `json:"cache_hit,omitempty"`
-	PolicyVersion       string         `json:"policy_version,omitempty"`
-	LocalRuleHits       []LocalRuleHit `json:"local_rule_hits,omitempty"`
-	LocalRulesTruncated bool           `json:"local_rules_truncated,omitempty"`
-	Engine              string         `json:"engine"`
-	Model               string         `json:"model"`
-	RulesVersion        string         `json:"rules_version"`
-	SkippedImages       int            `json:"skipped_images"`
+	FailureReason       string             `json:"failure_reason,omitempty"`
+	FailureDisposition  string             `json:"failure_disposition,omitempty"`
+	UncertainCategories map[string]float64 `json:"uncertain_categories,omitempty"`
+	MinBlockScore       float64            `json:"min_block_score,omitempty"`
+	InputScope          string             `json:"input_scope,omitempty"`
+	InputRunes          int                `json:"input_runes,omitempty"`
+	InspectedChunks     int                `json:"inspected_chunks,omitempty"`
+	TotalChunks         int                `json:"total_chunks,omitempty"`
+	DecodedSegments     int                `json:"decoded_segments,omitempty"`
+	CacheHit            bool               `json:"cache_hit,omitempty"`
+	PolicyVersion       string             `json:"policy_version,omitempty"`
+	LocalRuleHits       []LocalRuleHit     `json:"local_rule_hits,omitempty"`
+	LocalRulesTruncated bool               `json:"local_rules_truncated,omitempty"`
+	Engine              string             `json:"engine"`
+	Model               string             `json:"model"`
+	RulesVersion        string             `json:"rules_version"`
+	SkippedImages       int                `json:"skipped_images"`
 }
 
 func moderationEngine(engine string) string {

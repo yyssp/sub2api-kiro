@@ -251,6 +251,16 @@ const translations = {
 
     riskControl: {
       protection: {
+        scoreFloor: '语义拦截分数下限',
+        scoreFloorHint: '实际拦截须同时达到分类阈值与此下限。处于两者之间的结果仅观察并放行，不计违规。分数并非准确率；本地明确风险规则独立生效。',
+        uncertainAllowed: '语义判断处于观察区间，已放行（非违规）',
+
+		capacityHint: '限制同一审核服务的调用量，0 表示不限制。排队超时、Key 不可用及无法识别的输入均按审核失败策略处理，默认放行。',
+		rpm: '审核调用上限（每分钟）',
+		concurrency: '审核并发上限',
+		queueWait: '最长排队等待（毫秒）',
+		failureAllowed: '审核失败，已放行（非违规）',
+		failureBlocked: '审核失败，按配置拒绝（非违规）',
         auditMeta: '范围 {scope} · {chars} 字符 · 分片 {inspected}/{total} · 解码 {decoded} 段 · 缓存 {cached}',
         "title": "请求审核保护",
         "enabled": "启用审核保护",

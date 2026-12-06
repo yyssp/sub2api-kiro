@@ -1,0 +1,177 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/time/rate"
+)
+
+type moderationProviderError struct {
+	Status     int
+	RetryAfter time.Duration
+}
+
+func (e *moderationProviderError) Error() string {
+	return fmt.Sprintf("moderation api status %d", e.Status)
+}
+
+func moderationRetryAfter(value string, now time.Time) time.Duration {
+	delay := time.Minute
+	if seconds, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && seconds >= 0 && seconds <= 300 {
+		delay = time.Duration(seconds * float64(time.Second))
+	} else if at, err := http.ParseTime(value); err == nil {
+		delay = at.Sub(now)
+	}
+	return moderationCooldown(delay)
+}
+
+func moderationCooldown(delay time.Duration) time.Duration {
+	if delay < time.Second {
+		return time.Second
+	}
+	if delay > 5*time.Minute {
+		return 5 * time.Minute
+	}
+	return delay
+}
+
+type moderationAdmissionError string
+
+func (e moderationAdmissionError) Error() string { return string(e) }
+
+func moderationFailureReason(err error) string {
+	var admission moderationAdmissionError
+	if errors.As(err, &admission) {
+		return string(admission)
+	}
+	var provider *moderationProviderError
+	if errors.As(err, &provider) && (provider.Status == 429 || provider.Status == 529) {
+		return "audit_provider_rate_limited"
+	}
+	if err != nil && err.Error() == "no moderation api key available" {
+		return "audit_keys_temporarily_unavailable"
+	}
+	return "audit_evaluation_failed"
+}
+
+type moderationAdmissionState struct {
+	rpm, concurrency int
+	limiter          *rate.Limiter
+	slots            chan struct{}
+	pausedUntil      time.Time
+}
+type moderationAdmissionController struct {
+	mu     sync.Mutex
+	states map[string]*moderationAdmissionState
+}
+
+func moderationProviderIdentity(cfg *ContentModerationConfig) string {
+	// Keys can share an organization quota. Never assume rotating a key adds
+	// provider capacity; neither business identity nor request text belongs here.
+	return cfg.Engine + "\n" + strings.TrimRight(cfg.BaseURL, "/") + "\n" + cfg.Model
+}
+
+func (c *moderationAdmissionController) stateLocked(cfg *ContentModerationConfig) *moderationAdmissionState {
+	if c.states == nil {
+		c.states = make(map[string]*moderationAdmissionState)
+	}
+	key := moderationProviderIdentity(cfg)
+	state := c.states[key]
+	if state == nil {
+		// Configuration churn must not grow admission state without a bound.
+		if len(c.states) >= 8 {
+			for old := range c.states {
+				delete(c.states, old)
+				break
+			}
+		}
+		state = &moderationAdmissionState{rpm: -1, concurrency: -1}
+		c.states[key] = state
+	}
+	if state.rpm != cfg.Protection.RequestsPerMinute {
+		state.rpm = cfg.Protection.RequestsPerMinute
+		state.limiter = nil
+		if state.rpm > 0 {
+			state.limiter = rate.NewLimiter(rate.Limit(state.rpm)/60, 1)
+		}
+	}
+	if state.concurrency != cfg.Protection.MaxConcurrency {
+		state.concurrency = cfg.Protection.MaxConcurrency
+		state.slots = nil
+		if state.concurrency > 0 {
+			state.slots = make(chan struct{}, state.concurrency)
+		}
+	}
+	return state
+}
+
+func (s *ContentModerationService) acquireModerationPermit(ctx context.Context, cfg *ContentModerationConfig) (func(), error) {
+	noop := func() {}
+	if !protectedModerationEnabled(cfg) {
+		return noop, nil
+	}
+	c := &s.moderationAdmission
+	c.mu.Lock()
+	state := c.stateLocked(cfg)
+	paused, slots, limiter := state.pausedUntil.After(time.Now()), state.slots, state.limiter
+	c.mu.Unlock()
+	if paused {
+		return nil, moderationAdmissionError("audit_provider_cooldown")
+	}
+	wait := time.Duration(cfg.Protection.QueueWaitMS) * time.Millisecond
+	if wait <= 0 {
+		wait = 250 * time.Millisecond
+	}
+	queueCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	release := noop
+	if slots != nil {
+		select {
+		case slots <- struct{}{}:
+			release = func() { <-slots }
+		case <-queueCtx.Done():
+			return nil, moderationAdmissionError("audit_capacity_exceeded")
+		}
+	}
+	if limiter != nil {
+		if err := limiter.Wait(queueCtx); err != nil {
+			release()
+			return nil, moderationAdmissionError("audit_capacity_exceeded")
+		}
+	}
+	c.mu.Lock()
+	paused = state.pausedUntil.After(time.Now())
+	c.mu.Unlock()
+	if paused {
+		release()
+		return nil, moderationAdmissionError("audit_provider_cooldown")
+	}
+	if err := ctx.Err(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+func (s *ContentModerationService) pauseModerationProvider(cfg *ContentModerationConfig, err error) {
+	delay := time.Minute
+	var provider *moderationProviderError
+	if errors.As(err, &provider) {
+		delay = provider.RetryAfter
+	}
+	delay = moderationCooldown(delay)
+	c := &s.moderationAdmission
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	state := c.stateLocked(cfg)
+	if until := time.Now().Add(delay); until.After(state.pausedUntil) {
+		state.pausedUntil = until
+	}
+}

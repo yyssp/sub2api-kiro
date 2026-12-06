@@ -1,0 +1,11 @@
+{
+  "atUTC": "2026-12-06T04:10:56.463421+00:00",
+  "rules_count": 49,
+  "blocking_rules": 16,
+  "observe_rules": 33,
+  "raw_keyword_count": 0,
+  "boundary_cases_passed": 49,
+  "group_scope_preserved": true,
+  "failure_policy": "allow",
+  "rule_bundle_sha256": "4cd69d4c70bfc735a62c67c5328240c069d76aa7fd2da7e8cc30a1065b285152"
+}

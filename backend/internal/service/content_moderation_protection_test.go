@@ -21,6 +21,9 @@ func protectedTestConfig() *ContentModerationConfig {
 	cfg := defaultContentModerationConfig()
 	cfg.Enabled = true
 	cfg.Protection.Enabled = true
+	cfg.Protection.FailurePolicy = "block"
+	cfg.Protection.InputScope = "user_context"
+	cfg.Protection.MinBlockScore = 0.01 // Legacy mechanics tests use their explicit category thresholds.
 	cfg.APIKeys = []string{"test-audit-key"}
 	cfg.RetryCount = 0
 	return cfg
@@ -87,7 +90,7 @@ func TestModerationProtectionConfigCompatibilityAndValidation(t *testing.T) {
 	cfg, err := parseContentModerationConfig(`{"enabled":true}`)
 	require.NoError(t, err)
 	require.False(t, cfg.Protection.Enabled)
-	require.Equal(t, "block", cfg.Protection.FailurePolicy)
+	require.Equal(t, "allow", cfg.Protection.FailurePolicy)
 	p := defaultModerationProtection()
 	require.NoError(t, p.validate())
 	for _, mutate := range []func(*ContentModerationProtectionConfig){

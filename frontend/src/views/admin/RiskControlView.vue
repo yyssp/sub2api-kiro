@@ -1230,7 +1230,12 @@
           <div v-if="inputDetailRow.engine_meta?.input_scope" class="rounded border p-3 text-xs dark:border-dark-700" data-test="audit-protection-metadata">
             {{ t('admin.riskControl.protection.auditMeta', { scope: inputDetailRow.engine_meta.input_scope, chars: inputDetailRow.engine_meta.input_runes ?? 0, inspected: inputDetailRow.engine_meta.inspected_chunks ?? 0, total: inputDetailRow.engine_meta.total_chunks ?? 0, decoded: inputDetailRow.engine_meta.decoded_segments ?? 0, cached: String(inputDetailRow.engine_meta.cache_hit ?? false) }) }}
             <p class="mt-1 break-all">{{ inputDetailRow.engine_meta.policy_version }}</p>
+			<p v-if="inputDetailRow.engine_meta.failure_disposition" class="mt-1" data-test="audit-failure-disposition">
+			  {{ t(`admin.riskControl.protection.failure${inputDetailRow.engine_meta.failure_disposition === 'allowed' ? 'Allowed' : 'Blocked'}`) }} · {{ inputDetailRow.engine_meta.failure_reason }}
+			</p>
           </div>
+
+          <p v-if="inputDetailRow.engine_meta?.uncertain_categories && inputDetailRow.action === 'allow'" class="text-xs text-amber-700" data-test="audit-uncertain-allowed">{{ t('admin.riskControl.protection.uncertainAllowed') }} · {{ inputDetailRow.engine_meta.uncertain_categories }}</p>
 
           <div v-if="inputDetailRow.engine_meta?.local_rule_hits?.length || inputDetailRow.engine_meta?.local_rules_truncated" class="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-700" data-test="audit-local-rule-hits">
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.localRules.loggedHits') }}</h3>

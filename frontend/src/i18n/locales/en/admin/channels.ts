@@ -251,6 +251,16 @@ const translations = {
 
     riskControl: {
       protection: {
+        scoreFloor: 'Minimum score for semantic blocking',
+        scoreFloorHint: 'Blocking requires both the category threshold and this floor. Scores between them are observed and allowed without violations. Scores are not accuracy estimates; explicit local rules remain independent.',
+        uncertainAllowed: 'Semantic result in observation band; allowed (not a violation)',
+
+		capacityHint: 'Limit calls to the same audit service; 0 means unlimited. Queue expiry, unavailable keys and unrecognized input follow the audit failure policy, which defaults to allow.',
+		rpm: 'Audit calls per minute',
+		concurrency: 'Maximum concurrent audits',
+		queueWait: 'Maximum queue wait (ms)',
+		failureAllowed: 'Audit failed; request allowed (not a violation)',
+		failureBlocked: 'Audit failed; request blocked by policy (not a violation)',
         auditMeta: 'Scope {scope} · {chars} characters · chunks {inspected}/{total} · decoded {decoded} · cached {cached}',
         "title": "Request audit protection",
         "enabled": "Enable audit protection",

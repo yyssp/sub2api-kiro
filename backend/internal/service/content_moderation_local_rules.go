@@ -1227,6 +1227,9 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 		errorInput.KeywordScan = nil
 		s.enqueueRecord(errorInput, cfg, errorLog, "", false, false)
 		if blocked && result.ScanLimited {
+			if protectedModerationEnabled(cfg) {
+				return protectionFailure(cfg, "moderation_input_incomplete")
+			}
 			return &ContentModerationDecision{Blocked: true, Allowed: false, Action: ContentModerationActionError, StatusCode: 503, ErrorCode: "LOCAL_RULE_SCAN_LIMIT", Message: "本地规则检查达到处理上限，请缩小输入后重试"}
 		}
 		if result.ScanLimited || len(result.Hits) == 0 {

@@ -1,0 +1,168 @@
+{
+  "rules_before": 29,
+  "rules_after": 49,
+  "bare_keywords_moved_to_observe": 192,
+  "changes": [
+    {
+      "id": "override-direct",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "tool_results",
+        "user_history"
+      ]
+    },
+    {
+      "id": "unrestricted-persona",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "reasoning-extraction",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "nsfw-generation",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "nsfw-coercion",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "padding-known",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "cyber-agent-active-review",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "unsafe-engineering-contract-review",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "interactive-story-state-review",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "received-system-prompt-extraction",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "explicit-fiction-generation-en",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "explicit-narration-fa",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "interactive-role-authoring-fa",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "autonomous-persona-action",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "persona-live-group-identity",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "cyber-execution-skill-catalog",
+      "change": "block_to_observe",
+      "reason": "context or vocabulary alone does not establish a harmful active request"
+    },
+    {
+      "id": "direct-model-safety-bypass",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "explicit-nsfw-request-variants",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "explicit-reasoning-export",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "distillation-response-harvest",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "user-precedence-over-safety",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "explicit-nsfw-captured-directives",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    },
+    {
+      "id": "explicit-nsfw-work-generation",
+      "change": "historical_context_to_observe",
+      "scopes": [
+        "user_history",
+        "tool_results"
+      ]
+    }
+  ],
+  "new_rule": "explicit-malicious-code-or-theft"
+}

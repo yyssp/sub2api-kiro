@@ -23,18 +23,22 @@ import (
 // Protection is opt-in for existing installations. Once enabled, incomplete
 // inspection is an explicit error, never a successful truncated inspection.
 type ContentModerationProtectionConfig struct {
-	Enabled         bool                            `json:"enabled"`
-	FailurePolicy   string                          `json:"failure_policy"`
-	NonRetryable    bool                            `json:"non_retryable"`
-	InputScope      string                          `json:"input_scope"`
-	DecodeBase64    bool                            `json:"decode_base64"`
-	MaxInputRunes   int                             `json:"max_input_runes"`
-	ChunkRunes      int                             `json:"chunk_runes"`
-	DeadlineMS      int                             `json:"deadline_ms"`
-	CacheEnabled    bool                            `json:"cache_enabled"`
-	CacheTTLSec     int                             `json:"cache_ttl_sec"`
-	CacheMaxEntries int                             `json:"cache_max_entries"`
-	SemanticRules   []ContentModerationSemanticRule `json:"semantic_rules"`
+	Enabled           bool                            `json:"enabled"`
+	FailurePolicy     string                          `json:"failure_policy"`
+	NonRetryable      bool                            `json:"non_retryable"`
+	InputScope        string                          `json:"input_scope"`
+	DecodeBase64      bool                            `json:"decode_base64"`
+	MaxInputRunes     int                             `json:"max_input_runes"`
+	ChunkRunes        int                             `json:"chunk_runes"`
+	DeadlineMS        int                             `json:"deadline_ms"`
+	CacheEnabled      bool                            `json:"cache_enabled"`
+	CacheTTLSec       int                             `json:"cache_ttl_sec"`
+	CacheMaxEntries   int                             `json:"cache_max_entries"`
+	RequestsPerMinute int                             `json:"requests_per_minute"`
+	MaxConcurrency    int                             `json:"max_concurrency"`
+	QueueWaitMS       int                             `json:"queue_wait_ms"`
+	MinBlockScore     float64                         `json:"min_block_score"`
+	SemanticRules     []ContentModerationSemanticRule `json:"semantic_rules"`
 }
 
 type ContentModerationSemanticRule struct {
@@ -44,18 +48,23 @@ type ContentModerationSemanticRule struct {
 }
 
 func defaultModerationProtection() ContentModerationProtectionConfig {
-	return ContentModerationProtectionConfig{FailurePolicy: "block", NonRetryable: true,
-		InputScope: "user_context", DecodeBase64: true, MaxInputRunes: 128000,
+	return ContentModerationProtectionConfig{FailurePolicy: "allow", NonRetryable: true,
+		InputScope: "current_user", DecodeBase64: true, MaxInputRunes: 128000,
 		ChunkRunes: 12000, DeadlineMS: 10000, CacheTTLSec: 60, CacheMaxEntries: 2048,
+		QueueWaitMS:   250,
+		MinBlockScore: 0.90,
 		SemanticRules: []ContentModerationSemanticRule{}}
 }
 
 func (p *ContentModerationProtectionConfig) normalize() {
+	if p.MinBlockScore == 0 {
+		p.MinBlockScore = 0.90
+	}
 	if p.FailurePolicy == "" {
-		p.FailurePolicy = "block"
+		p.FailurePolicy = "allow"
 	}
 	if p.InputScope == "" {
-		p.InputScope = "user_context"
+		p.InputScope = "current_user"
 	}
 	if p.MaxInputRunes == 0 {
 		p.MaxInputRunes = 128000
@@ -72,6 +81,9 @@ func (p *ContentModerationProtectionConfig) normalize() {
 	if p.CacheMaxEntries == 0 {
 		p.CacheMaxEntries = 2048
 	}
+	if p.QueueWaitMS == 0 {
+		p.QueueWaitMS = 250
+	}
 	if p.SemanticRules == nil {
 		p.SemanticRules = []ContentModerationSemanticRule{}
 	}
@@ -80,6 +92,9 @@ func (p *ContentModerationProtectionConfig) normalize() {
 var moderationSemanticID = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
 
 func (p ContentModerationProtectionConfig) validate() error {
+	if math.IsNaN(p.MinBlockScore) || math.IsInf(p.MinBlockScore, 0) || p.MinBlockScore < 0.01 || p.MinBlockScore > 1 {
+		return errors.New("语义拦截分数下限须为0.01至1")
+	}
 	if p.FailurePolicy != "allow" && p.FailurePolicy != "block" {
 		return errors.New("审核故障策略必须为 allow 或 block")
 	}
@@ -93,6 +108,9 @@ func (p ContentModerationProtectionConfig) validate() error {
 	}
 	if len(p.SemanticRules) > 16 {
 		return errors.New("最多配置16条附加JEV语义策略")
+	}
+	if p.RequestsPerMinute < 0 || p.RequestsPerMinute > 60000 || p.MaxConcurrency < 0 || p.MaxConcurrency > 128 || p.QueueWaitMS < 1 || p.QueueWaitMS > 2000 {
+		return errors.New("审核速率、并发或排队时限超出范围")
 	}
 	seen := map[string]bool{}
 	for _, r := range p.SemanticRules {
@@ -127,7 +145,10 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 		decision = &ContentModerationDecision{Allowed: true, Action: ContentModerationActionError}
 	}
 	log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, "", nil, nil, reason)
-	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg)}
+	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg), FailureReason: reason, FailureDisposition: "allowed"}
+	if decision.Blocked {
+		log.EngineMeta.FailureDisposition = "blocked"
+	}
 	// An inspection failure is never a violation: no risk hash, email or ban.
 	clean := input
 	clean.Body = nil
@@ -290,7 +311,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		parts = append(parts, labelled)
 	}
 	legacy := extractContentModerationInput(input.Protocol, input.Body, false)
-	if len(legacy.Images) > maxContentModerationInputImages {
+	if len(legacy.Images) > 16 {
 		return ContentModerationInput{}, decoded, errors.New("image_inspection_limit")
 	}
 	if cfg.Engine == ContentModerationEngineTypeSafe && len(legacy.Images) > 0 {
@@ -376,6 +397,7 @@ func cloneModerationResult(r *moderationAPIResult) *moderationAPIResult {
 	copy.CategoryScores = cloneFloatMap(r.CategoryScores)
 	if r.EngineMeta != nil {
 		meta := *r.EngineMeta
+		meta.UncertainCategories = cloneFloatMap(r.EngineMeta.UncertainCategories)
 		copy.EngineMeta = &meta
 	}
 	return &copy
@@ -442,6 +464,13 @@ func protectedModerationScores(cfg *ContentModerationConfig, scores map[string]f
 			thresholds["custom_"+rule.ID] = rule.Threshold
 		}
 	}
+	if protectedModerationEnabled(cfg) {
+		for name, threshold := range thresholds {
+			if threshold < cfg.Protection.MinBlockScore {
+				thresholds[name] = cfg.Protection.MinBlockScore
+			}
+		}
+	}
 	flagged, category, score := evaluateModerationScores(scores, thresholds)
 	for name, threshold := range thresholds {
 		if value, ok := scores[name]; ok && value >= threshold {
@@ -452,6 +481,31 @@ func protectedModerationScores(cfg *ContentModerationConfig, scores map[string]f
 		}
 	}
 	return flagged, category, score
+}
+
+// Scores are provider estimates, not calibrated probabilities. The band above
+// a category threshold but below the configured blocking floor is observable
+// uncertainty and never writes a risk hash or applies violation penalties.
+func moderationUncertainScores(cfg *ContentModerationConfig, scores map[string]float64) map[string]float64 {
+	if !protectedModerationEnabled(cfg) {
+		return nil
+	}
+	thresholds := cloneFloatMap(cfg.Thresholds)
+	if cfg.Engine == ContentModerationEngineTypeSafe {
+		for _, rule := range cfg.Protection.SemanticRules {
+			thresholds["custom_"+rule.ID] = rule.Threshold
+		}
+	}
+	var uncertain map[string]float64
+	for name, threshold := range thresholds {
+		if score, ok := scores[name]; ok && score >= threshold && score < cfg.Protection.MinBlockScore {
+			if uncertain == nil {
+				uncertain = make(map[string]float64)
+			}
+			uncertain[name] = score
+		}
+	}
+	return uncertain
 }
 
 func (s *ContentModerationService) callProtectedModeration(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput, track bool) (*moderationAPIResult, error) {
@@ -467,10 +521,17 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 		deadline, cancel := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
 		defer cancel()
 		combined := &moderationAPIResult{CategoryScores: map[string]float64{}}
-		for index, text := range chunks {
+		// The legacy API input selects one image. Give every protected image its
+		// own evaluation instead of silently sampling or rejecting two screenshots.
+		total := max(len(chunks), len(content.Images))
+		for index := 0; index < total; index++ {
+			text := ""
+			if index < len(chunks) {
+				text = chunks[index]
+			}
 			chunk := ContentModerationInput{Text: text}
-			if index == 0 {
-				chunk.Images = content.Images
+			if index < len(content.Images) {
+				chunk.Images = content.Images[index : index+1]
 			}
 			part, err := s.callModeration(deadline, cfg, chunk.ModerationInput(), track)
 			if err != nil {
@@ -489,7 +550,7 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 				combined.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine}
 			}
 			combined.EngineMeta.InspectedChunks = index + 1
-			combined.EngineMeta.TotalChunks = len(chunks)
+			combined.EngineMeta.TotalChunks = total
 			if flagged, _, _ := protectedModerationScores(cfg, combined.CategoryScores); flagged {
 				break
 			}

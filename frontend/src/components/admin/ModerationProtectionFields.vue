@@ -10,7 +10,7 @@ const label = (key: string) => t(`admin.riskControl.protection.${key}`)
 function patch<K extends keyof ModerationProtectionConfig>(key: K, value: ModerationProtectionConfig[K]) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
 }
-function number(key: 'max_input_runes' | 'chunk_runes' | 'deadline_ms' | 'cache_ttl_sec' | 'cache_max_entries', e: Event) {
+function number(key: 'max_input_runes' | 'chunk_runes' | 'deadline_ms' | 'cache_ttl_sec' | 'cache_max_entries' | 'requests_per_minute' | 'max_concurrency' | 'queue_wait_ms' | 'min_block_score', e: Event) {
   patch(key, Number((e.target as HTMLInputElement).value))
 }
 function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) {
@@ -30,6 +30,8 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
         <label>{{ label('failure') }}<Select class="mt-1" :model-value="modelValue.failure_policy" :options="[{value: 'block', label: label('block')}, {value: 'allow', label: label('allow')}]" @update:model-value="patch('failure_policy', $event as 'allow' | 'block')" /></label>
         <label>{{ label('scope') }}<Select class="mt-1" :model-value="modelValue.input_scope" :options="[{value: 'current_user', label: label('current')}, {value: 'user_context', label: label('context')}, {value: 'with_tools', label: label('tools')}]" @update:model-value="patch('input_scope', $event as ModerationProtectionConfig['input_scope'])" /></label>
       </div>
+      <label>{{ label('scoreFloor') }}<input class="input mt-1" data-test="protection-score-floor" type="number" min="0.01" max="1" step="0.01" :value="modelValue.min_block_score" @input="number('min_block_score', $event)" /></label>
+      <p class="text-xs text-gray-500">{{ label('scoreFloorHint') }}</p>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.non_retryable" @change="patch('non_retryable', ($event.target as HTMLInputElement).checked)" />{{ label('stop') }}</label>
       <p class="text-xs text-gray-500">{{ label('stopHint') }}</p>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.decode_base64" @change="patch('decode_base64', ($event.target as HTMLInputElement).checked)" />{{ label('decode') }}</label>
@@ -39,6 +41,12 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
         <label>{{ label('deadline') }}<input class="input mt-1" type="number" min="500" max="60000" :value="modelValue.deadline_ms" @input="number('deadline_ms', $event)" /></label>
       </div>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.cache_enabled" data-test="protection-cache" @change="patch('cache_enabled', ($event.target as HTMLInputElement).checked)" />{{ label('cache') }}</label>
+	  <p class="text-xs text-gray-500">{{ label('capacityHint') }}</p>
+	  <div class="grid gap-4 md:grid-cols-3">
+	    <label>{{ label('rpm') }}<input class="input mt-1" data-test="protection-rpm" type="number" min="0" max="60000" :value="modelValue.requests_per_minute" @input="number('requests_per_minute', $event)" /></label>
+	    <label>{{ label('concurrency') }}<input class="input mt-1" type="number" min="0" max="128" :value="modelValue.max_concurrency" @input="number('max_concurrency', $event)" /></label>
+	    <label>{{ label('queueWait') }}<input class="input mt-1" type="number" min="1" max="2000" :value="modelValue.queue_wait_ms" @input="number('queue_wait_ms', $event)" /></label>
+	  </div>
       <div v-if="modelValue.cache_enabled" class="grid gap-4 md:grid-cols-2">
         <label>{{ label('ttl') }}<input class="input mt-1" type="number" min="1" max="300" :value="modelValue.cache_ttl_sec" @input="number('cache_ttl_sec', $event)" /></label>
         <label>{{ label('entries') }}<input class="input mt-1" type="number" min="1" max="10000" :value="modelValue.cache_max_entries" @input="number('cache_max_entries', $event)" /></label>

@@ -639,6 +639,7 @@ type ContentModerationHashCache interface {
 }
 
 type ContentModerationService struct {
+	moderationAdmission      moderationAdmissionController
 	protectionCache          moderationResultCache
 	settingRepo              SettingRepository
 	repo                     ContentModerationRepository
@@ -1092,13 +1093,6 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	}
 	input.KeywordScan = reusedScan
 	content := ExtractContentModerationInput(input.Protocol, input.Body)
-	if protectedModerationEnabled(cfg) {
-		var inspectErr error
-		content, input.protectionDecoded, inspectErr = protectedModerationInput(input, cfg)
-		if inspectErr != nil {
-			return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error()), nil
-		}
-	}
 	keywordText := extractContentModerationKeywordText(input.Protocol, input.Body)
 	if strings.EqualFold(strings.TrimSpace(input.Provider), PlatformOpenAI) && usesExtendedOpenAIKeywordText(input.Protocol) {
 		if reusedScan != nil {
@@ -1108,7 +1102,13 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	}
 	if protectedModerationEnabled(cfg) {
-		keywordText = content.Text
+		// Keyword policy keeps its original task view. Wider semantic scopes
+		// must not turn a quoted history/system token into a new raw-word ban.
+		if cfg.Protection.DecodeBase64 {
+			if view, _, decodeErr := moderationDecodedView(keywordText); decodeErr == nil {
+				keywordText = view
+			}
+		}
 		reusedScan = nil
 		input.KeywordScan = nil
 	}
@@ -1127,7 +1127,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 		if scanError != "" {
 			slog.Warn("content_moderation.local_keyword_scan_limit", "user_id", input.UserID, "error", scanError)
-			if !input.riskControlLogOnly {
+			if !input.riskControlLogOnly && (!protectedModerationEnabled(cfg) || cfg.Protection.FailurePolicy != "allow") {
 				s.recordPreBlockSyncMetric(0, ContentModerationActionError)
 				return &ContentModerationDecision{Blocked: true, Allowed: false, Action: ContentModerationActionError, StatusCode: 503, ErrorCode: "LOCAL_RULE_SCAN_LIMIT", Message: "本地规则检查达到处理上限，请缩小输入后重试"}, nil
 			}
@@ -1136,7 +1136,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	if decision := s.checkLocalRules(input, runtimeSnapshot, keywordText); decision != nil {
 		return decision, nil
 	}
-	if content.IsEmpty() && strings.TrimSpace(keywordText) == "" {
+	if !protectedModerationEnabled(cfg) && content.IsEmpty() && strings.TrimSpace(keywordText) == "" {
 		slog.Debug("content_moderation.skip_empty_input",
 			"user_id", input.UserID,
 			"api_key_id", input.APIKeyID,
@@ -1146,9 +1146,6 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"body_bytes", len(input.Body))
 		return allow, nil
 	}
-	if !protectedModerationEnabled(cfg) {
-		content.Normalize()
-	}
 	slog.Debug("content_moderation.input_extracted",
 		"user_id", input.UserID,
 		"api_key_id", input.APIKeyID,
@@ -1157,7 +1154,6 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		"protocol", input.Protocol,
 		"text_runes", len([]rune(content.Text)),
 		"image_count", len(content.Images))
-	hashText := content.Hash()
 	if cfg.Mode == ContentModerationModePreBlock {
 		if cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 			keyword, hit := legacyKeyword, legacyHit
@@ -1204,7 +1200,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			return allow, nil
 		}
 	}
-	if content.IsEmpty() {
+	if !protectedModerationEnabled(cfg) && content.IsEmpty() {
 		slog.Debug("content_moderation.skip_empty_moderation_input",
 			"user_id", input.UserID,
 			"api_key_id", input.APIKeyID,
@@ -1213,6 +1209,18 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"protocol", input.Protocol)
 		return allow, nil
 	}
+	// Always run local rejection paths first, including on inputs that the
+	// remote engine cannot fully inspect. Failure-allow must not bypass rules.
+	if protectedModerationEnabled(cfg) {
+		var inspectErr error
+		content, input.protectionDecoded, inspectErr = protectedModerationInput(input, cfg)
+		if inspectErr != nil {
+			return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error()), nil
+		}
+	} else {
+		content.Normalize()
+	}
+	hashText := content.Hash()
 	if cfg.PreHashCheckEnabled && s.hashCache != nil {
 		matched, err := s.hashCache.HasFlaggedInputHash(ctx, hashText)
 		if err != nil {
@@ -1324,7 +1332,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			s.asyncErrors.Add(1)
 		}
 		if protectedModerationEnabled(cfg) {
-			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", "audit_evaluation_failed")
+			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", moderationFailureReason(err))
 		}
 		if cfg.RecordNonHits {
 			log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, content.ExcerptText(), &latency, queueDelay, err.Error())
@@ -1335,6 +1343,14 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	}
 
 	flagged, highestCategory, highestScore := protectedModerationScores(cfg, result.CategoryScores)
+	uncertain := moderationUncertainScores(cfg, result.CategoryScores)
+	if len(uncertain) > 0 {
+		if result.EngineMeta == nil {
+			result.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine}
+		}
+		result.EngineMeta.UncertainCategories = uncertain
+		result.EngineMeta.MinBlockScore = cfg.Protection.MinBlockScore
+	}
 	if result.EngineMeta != nil {
 		result.EngineMeta.DecodedSegments = input.protectionDecoded
 	}
@@ -1363,7 +1379,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		"highest_score", highestScore,
 		"latency_ms", latency,
 		"queue_delay_ms", queueDelay)
-	if flagged || cfg.RecordNonHits {
+	if flagged || len(uncertain) > 0 || cfg.RecordNonHits {
 		log := s.buildLog(input, cfg, action, flagged, highestCategory, highestScore, result.CategoryScores, content.ExcerptText(), &latency, queueDelay, "")
 		log.EngineMeta = result.EngineMeta
 		if queueDelay == nil && cfg.Mode == ContentModerationModePreBlock {
@@ -2139,12 +2155,10 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 	} else {
 		keywordText = extractContentModerationKeywordText(input.Protocol, input.Body)
 	}
-	if protectedModerationEnabled(cfg) {
-		content, _, err := protectedModerationInput(input, cfg)
-		if err != nil {
-			return ContentModerationKeywordSessionPolicy{}
+	if protectedModerationEnabled(cfg) && cfg.Protection.DecodeBase64 {
+		if view, _, decodeErr := moderationDecodedView(keywordText); decodeErr == nil {
+			keywordText = view
 		}
-		keywordText = content.Text
 	}
 	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText)
 	scan := &ContentModerationKeywordScan{Version: version, Text: keywordText, Keyword: keyword, Hit: hit}
@@ -2247,9 +2261,16 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 	trackLoad := len(trackKeyLoad) > 0 && trackKeyLoad[0]
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
+		release, permitErr := s.acquireModerationPermit(ctx, cfg)
+		if permitErr != nil {
+			return nil, permitErr
+		}
 		key, ok := s.nextUsableAPIKey(cfg)
 		if !ok {
-			lastErr = errors.New("no moderation api key available")
+			release()
+			if lastErr == nil {
+				lastErr = errors.New("no moderation api key available")
+			}
 			break
 		}
 		if trackLoad {
@@ -2258,6 +2279,7 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 		start := time.Now()
 		httpStatus := 0
 		result, err := s.callModerationOnceWithInput(ctx, cfg, key, input, &httpStatus)
+		release()
 		latency := int(time.Since(start).Milliseconds())
 		if err == nil {
 			if trackLoad {
@@ -2271,6 +2293,10 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 		}
 		s.markAPIKeyError(key, err.Error(), latency, httpStatus, cfg.Engine)
 		lastErr = err
+		if protectedModerationEnabled(cfg) && (httpStatus == http.StatusTooManyRequests || httpStatus == 529) {
+			s.pauseModerationProvider(cfg, err)
+			return nil, err
+		}
 		if httpStatus == http.StatusBadRequest {
 			break
 		}
@@ -2329,7 +2355,7 @@ func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Conte
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("moderation api status %d", resp.StatusCode)
+		return nil, &moderationProviderError{Status: resp.StatusCode, RetryAfter: moderationRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
 	var out moderationAPIResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
