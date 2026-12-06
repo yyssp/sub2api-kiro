@@ -685,7 +685,7 @@ func localHit(ruleID, name, action string, source localRuleSource, span localSpa
 }
 func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleResult) {
 	result = LocalRuleResult{Hits: []LocalRuleHit{}}
-	scopeBudgets := map[string]map[string]int{}
+	ruleBudgets := map[string]int{}
 	blockingIncomplete := false
 	defer func() { result.ScanLimited = blockingIncomplete && !result.Blocked }()
 	if !e.enabled() {
@@ -697,13 +697,6 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			blockingIncomplete = blockingIncomplete || e.hasBlocking()
 			continue
 		}
-		// A large current task must not exhaust an independent system/source
-		// class. At most five scope classes each retain finite per-action budgets.
-		remaining, ok := scopeBudgets[src.scope]
-		if !ok {
-			remaining = map[string]int{"observe": maxLocalRuleScanBytes, "block": maxLocalRuleScanBytes}
-			scopeBudgets[src.scope] = remaining
-		}
 		index := indexLocalText(src.text)
 		lower := localFoldText(src.text)
 		// A shared linear scan proves that no required literal occurs. Avoid
@@ -713,7 +706,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			if matcher != nil {
 				_, present := matcher.Match(lower)
 				allRequiredAbsent[action] = !present
-				remaining[action] -= len(lower)
+
 			}
 		}
 		for _, cr := range e.rules {
@@ -733,6 +726,14 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			if !selected {
 				continue
 			}
+			// Each configured rule has a finite independent budget across
+			// all its sources; a complex rule cannot starve another rule.
+			budgetKey := cr.definition.ID
+			remainingBudget, exists := ruleBudgets[budgetKey]
+			if !exists {
+				remainingBudget = maxLocalRuleScanBytes
+			}
+			remaining := map[string]int{cr.definition.Action: remainingBudget}
 			requiredAbsent := allRequiredAbsent[cr.definition.Action]
 			if !requiredAbsent && cr.requiredMatcher != nil {
 				cost := len(lower)
@@ -740,6 +741,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 					result.Error = "规则字面量预筛选超过256MiB处理预算"
 					result.Truncated = true
 					blockingIncomplete = blockingIncomplete || cr.definition.Action == "block"
+					ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 					continue
 				}
 				remaining[cr.definition.Action] -= cost
@@ -753,6 +755,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 						possible = false
 						break
 					}
+					ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 					continue
 				}
 				cost := len(src.text)
@@ -775,6 +778,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				}
 			}
 			if !possible {
+				ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 				continue
 			}
 			conditions := len(cr.conditions) + len(cr.not) + len(cr.exceptions)
@@ -788,6 +792,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				if cr.definition.Action == "block" {
 					blockingIncomplete = true
 				}
+				ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 				continue
 			}
 			budget := remaining[cr.definition.Action] - cost
@@ -806,6 +811,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 					blockingIncomplete = true
 				}
 			}
+			ruleBudgets[budgetKey] = remaining[cr.definition.Action]
 		}
 	}
 	return result
@@ -1151,9 +1157,9 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 	index := indexLocalText(text)
 	lowered := strings.ToLower(text)
 	loweredIndex := indexLocalText(lowered)
-	scanned := 0
 	var inspectionError error
 	for _, keyword := range keywords {
+		scanned := 0
 		if keyword == plainFirst {
 			return keyword, hits, nil
 		}

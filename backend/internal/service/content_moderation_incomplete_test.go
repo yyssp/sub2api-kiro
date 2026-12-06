@@ -30,12 +30,15 @@ func TestLocalRulesIncompleteDoesNotInventOrEraseEvidence(t *testing.T) {
 							fail.Unit = "sentence"
 							text = strings.Repeat("x。", maxLocalRuleMatches+1)
 						case "budget":
-							text = "x" + strings.Repeat("a", 2*1024*1024)
+							text = "x" + strings.Repeat("a", maxLocalRuleTextBytes-1)
 							for i := 0; i < 16; i++ {
 								fail.Exceptions = append(fail.Exceptions, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-%d", i)})
 							}
 							fail.Exceptions = fail.Exceptions[:15]
 							fail.Exceptions = append(fail.Exceptions, LocalTextCondition{Type: "contains", Value: "x"})
+							for j := 0; j < 16; j++ {
+								fail.Not = append(fail.Not, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("missing-not-%d", j)})
+							}
 						case "source":
 							text = strings.Repeat("x", maxLocalRuleTextBytes+1)
 						}
@@ -775,5 +778,61 @@ func TestLocalRulesLegacyIncompletePreviewKeepsRuntimeDisposition(t *testing.T) 
 		require.NoError(t, err)
 		require.Equal(t, failure == "block", decision.Blocked)
 		require.False(t, decision.Flagged)
+	}
+}
+
+func TestLocalRulesRuleBudgetCannotStarveIndependentCurrentProof(t *testing.T) {
+	first := LocalContentRule{ID: "exhaust", Name: "exhaust", Action: "block", Scopes: []string{"current_user"}, Match: "all", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "x"}}}
+	for i := 0; i < 16; i++ {
+		first.Exceptions = append(first.Exceptions, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-exception-%d", i)})
+		first.Not = append(first.Not, LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-not-%d", i)})
+	}
+	first.Exceptions[0].Value = "x"
+	second := LocalContentRule{ID: "definite", Name: "definite", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_RISK"}}}
+	text := "x DEFINITE_RISK " + strings.Repeat("中", (maxLocalRuleTextBytes-32)/3)
+	for _, rules := range [][]LocalContentRule{{first, second}, {second, first}} {
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.LocalRules = rules
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		svc := localRulesService(t, cfg)
+		input := localIntegrationInput(text)
+		session := svc.KeywordSessionPolicy(context.Background(), input)
+		require.True(t, session.WouldBlock)
+		input.KeywordScan = session.Scan
+		decision, err := svc.Check(context.Background(), input)
+		require.NoError(t, err)
+		require.True(t, decision.Blocked)
+		require.True(t, decision.Flagged)
+	}
+}
+
+func TestLocalRulesKeywordBudgetCannotStarveAnotherExceptionProof(t *testing.T) {
+	exceptions := []KeywordException{}
+	for i := 0; i < 64; i++ {
+		exceptions = append(exceptions, KeywordException{Keyword: "x", Condition: LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-%d", i)}})
+	}
+	exceptions[0].Condition.Value = "x"
+	exceptions = append(exceptions, KeywordException{Keyword: "z", Condition: LocalTextCondition{Type: "contains", Value: "safe z"}})
+	text := "x z " + strings.Repeat("中", (maxLocalRuleTextBytes-4)/3)
+	for _, keywords := range [][]string{{"x", "z"}, {"z", "x"}} {
+		engine, err := compileLocalRules(nil, exceptions)
+		require.NoError(t, err)
+		engine.prepareLegacy(keywords)
+		keyword, _, err := engine.legacy(text, keywords)
+		require.NoError(t, err)
+		require.Equal(t, "z", keyword)
+		cfg := defaultContentModerationConfig()
+		cfg.Enabled = true
+		cfg.BlockedKeywords = keywords
+		cfg.KeywordExceptions = exceptions
+		cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+		svc := localRulesService(t, cfg)
+		input := localIntegrationInput(text)
+		require.True(t, svc.KeywordSessionPolicy(context.Background(), input).WouldBlock)
+		decision, err := svc.Check(context.Background(), input)
+		require.NoError(t, err)
+		require.True(t, decision.Blocked)
+		require.True(t, decision.Flagged)
 	}
 }
