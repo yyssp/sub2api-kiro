@@ -882,14 +882,21 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 			// the raw source: doing so invalidates exact/anchored positive and
 			// exception matches, or combines unrelated ALL evidence.
 			var decodedSources []localRuleSource
-			for _, source := range sources {
-				if source.scope == "limit_exceeded" {
+			for i := range sources {
+				source := sources[i]
+				if source.scope == "limit_exceeded" || source.taskBoundary {
 					continue
 				}
-				_, decoded, _, err := moderationDecodedViews(source.text)
-				for _, text := range decoded {
+				merged, decoded, _, err := moderationDecodedSegments(source.text)
+				context := &localDecodedContext{text: merged, incomplete: err != nil}
+				if len(decoded) > 0 || err != nil {
+					sources[i].decodeContext = context
+				}
+				for _, segment := range decoded {
 					view := source
-					view.text = text
+					view.text = segment.text
+					view.decodeContext = context
+					view.contextStart = segment.start
 					decodedSources = append(decodedSources, view)
 				}
 				if err != nil {
@@ -993,6 +1000,48 @@ func (c localCondition) firstSpan(text string) ([]localSpan, error) {
 }
 func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTextIndex, budget *int) (result LocalRuleResult) {
 	rule := cr.definition
+	// A positive proof stays inside its original/decoded view. Only exclusion
+	// context may use the complete merged view of this one original source.
+	// Coverage maps back to that exact proof; unrelated exceptions cannot wash it.
+	var contextualExceptions, contextualNegative []localSpan
+	hasExclusions := len(cr.exceptions) > 0 || len(cr.not) > 0
+	if src.decodeContext != nil && hasExclusions && rule.Unit == "message" {
+		context := src.decodeContext
+		exclusions, cached := context.exclusions[rule.ID]
+		if !cached {
+			// This context is private to one evaluateInput call and original
+			// source. Its decoded fragments share a completed exclusion scan.
+			remaining := maxLocalRuleScanBytes
+			for _, c := range cr.exceptions {
+				matches, err := c.spans(context.text, &remaining)
+				if err != nil {
+					exclusions.err = err
+					break
+				}
+				exclusions.exceptions = append(exclusions.exceptions, matches...)
+			}
+			exclusions.exceptions = indexLocalCoverage(exclusions.exceptions)
+			if exclusions.err == nil {
+				for _, c := range cr.not {
+					matches, err := c.spans(context.text, &remaining)
+					if err != nil {
+						exclusions.err = err
+						break
+					}
+					exclusions.negative = append(exclusions.negative, matches...)
+				}
+			}
+			if context.exclusions == nil {
+				context.exclusions = make(map[string]localDecodedExclusions)
+			}
+			context.exclusions[rule.ID] = exclusions
+		}
+		if exclusions.err != nil {
+			result.fail(exclusions.err)
+			return
+		}
+		contextualExceptions, contextualNegative = exclusions.exceptions, exclusions.negative
+	}
 	units := localUnits(src.text, rule.Unit)
 	if units == nil && src.text != "" {
 		result.fail(fmt.Errorf("单个来源的语句或段落超过%d个", maxLocalRuleMatches))
@@ -1084,7 +1133,8 @@ unitsLoop:
 				// skip this unit and can never prove guilt from a partial scan.
 			}
 			for _, span := range spans {
-				if localCovered(span, exceptions) {
+				mapped := localSpan{src.contextStart + unit.start + span.start, src.contextStart + unit.start + span.end}
+				if localCovered(span, exceptions) || localCovered(mapped, contextualExceptions) {
 					if len(result.Hits) < maxLocalRuleHits {
 						hit := localHit(rule.ID, rule.Name, rule.Action, src, localSpan{unit.start + span.start, unit.start + span.end}, index)
 						hit.Exempted = true
@@ -1150,6 +1200,30 @@ unitsLoop:
 			if position < len(negative) && negativeEnd[position] <= contextSpan.end {
 				excluded = true
 			}
+			mappedContext := localSpan{src.contextStart + unit.start + contextSpan.start, src.contextStart + unit.start + contextSpan.end}
+			if src.decodeContext != nil && rule.Unit == "message" {
+				mappedContext = localSpan{0, len(src.decodeContext.text)}
+				if rule.WindowChars > 0 {
+					if src.decodeContext.index == nil {
+						contextIndex := indexLocalText(src.decodeContext.text)
+						src.decodeContext.index = &contextIndex
+					}
+					contextIndex := src.decodeContext.index
+					endRune := contextIndex.runeAt(src.contextStart + unit.start + span.end)
+					startRune := max(0, endRune-rule.WindowChars)
+					mappedContext = localSpan{contextIndex.byteAt(startRune), contextIndex.byteAt(min(contextIndex.runes, startRune+rule.WindowChars))}
+				}
+			}
+			for _, negative := range contextualNegative {
+				if negative.start >= mappedContext.start && negative.end <= mappedContext.end {
+					excluded = true
+					break
+				}
+			}
+			if !excluded && hasExclusions && src.decodeContext != nil && src.decodeContext.incomplete {
+				result.fail(fmt.Errorf("解码例外语境未完整检查"))
+				continue
+			}
 			if !excluded && rule.Action == "block" {
 				result.Blocked = true
 			}
@@ -1164,7 +1238,7 @@ unitsLoop:
 	}
 	return
 }
-func (e *localRuleEngine) legacy(text string, keywords []string) (string, []LocalRuleHit, error) {
+func (e *localRuleEngine) legacy(text string, keywords []string, decodeIncomplete ...bool) (string, []LocalRuleHit, error) {
 	if e == nil || len(e.exceptions) == 0 {
 		kw, _ := matchBlockedKeyword(text, keywords)
 		return kw, nil, nil
@@ -1195,6 +1269,10 @@ func (e *localRuleEngine) legacy(text string, keywords []string) (string, []Loca
 		}
 		condition, ok := e.legacyConditions[keyword]
 		if !ok {
+			continue
+		}
+		if len(decodeIncomplete) > 0 && decodeIncomplete[0] {
+			inspectionError = fmt.Errorf("关键词解码例外语境未完整检查")
 			continue
 		}
 		var spans []localSpan

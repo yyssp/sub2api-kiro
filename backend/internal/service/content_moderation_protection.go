@@ -166,8 +166,22 @@ func moderationDecodedView(text string) (string, int, error) {
 
 // Return each accepted decoded segment separately for lexical rules. The
 // combined view remains available to existing semantic/legacy consumers.
+type moderationDecodedSegment struct {
+	text  string
+	start int
+}
+
 func moderationDecodedViews(text string) (string, []string, int, error) {
-	var decodedViews []string
+	view, segments, total, err := moderationDecodedSegments(text)
+	var texts []string
+	for _, segment := range segments {
+		texts = append(texts, segment.text)
+	}
+	return view, texts, total, err
+}
+
+func moderationDecodedSegments(text string) (string, []moderationDecodedSegment, int, error) {
+	var decodedViews []moderationDecodedSegment
 	view, current, total := text, text, 0
 	var inspectionError error
 	for pass := 0; pass < 3; pass++ {
@@ -236,8 +250,8 @@ func moderationDecodedViews(text string) (string, []string, int, error) {
 				inspectionError = errors.New("decoded_text_limit")
 				continue
 			}
+			decodedViews = append(decodedViews, moderationDecodedSegment{text: string(decoded), start: len(view) + len(separator)})
 			view += addition
-			decodedViews = append(decodedViews, string(decoded))
 			additions = append(additions, string(decoded))
 		}
 		if len(additions) == 0 {

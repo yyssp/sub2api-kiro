@@ -1129,7 +1129,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			legacyKeyword, legacyHit, scanError = reusedScan.Keyword, reusedScan.Hit, reusedScan.ScanError
 		} else {
 			var scanErr error
-			legacyKeyword, legacyHit, scanErr = runtimeSnapshot.scanBlockedKeyword(keywordText)
+			legacyKeyword, legacyHit, scanErr = runtimeSnapshot.scanBlockedKeyword(keywordText, keywordDecodeError != nil)
 			if scanErr != nil {
 				scanError = scanErr.Error()
 			}
@@ -2122,12 +2122,12 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 	})
 }
 
-func (s *contentModerationRuntimeSnapshot) scanBlockedKeyword(text string) (string, bool, error) {
+func (s *contentModerationRuntimeSnapshot) scanBlockedKeyword(text string, decodeIncomplete ...bool) (string, bool, error) {
 	if s == nil || s.config == nil {
 		return "", false, nil
 	}
 	if s.localRules != nil && len(s.localRules.exceptions) > 0 {
-		keyword, _, err := s.localRules.legacy(text, s.config.BlockedKeywords)
+		keyword, _, err := s.localRules.legacy(text, s.config.BlockedKeywords, decodeIncomplete...)
 		if err != nil {
 			return "", false, err
 		}
@@ -2173,7 +2173,7 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 		}
 		keywordDecodeError = decodeErr
 	}
-	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText)
+	keyword, hit, scanErr := snapshot.scanBlockedKeyword(keywordText, keywordDecodeError != nil)
 	scan := &ContentModerationKeywordScan{Version: version, Text: keywordText, Keyword: keyword, Hit: hit}
 	if scanErr != nil {
 		scan.ScanError = scanErr.Error()

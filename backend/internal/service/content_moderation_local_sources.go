@@ -16,11 +16,26 @@ const (
 	maxLocalRuleTextNodes     = 32768
 )
 
+type localDecodedContext struct {
+	text       string
+	incomplete bool
+	exclusions map[string]localDecodedExclusions
+	index      *localTextIndex
+}
+
+type localDecodedExclusions struct {
+	exceptions []localSpan
+	negative   []localSpan
+	err        error
+}
+
 type localRuleSource struct {
-	scope        string
-	messageIndex int
-	text         string
-	taskBoundary bool
+	scope         string
+	messageIndex  int
+	text          string
+	taskBoundary  bool
+	decodeContext *localDecodedContext
+	contextStart  int
 }
 
 type localRuleSourceCollector struct {
