@@ -2341,11 +2341,11 @@ func (e *localRuleEngine) hasBlocking() bool {
 	}
 	return false
 }
-func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckInput, snapshot *contentModerationRuntimeSnapshot, keywordText string) *ContentModerationDecision {
+func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckInput, snapshot *contentModerationRuntimeSnapshot, keywordText string) (*ContentModerationDecision, *ContentModerationLog) {
 	cfg := snapshot.config
 	engine := snapshot.localRules
 	if cfg.KeywordBlockingMode == ContentModerationKeywordModeAPIOnly || !engine.enabled() {
-		return nil
+		return nil, nil
 	}
 	var result LocalRuleResult
 	if input.KeywordScan != nil && input.KeywordScan.Version == snapshot.keywordScanVersion(input.Provider, input.Protocol) && input.KeywordScan.LocalResult != nil {
@@ -2354,7 +2354,7 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 		result = engine.evaluateInput(input.Protocol, input.Body, cfg.Protection)
 	}
 	if len(result.Hits) == 0 && result.Error == "" {
-		return nil
+		return nil, nil
 	}
 	blocked := result.Blocked && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly
 	hits := append([]LocalRuleHit(nil), result.Hits...)
@@ -2372,18 +2372,16 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 		hits = hits[:16]
 		result.Truncated = true
 	}
+	var fault *ContentModerationLog
 	if result.Error != "" {
 		errorLog := s.buildLog(input, cfg, ContentModerationActionError, false, "local_rule", 0, nil, trimRunes(keywordText, maxModerationExcerptRunes), nil, nil, result.Error)
 		errorLog.EngineMeta = &ContentModerationEngineMeta{Engine: "local_rules", LocalRuleHits: hits, LocalRulesTruncated: true}
-		errorInput := input
-		errorInput.Body = nil
-		errorInput.KeywordScan = nil
-		s.enqueueRecord(errorInput, cfg, errorLog, "", false, false)
+		fault = errorLog
 		if result.ScanLimited && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly {
-			return protectionFailure(cfg, "moderation_input_incomplete")
+			return protectionFailure(cfg, "moderation_input_incomplete"), fault
 		}
 		if result.ScanLimited || len(result.Hits) == 0 {
-			return nil
+			return nil, fault
 		}
 	}
 	action := ContentModerationActionAllow
@@ -2414,8 +2412,8 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 	recordInput.KeywordScan = nil
 	s.enqueueRecord(recordInput, cfg, log, "", false, blocked)
 	if !blocked {
-		return nil
+		return nil, fault
 	}
 	s.recordPreBlockSyncMetric(0, action)
-	return &ContentModerationDecision{Allowed: false, Blocked: true, Flagged: true, Action: action, StatusCode: cfg.BlockStatus, ErrorCode: cfg.BlockErrorCode, Message: cfg.BlockMessage, HighestCategory: category, HighestScore: 1}
+	return &ContentModerationDecision{Allowed: false, Blocked: true, Flagged: true, Action: action, StatusCode: cfg.BlockStatus, ErrorCode: cfg.BlockErrorCode, Message: cfg.BlockMessage, HighestCategory: category, HighestScore: 1}, fault
 }

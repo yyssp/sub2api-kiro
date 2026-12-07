@@ -1145,8 +1145,35 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			legacyScanError = scanError
 		}
 	}
-	if decision := s.checkLocalRules(input, runtimeSnapshot, keywordText); decision != nil && (!legacyHit || decision.Action != ContentModerationActionError) {
-		return decision, nil
+	localDecision, localFault := s.checkLocalRules(input, runtimeSnapshot, keywordText)
+	if localFault != nil || legacyScanError != "" {
+		if localFault == nil {
+			localFault = s.buildProtectionFailureLog(input, cfg, legacyScanError)
+			localFault.EngineMeta.Engine = "local_rules"
+		} else if legacyScanError != "" && !strings.Contains(localFault.Error, legacyScanError) {
+			localFault.Error += "; " + legacyScanError
+		}
+		// A fault is blocked only if the existing lexical fault branch will
+		// actually reject. Independent risk decisions retain their own logs and
+		// must not turn a non-rejecting inspection fault into a technical block.
+		// Keep the existing decision branches
+		// and positive-evidence logs separate from this one technical fact.
+		localFault.EngineMeta.FailureReason = localFault.Error
+		localFault.EngineMeta.FailureDisposition = "allowed"
+		localReturns := localDecision != nil && (!legacyHit || localDecision.Action != ContentModerationActionError)
+		localRejectsForFault := localReturns && localDecision.Action == ContentModerationActionError && localDecision.Blocked
+		legacyRejectsForFault := !localReturns && legacyScanError != "" && !legacyHit &&
+			!input.riskControlLogOnly && protectedModerationEnabled(cfg) && cfg.Protection.FailurePolicy == "block" &&
+			protectionFailure(cfg, "moderation_input_incomplete").Blocked
+		if !input.riskControlLogOnly && (localRejectsForFault || legacyRejectsForFault) {
+			localFault.EngineMeta.FailureDisposition = "blocked"
+		}
+		clean := input
+		clean.Body, clean.KeywordScan = nil, nil
+		s.enqueueRecord(clean, cfg, localFault, "", false, false)
+	}
+	if localDecision != nil && (!legacyHit || localDecision.Action != ContentModerationActionError) {
+		return localDecision, nil
 	}
 	// Definite local evidence takes precedence over an unrelated legacy failure.
 	if legacyScanError != "" && !legacyHit && !input.riskControlLogOnly && protectedModerationEnabled(cfg) && cfg.Protection.FailurePolicy == "block" {

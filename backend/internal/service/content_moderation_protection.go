@@ -144,8 +144,7 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 	if input.riskControlLogOnly {
 		decision = &ContentModerationDecision{Allowed: true, Action: ContentModerationActionError}
 	}
-	log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, "", nil, nil, reason)
-	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg), FailureReason: reason, FailureDisposition: "allowed"}
+	log := s.buildProtectionFailureLog(input, cfg, reason)
 	if decision.Blocked {
 		log.EngineMeta.FailureDisposition = "blocked"
 	}
@@ -155,6 +154,12 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 	clean.KeywordScan = nil
 	s.enqueueRecord(clean, cfg, log, "", false, false)
 	return decision
+}
+
+func (s *ContentModerationService) buildProtectionFailureLog(input ContentModerationCheckInput, cfg *ContentModerationConfig, reason string) *ContentModerationLog {
+	log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, "", nil, nil, reason)
+	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg), FailureReason: reason, FailureDisposition: "allowed"}
+	return log
 }
 
 // Keep raw text and decoded views together. Never delete encoded input, decode
