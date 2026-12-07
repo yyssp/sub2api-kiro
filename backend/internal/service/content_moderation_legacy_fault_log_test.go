@@ -147,7 +147,9 @@ func TestLocalRulesLegacyFaultMergesLocalFaultAndKeepsIndependentRisk(t *testing
 						}
 						svc := localRulesService(t, cfg)
 						if trusted {
-							svc.settingRepo.(*contentModerationTestSettingRepo).values[SettingKeyCyberPolicyUserAllowlist] = "12"
+							testRepo, ok := svc.settingRepo.(*contentModerationTestSettingRepo)
+							require.True(t, ok)
+							testRepo.values[SettingKeyCyberPolicyUserAllowlist] = "12"
 						}
 						input := faultLogInput(t, ContentModerationProtocolOpenAIChat, text)
 						decision, err := svc.Check(context.Background(), input)
@@ -207,7 +209,9 @@ func TestLocalRulesObserveOnlyFaultDoesNotBecomeTechnicalRejection(t *testing.T)
 		cfg.LocalRules = []LocalContentRule{{ID: "only-observe-incomplete", Name: "only-observe-incomplete", Action: "observe", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "x"}}, Exceptions: []LocalTextCondition{{Type: "contains", Value: "SAFE_X"}}}}
 		svc := localRulesService(t, cfg)
 		if trusted {
-			svc.settingRepo.(*contentModerationTestSettingRepo).values[SettingKeyCyberPolicyUserAllowlist] = "12"
+			testRepo, ok := svc.settingRepo.(*contentModerationTestSettingRepo)
+			require.True(t, ok)
+			testRepo.values[SettingKeyCyberPolicyUserAllowlist] = "12"
 		}
 		decision, err := svc.Check(context.Background(), faultLogInput(t, ContentModerationProtocolOpenAIChat, strings.Repeat("x ", maxLocalRuleMatches+1)))
 		require.NoError(t, err)
@@ -239,7 +243,9 @@ func TestLocalRulesFaultDispositionFollowsActualLocalFailureBranch(t *testing.T)
 					}
 					svc := localRulesService(t, cfg)
 					if trusted {
-						svc.settingRepo.(*contentModerationTestSettingRepo).values[SettingKeyCyberPolicyUserAllowlist] = "12"
+						testRepo, ok := svc.settingRepo.(*contentModerationTestSettingRepo)
+						require.True(t, ok)
+						testRepo.values[SettingKeyCyberPolicyUserAllowlist] = "12"
 					}
 					input := faultLogInput(t, ContentModerationProtocolOpenAIChat, text)
 					if !trusted {
