@@ -714,7 +714,7 @@ func localFixedASCIIFoldLiteral(tree *syntax.Regexp) (string, bool) {
 			if r >= utf8.RuneSelf || ((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')) && tree.Flags&syntax.FoldCase == 0 {
 				return "", false
 			}
-			result.WriteRune(unicode.ToLower(r))
+			_, _ = result.WriteRune(unicode.ToLower(r))
 		}
 		return result.String(), true
 	case syntax.OpCapture:
@@ -726,7 +726,7 @@ func localFixedASCIIFoldLiteral(tree *syntax.Regexp) (string, bool) {
 			if !ok || len(part) > maxLocalRuleTextBytes-result.Len() {
 				return "", false
 			}
-			result.WriteString(part)
+			_, _ = result.WriteString(part)
 		}
 		return result.String(), true
 	case syntax.OpRepeat:
