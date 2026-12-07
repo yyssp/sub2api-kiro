@@ -129,6 +129,8 @@ type localCondition struct {
 	reverse         [][]uint32
 	initialLiteral  []rune
 	initialFold     bool
+	fixedLiteral    string
+	fixedFoldASCII  bool
 }
 type compiledLocalRule struct {
 	definition                  LocalContentRule
@@ -207,7 +209,18 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	}
 	required := localRequiredLiterals(tree)
 	initialLiteral, initialFold := localRegexInitialLiteral(program)
-	return localCondition{definition: c, regex: re, overlap: overlap, overlapSearch: overlapSearch, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold}, nil
+	// LiteralPrefix's complete contract excludes assertions and variable
+	// paths. For default (?i), allow only a strictly fixed ASCII AST whose
+	// letters are all folded; non-ASCII input will retain native RE2.
+	fixedLiteral, completeLiteral := re.LiteralPrefix()
+	fixedFoldASCII := false
+	if !completeLiteral {
+		fixedLiteral = ""
+		if literal, ok := localFixedASCIIFoldLiteral(tree); ok {
+			fixedLiteral, fixedFoldASCII = literal, true
+		}
+	}
+	return localCondition{definition: c, regex: re, overlap: overlap, overlapSearch: overlapSearch, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold, fixedLiteral: fixedLiteral, fixedFoldASCII: fixedFoldASCII}, nil
 }
 
 func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
@@ -690,6 +703,90 @@ func localFoldRune(r rune) rune {
 func localFoldText(text string) string {
 	return strings.Map(localFoldRune, text)
 }
+
+// Only fixed concatenation/capture/exact-repeat expressions qualify here.
+// A mixed sensitive/folded letter or any Unicode literal retains native RE2.
+func localFixedASCIIFoldLiteral(tree *syntax.Regexp) (string, bool) {
+	switch tree.Op {
+	case syntax.OpLiteral:
+		var result strings.Builder
+		for _, r := range tree.Rune {
+			if r >= utf8.RuneSelf || ((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')) && tree.Flags&syntax.FoldCase == 0 {
+				return "", false
+			}
+			result.WriteRune(unicode.ToLower(r))
+		}
+		return result.String(), true
+	case syntax.OpCapture:
+		return localFixedASCIIFoldLiteral(tree.Sub[0])
+	case syntax.OpConcat:
+		var result strings.Builder
+		for _, child := range tree.Sub {
+			part, ok := localFixedASCIIFoldLiteral(child)
+			if !ok || len(part) > maxLocalRuleTextBytes-result.Len() {
+				return "", false
+			}
+			result.WriteString(part)
+		}
+		return result.String(), true
+	case syntax.OpRepeat:
+		if tree.Min != tree.Max {
+			return "", false
+		}
+		part, ok := localFixedASCIIFoldLiteral(tree.Sub[0])
+		if !ok || tree.Min > 0 && len(part) > maxLocalRuleTextBytes/tree.Min {
+			return "", false
+		}
+		return strings.Repeat(part, tree.Min), true
+	}
+	return "", false
+}
+
+func (c localCondition) fixedLiteralView(text string) (string, bool) {
+	if c.fixedLiteral == "" {
+		return "", false
+	}
+	if c.fixedFoldASCII {
+		for i := 0; i < len(text); i++ {
+			if text[i] >= utf8.RuneSelf {
+				return "", false
+			}
+		}
+		return strings.ToLower(text), true
+	}
+	return text, utf8.ValidString(text)
+}
+
+func localFixedLiteralSeeds(text, literal string, limit int) [][]int {
+	var matches [][]int
+	for offset := 0; offset <= len(text)-len(literal) && len(matches) < limit; {
+		found := strings.Index(text[offset:], literal)
+		if found < 0 {
+			break
+		}
+		start := offset + found
+		matches = append(matches, []int{start, start + len(literal)})
+		offset = start + len(literal)
+	}
+	return matches
+}
+
+// Model (?s:.)(?:LITERAL), including the actual preceding rune. A literal at
+// the slice's index zero cannot satisfy the required preceding dot.
+func localFixedLiteralOverlapIndex(text, literal string, from int) []int {
+	_, firstWidth := utf8.DecodeRuneInString(text[from:])
+	if firstWidth == 0 {
+		return nil
+	}
+	found := strings.Index(text[from+firstWidth:], literal)
+	if found < 0 {
+		return nil
+	}
+	start := from + firstWidth + found
+	_, previousWidth := utf8.DecodeLastRuneInString(text[:start])
+	return []int{start - previousWidth - from, start + len(literal) - from}
+}
+
 func localRequiredLiterals(tree *syntax.Regexp) []string {
 	switch tree.Op {
 	case syntax.OpLiteral:
@@ -1030,7 +1127,13 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 		}
 		return matches, nil
 	}
-	matches := c.regex.FindAllStringIndex(text, maxLocalRuleMatches+1)
+	fixedText, useFixed := c.fixedLiteralView(text)
+	var matches [][]int
+	if useFixed {
+		matches = localFixedLiteralSeeds(fixedText, c.fixedLiteral, maxLocalRuleMatches+1)
+	} else {
+		matches = c.regex.FindAllStringIndex(text, maxLocalRuleMatches+1)
+	}
 	var inspectionError error
 	if len(matches) > maxLocalRuleMatches {
 		inspectionError = localSpanIncomplete(fmt.Errorf("单个条件的命中超过%d处", maxLocalRuleMatches), matches[maxLocalRuleMatches][0], nil)
@@ -1081,7 +1184,12 @@ func (c localCondition) spans(text string, budgets ...*int) ([]localSpan, error)
 					return sortLocalSpans(out), localSpanIncomplete(fmt.Errorf("正则重叠检查超过本次处理预算"), start, inspectionError)
 				}
 				remaining -= cost
-				found := c.overlapSearch.FindStringIndex(text[previous:])
+				var found []int
+				if useFixed {
+					found = localFixedLiteralOverlapIndex(fixedText, c.fixedLiteral, previous)
+				} else {
+					found = c.overlapSearch.FindStringIndex(text[previous:])
+				}
 				gapEnd := len(text)
 				if found != nil {
 					gapEnd = previous + found[0]
@@ -1848,6 +1956,8 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...
 	index := indexLocalText(text)
 	lowered := strings.ToLower(text)
 	loweredIndex := indexLocalText(lowered)
+	var foldedText string
+	foldedReady := false
 	var inspectionError error
 	for _, keyword := range keywords {
 		scanned := 0
@@ -1892,6 +2002,18 @@ func (e *localRuleEngine) legacy(text string, keywords []string, decodeState ...
 					break
 				}
 				scanned += len(text)
+				// Reuse the same conservative necessary-literal proof as
+				// local rules before native RE2. Keep the existing scan charge
+				// and future decoded-context guard; current absence alone
+				// does not prove that an unfinished future context is safe.
+				if len(exception.condition.required) > 0 {
+					if !foldedReady {
+						foldedText, foldedReady = localFoldText(text), true
+					}
+					if !exception.condition.possible(foldedText) {
+						continue
+					}
+				}
 				matches, err := exception.condition.spans(text)
 				if err != nil {
 					exceptionInspectionError = err
@@ -1965,6 +2087,8 @@ func previewLegacyRules(engine *localRuleEngine, text string, keywords []string)
 	// The old blacklist uses unicode.ToLower, rather than Unicode simple folding.
 	lowered := strings.ToLower(text)
 	originalIndex, loweredIndex := indexLocalText(text), indexLocalText(lowered)
+	var foldedText string
+	foldedReady := false
 	source := localRuleSource{scope: "legacy", messageIndex: -1, text: text}
 	scanned := 0
 	for _, keyword := range keywords {
@@ -1984,6 +2108,14 @@ func previewLegacyRules(engine *localRuleEngine, text string, keywords []string)
 		for _, x := range engine.exceptions {
 			if !strings.EqualFold(x.keyword, keyword) {
 				continue
+			}
+			if len(x.condition.required) > 0 {
+				if !foldedReady {
+					foldedText, foldedReady = localFoldText(text), true
+				}
+				if !x.condition.possible(foldedText) {
+					continue
+				}
 			}
 			matches, err := x.condition.spans(text)
 			if err != nil {
