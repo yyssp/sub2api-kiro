@@ -209,12 +209,12 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	}
 	required := localRequiredLiterals(tree)
 	initialLiteral, initialFold := localRegexInitialLiteral(program)
-	// LiteralPrefix's complete contract excludes assertions and variable
-	// paths. For default (?i), allow only a strictly fixed ASCII AST whose
+	// LiteralPrefix complete must also pass the assertion-free fixed AST
+	// check. For default (?i), allow only a strictly fixed ASCII AST whose
 	// letters are all folded; non-ASCII input will retain native RE2.
 	fixedLiteral, completeLiteral := re.LiteralPrefix()
 	fixedFoldASCII := false
-	if !completeLiteral {
+	if !completeLiteral || !localRegexHasOnlyFixedLiteral(tree) {
 		fixedLiteral = ""
 		if literal, ok := localFixedASCIIFoldLiteral(tree); ok {
 			fixedLiteral, fixedFoldASCII = literal, true
@@ -702,6 +702,29 @@ func localFoldRune(r rune) rune {
 }
 func localFoldText(text string) string {
 	return strings.Map(localFoldRune, text)
+}
+
+// LiteralPrefix complete can also describe an optimized one-pass regexp
+// with zero-width assertions. Only an assertion-free fixed AST permits the
+// direct seed/overlap queries to replace native matching semantics.
+func localRegexHasOnlyFixedLiteral(tree *syntax.Regexp) bool {
+	switch tree.Op {
+	case syntax.OpLiteral:
+		return true
+	case syntax.OpCapture:
+		return localRegexHasOnlyFixedLiteral(tree.Sub[0])
+	case syntax.OpConcat:
+		for _, child := range tree.Sub {
+			if !localRegexHasOnlyFixedLiteral(child) {
+				return false
+			}
+		}
+		return true
+	case syntax.OpRepeat:
+		return tree.Min == tree.Max && localRegexHasOnlyFixedLiteral(tree.Sub[0])
+	default:
+		return false
+	}
 }
 
 // Only fixed concatenation/capture/exact-repeat expressions qualify here.
