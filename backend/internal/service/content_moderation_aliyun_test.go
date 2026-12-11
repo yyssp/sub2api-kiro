@@ -68,7 +68,7 @@ func TestContentModerationAliyunGuardrailSignsAndNormalizes(t *testing.T) {
 						value = req.URL.Host
 					}
 					require.NotEmpty(t, value)
-					headers.WriteString(name + ":" + value + "\n")
+					_, _ = headers.WriteString(name + ":" + value + "\n")
 				}
 				signedHeaders := strings.Join(names, ";")
 				canonical := sha256.Sum256([]byte("POST\n/\n\n" + headers.String() + "\n" + signedHeaders + "\n" + payloadHash))

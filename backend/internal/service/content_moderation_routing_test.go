@@ -157,8 +157,10 @@ func TestContentModerationRerouteHashHitAndObserve(t *testing.T) {
 			cfg.AllGroups, cfg.GroupIDs = false, []int64{1}
 			cfg.Reroute = ContentModerationRerouteTarget{GroupID: 2}
 			svc, repo := newContentModerationModelFilterTestService(t, cfg)
-			svc.hashCache.(*contentModerationTestHashCache).hasResultUsed = true
-			svc.hashCache.(*contentModerationTestHashCache).hasResult = true
+			hashCache, ok := svc.hashCache.(*contentModerationTestHashCache)
+			require.True(t, ok)
+			hashCache.hasResultUsed = true
+			hashCache.hasResult = true
 			groupID := int64(1)
 			decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
 				GroupID: &groupID, AllowReroute: true, Protocol: ContentModerationProtocolOpenAIChat,

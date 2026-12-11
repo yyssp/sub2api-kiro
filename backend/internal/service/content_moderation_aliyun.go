@@ -80,10 +80,11 @@ func (s *ContentModerationService) callAliyunGuardrail(ctx context.Context, cfg 
 	text, imageCount := typeSafeText(input)
 	var imageURL string
 	if imageCount > 0 {
-		if imageCount != 1 || cfg.Model != aliyunGuardrailImageService {
+		parts, ok := input.([]moderationAPIInputPart)
+		if !ok || imageCount != 1 || cfg.Model != aliyunGuardrailImageService {
 			return nil, errGuardrailInputUnsupported
 		}
-		for _, part := range input.([]moderationAPIInputPart) {
+		for _, part := range parts {
 			if part.Type == "image_url" && part.ImageURL != nil {
 				imageURL = part.ImageURL.URL
 			}
@@ -184,7 +185,7 @@ func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, 
 		}
 		return "", errGuardrailTransport
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if httpStatus != nil {
 		*httpStatus = resp.StatusCode
 	}

@@ -62,7 +62,7 @@ func (s *ContentModerationService) callQwenModeration(ctx context.Context, cfg *
 	}
 	text, skippedImages := typeSafeText(input)
 	if strings.TrimSpace(text) == "" {
-		return nil, errors.New("Qwen text moderation requires text input")
+		return nil, errGuardrailInputUnsupported
 	}
 	endpoint, err := moderationChatCompletionsURL(cfg.BaseURL, false)
 	if err != nil {
@@ -85,7 +85,7 @@ func (s *ContentModerationService) callQwenModeration(ctx context.Context, cfg *
 	}
 	var response qwenModerationEnvelope
 	if err := json.Unmarshal(body, &response); err != nil || len(response.Choices) == 0 || strings.TrimSpace(response.Choices[0].Message.Content) == "" {
-		return nil, errors.New("Qwen moderation response envelope is invalid")
+		return nil, errGuardrailBadResponse
 	}
 	result, err := parseQwenModerationOutput(response.Choices[0].Message.Content)
 	if err != nil {
@@ -160,7 +160,7 @@ func (s *ContentModerationService) callQwenGuard(ctx context.Context, cfg *Conte
 func (s *ContentModerationService) callBailianGuardrail(ctx context.Context, cfg *ContentModerationConfig, apiKey string, input any, httpStatus *int) (*moderationAPIResult, error) {
 	text, skippedImages := typeSafeText(input)
 	if strings.TrimSpace(text) == "" || skippedImages > 0 {
-		return nil, errors.New("Bailian text guardrail requires text-only input")
+		return nil, errGuardrailInputUnsupported
 	}
 	endpoint, err := moderationChatCompletionsURL(cfg.BaseURL, false)
 	if err != nil {
@@ -196,7 +196,7 @@ func (s *ContentModerationService) callBailianGuardrail(ctx context.Context, cfg
 	}
 	var response qwenModerationEnvelope
 	if json.Unmarshal(body, &response) != nil || len(response.Choices) == 0 {
-		return nil, errors.New("Bailian guardrail response envelope is invalid")
+		return nil, errGuardrailBadResponse
 	}
 	return &moderationAPIResult{CategoryScores: map[string]float64{}, EngineMeta: meta}, nil
 }
@@ -237,7 +237,7 @@ func (s *ContentModerationService) doQwenRequest(ctx context.Context, cfg *Conte
 		return nil, resp.StatusCode, err
 	}
 	if len(body) > maxQwenModerationResponseBytes {
-		return nil, resp.StatusCode, errors.New("Qwen moderation response exceeds size limit")
+		return nil, resp.StatusCode, errGuardrailBadResponse
 	}
 	return body, resp.StatusCode, nil
 }
