@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -98,7 +97,7 @@ func (s *ContentModerationService) callQwenModeration(ctx context.Context, cfg *
 func (s *ContentModerationService) callQwenGuard(ctx context.Context, cfg *ContentModerationConfig, apiKey string, input any, httpStatus *int) (*moderationAPIResult, error) {
 	text, skippedImages := typeSafeText(input)
 	if strings.TrimSpace(text) == "" {
-		return nil, errors.New("Qwen3Guard requires text input")
+		return nil, errGuardrailInputUnsupported
 	}
 	endpoint, err := moderationChatCompletionsURL(cfg.BaseURL, true)
 	if err != nil {
@@ -119,7 +118,7 @@ func (s *ContentModerationService) callQwenGuard(ctx context.Context, cfg *Conte
 	}
 	var response qwenModerationEnvelope
 	if err := json.Unmarshal(body, &response); err != nil || len(response.Choices) == 0 {
-		return nil, errors.New("Qwen3Guard response envelope is invalid")
+		return nil, errGuardrailBadResponse
 	}
 	normalized, err := parseQwenGuardText(response.Choices[0].Message.Content)
 	if err != nil {
@@ -255,11 +254,8 @@ func parseQwenModerationOutput(raw string) (*moderationAPIResult, error) {
 	if start, end := strings.IndexByte(raw, '{'), strings.LastIndexByte(raw, '}'); start >= 0 && end > start {
 		raw = raw[start : end+1]
 	}
-	if err := json.Unmarshal([]byte(raw), &output); err != nil {
-		return nil, errors.New("Qwen moderation output is invalid")
-	}
-	if output.Scores == nil {
-		return nil, errors.New("Qwen moderation output is missing category scores")
+	if err := json.Unmarshal([]byte(raw), &output); err != nil || output.Scores == nil {
+		return nil, errGuardrailBadResponse
 	}
 	scores := make(map[string]float64, len(output.Scores)+len(output.FlaggedCategories))
 	highestCategory, highestScore := "", 0.0
@@ -313,7 +309,7 @@ func parseQwenGuardText(content string) (*qwenGuardClassification, error) {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(strings.ToLower(line), "safety:") {
 			if result.safety != "" {
-				return nil, errors.New("Qwen3Guard returned multiple safety labels")
+				return nil, errGuardrailBadResponse
 			}
 			switch strings.ToLower(strings.TrimSpace(line[len("safety:"):])) {
 			case "safe":
@@ -323,7 +319,7 @@ func parseQwenGuardText(content string) (*qwenGuardClassification, error) {
 			case "controversial":
 				result.safety = "Controversial"
 			default:
-				return nil, errors.New("Qwen3Guard returned an invalid safety label")
+				return nil, errGuardrailBadResponse
 			}
 		}
 		if strings.HasPrefix(strings.ToLower(line), "categories:") {
@@ -336,7 +332,7 @@ func parseQwenGuardText(content string) (*qwenGuardClassification, error) {
 		}
 	}
 	if result.safety == "" {
-		return nil, errors.New("Qwen3Guard response has no safety label")
+		return nil, errGuardrailBadResponse
 	}
 	if result.safety == "Safe" {
 		clear(result.categories)
