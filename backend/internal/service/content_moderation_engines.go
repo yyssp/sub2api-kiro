@@ -10,8 +10,12 @@ import (
 )
 
 const (
-	ContentModerationEngineOpenAI   = "openai"
-	ContentModerationEngineTypeSafe = "typesafe"
+	ContentModerationEngineOpenAI    = "openai"
+	ContentModerationEngineTypeSafe  = "typesafe"
+	ContentModerationEngineQwen      = "qwen"
+	ContentModerationEngineQwenGuard = "qwen_guard"
+	ContentModerationEngineBailian   = "bailian_guardrail"
+	ContentModerationEngineAliyun    = "aliyun_guardrail"
 )
 
 type ContentModerationEngineConfig struct {
@@ -58,23 +62,27 @@ func (input *UpdateContentModerationEngineInput) UnmarshalJSON(data []byte) erro
 }
 
 type ContentModerationEngineMeta struct {
-	FailureReason       string             `json:"failure_reason,omitempty"`
-	FailureDisposition  string             `json:"failure_disposition,omitempty"`
-	UncertainCategories map[string]float64 `json:"uncertain_categories,omitempty"`
-	MinBlockScore       float64            `json:"min_block_score,omitempty"`
-	InputScope          string             `json:"input_scope,omitempty"`
-	InputRunes          int                `json:"input_runes,omitempty"`
-	InspectedChunks     int                `json:"inspected_chunks,omitempty"`
-	TotalChunks         int                `json:"total_chunks,omitempty"`
-	DecodedSegments     int                `json:"decoded_segments,omitempty"`
-	CacheHit            bool               `json:"cache_hit,omitempty"`
-	PolicyVersion       string             `json:"policy_version,omitempty"`
-	LocalRuleHits       []LocalRuleHit     `json:"local_rule_hits,omitempty"`
-	LocalRulesTruncated bool               `json:"local_rules_truncated,omitempty"`
-	Engine              string             `json:"engine"`
-	Model               string             `json:"model"`
-	RulesVersion        string             `json:"rules_version"`
-	SkippedImages       int                `json:"skipped_images"`
+	ReviewSuggested     bool                            `json:"review_suggested,omitempty"`
+	Reroute             *ContentModerationRerouteTarget `json:"reroute,omitempty"`
+	FailureReason       string                          `json:"failure_reason,omitempty"`
+	FailureDisposition  string                          `json:"failure_disposition,omitempty"`
+	UncertainCategories map[string]float64              `json:"uncertain_categories,omitempty"`
+	MinBlockScore       float64                         `json:"min_block_score,omitempty"`
+	InputScope          string                          `json:"input_scope,omitempty"`
+	InputRunes          int                             `json:"input_runes,omitempty"`
+	InspectedChunks     int                             `json:"inspected_chunks,omitempty"`
+	TotalChunks         int                             `json:"total_chunks,omitempty"`
+	DecodedSegments     int                             `json:"decoded_segments,omitempty"`
+	CacheHit            bool                            `json:"cache_hit,omitempty"`
+	PolicyVersion       string                          `json:"policy_version,omitempty"`
+	LocalRuleHits       []LocalRuleHit                  `json:"local_rule_hits,omitempty"`
+	LocalRulesTruncated bool                            `json:"local_rules_truncated,omitempty"`
+	Engine              string                          `json:"engine"`
+	ChannelID           string                          `json:"channel_id,omitempty"`
+	ChannelName         string                          `json:"channel_name,omitempty"`
+	Model               string                          `json:"model"`
+	RulesVersion        string                          `json:"rules_version"`
+	SkippedImages       int                             `json:"skipped_images"`
 }
 
 func moderationEngine(engine string) string {
@@ -93,6 +101,18 @@ func moderationEngineDefaults(engine string) *ContentModerationEngineConfig {
 	if engine == ContentModerationEngineTypeSafe {
 		p.BaseURL, p.Model = "https://api.typesafe.ai", "jev-latest"
 	}
+	if engine == ContentModerationEngineQwen {
+		p.BaseURL, p.Model = "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"
+	}
+	if engine == ContentModerationEngineQwenGuard {
+		p.BaseURL, p.Model = "http://localhost:8000/v1", "Qwen/Qwen3Guard-Gen-4B"
+	}
+	if engine == ContentModerationEngineBailian {
+		p.BaseURL, p.Model, p.RetryCount = "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus", 0
+	}
+	if engine == ContentModerationEngineAliyun {
+		p.BaseURL, p.Model, p.RetryCount = "https://green-cip.cn-beijing.aliyuncs.com", "query_security_check_pro", 0
+	}
 	return p
 }
 
@@ -103,6 +123,7 @@ func (cfg *ContentModerationConfig) engineProfile(engine string) *ContentModerat
 			return moderationEngineDefaults(engine)
 		}
 		p = *cfg.TypeSafe
+		p.Thresholds = mergeContentModerationThresholds(ContentModerationDefaultThresholds(), p.Thresholds)
 	} else {
 		p = ContentModerationEngineConfig{BaseURL: cfg.BaseURL, Model: cfg.Model, ProxyID: cfg.ProxyID, APIKeys: cfg.apiKeys(), TimeoutMS: cfg.TimeoutMS, RetryCount: cfg.RetryCount, Thresholds: cfg.Thresholds}
 	}
@@ -194,6 +215,7 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 
 func (s *ContentModerationService) engineConfigView(cfg *ContentModerationConfig) *ContentModerationConfigView {
 	view := s.configView(cfg.effectiveEngine(cfg.Engine))
+	view.Routing = cfg.moderationRoutingView()
 	view.EngineConfigs = map[string]*ContentModerationConfigView{}
 	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe} {
 		view.EngineConfigs[engine] = s.configView(cfg.effectiveEngine(engine))
@@ -202,8 +224,14 @@ func (s *ContentModerationService) engineConfigView(cfg *ContentModerationConfig
 }
 
 func scopedModerationKeyHash(key string, engine ...string) string {
+	if key == "" {
+		return ""
+	}
 	if len(engine) > 0 && engine[0] == ContentModerationEngineTypeSafe {
 		return moderationAPIKeyHash("typesafe\x00" + key)
+	}
+	if len(engine) > 0 && strings.HasPrefix(engine[0], "channel:") {
+		return moderationAPIKeyHash(engine[0] + "\x00" + key)
 	}
 	return moderationAPIKeyHash(key)
 }

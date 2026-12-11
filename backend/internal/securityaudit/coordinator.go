@@ -103,6 +103,12 @@ func prioritize(legacy *LegacyDecision, prompt *PromptDecision) Decision {
 		if code == "" {
 			code = "content_policy_violation"
 		}
+		if legacy.Reroute.Valid() && prompt != nil {
+			switch prompt.Kind {
+			case DecisionBlock, DecisionInvalid, DecisionUnavailable:
+				return prioritize(nil, prompt)
+			}
+		}
 		return Decision{
 			Kind: DecisionBlock, HTTPStatus: status, ErrorCode: code, ClientMessage: legacy.Message,
 			Legacy: legacy, Prompt: prompt, AllowNextStage: false,

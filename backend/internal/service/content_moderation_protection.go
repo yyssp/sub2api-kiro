@@ -128,7 +128,7 @@ func protectedModerationEnabled(cfg *ContentModerationConfig) bool {
 }
 
 func protectionFailure(cfg *ContentModerationConfig, code string) *ContentModerationDecision {
-	if !protectedModerationEnabled(cfg) || cfg.Mode != ContentModerationModePreBlock || cfg.Protection.FailurePolicy != "block" {
+	if !protectedModerationEnabled(cfg) || !cfg.synchronous() || cfg.Protection.FailurePolicy != "block" {
 		return &ContentModerationDecision{Allowed: true, Action: ContentModerationActionError}
 	}
 	status := http.StatusServiceUnavailable
@@ -466,7 +466,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 	if len(images) > 16 {
 		return ContentModerationInput{}, decoded, errors.New("image_inspection_limit")
 	}
-	if cfg.Engine == ContentModerationEngineTypeSafe && len(images) > 0 {
+	if !cfg.moderationRoutingEnabled() && cfg.Engine == ContentModerationEngineTypeSafe && len(images) > 0 {
 		return ContentModerationInput{}, decoded, errors.New("audit_engine_does_not_inspect_images")
 	}
 	// Non-conversation endpoints (image prompts, System One, etc.) still carry
@@ -525,7 +525,7 @@ func moderationProtectionVersion(cfg *ContentModerationConfig) string {
 
 func moderationProtectionKey(input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput) string {
 	bodyDigest := sha256.Sum256(input.Body)
-	data, _ := json.Marshal([]any{moderationProtectionVersion(cfg), input.UserID, input.APIKeyID,
+	data, _ := json.Marshal([]any{moderationProtectionVersion(cfg), cfg.moderationChannelID, input.UserID, input.APIKeyID,
 		input.GroupID, input.Provider, input.Protocol, input.Model, input.Endpoint, bodyDigest, content.Hash()})
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
@@ -669,6 +669,13 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 	if !protectedModerationEnabled(cfg) {
 		return s.callModeration(ctx, cfg, content.ModerationInput(), track)
 	}
+	if cfg.moderationRoutingEnabled() {
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
+		defer cancel()
+		return s.routeModeration(ctx, cfg, content.Images, func(ctx context.Context, channel *ContentModerationConfig) (*moderationAPIResult, error) {
+			return s.callProtectedModeration(ctx, input, channel, content, track)
+		})
+	}
 	key := moderationProtectionKey(input, cfg, content)
 	result, hit, err := s.protectionCache.evaluate(ctx, key, cfg.Protection, func() (*moderationAPIResult, error) {
 		chunks, err := moderationChunks(content.Text, cfg.Protection.ChunkRunes)
@@ -692,12 +699,22 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 			}
 			part, err := s.callModeration(deadline, cfg, chunk.ModerationInput(), track)
 			if err != nil {
+				if cfg.Engine == ContentModerationEngineAliyun && combined.Flagged {
+					combined.requireBlock = true
+					return combined, nil
+				}
 				return nil, err
 			}
 			for category, value := range part.CategoryScores {
 				if value > combined.CategoryScores[category] {
 					combined.CategoryScores[category] = value
 				}
+			}
+			combined.Flagged = combined.Flagged || part.Flagged
+			combined.requireBlock = combined.requireBlock || part.requireBlock
+			combined.reviewSuggested = combined.reviewSuggested || part.reviewSuggested
+			if part.HighestScore > combined.HighestScore {
+				combined.HighestCategory, combined.HighestScore = part.HighestCategory, part.HighestScore
 			}
 			if part.EngineMeta != nil {
 				meta := *part.EngineMeta
@@ -708,7 +725,8 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 			}
 			combined.EngineMeta.InspectedChunks = index + 1
 			combined.EngineMeta.TotalChunks = total
-			if flagged, _, _ := protectedModerationScores(cfg, combined.CategoryScores); flagged {
+			if flagged, _, _ := protectedModerationResult(cfg, combined); flagged &&
+				(cfg.Engine != ContentModerationEngineAliyun || combined.requireBlock) {
 				break
 			}
 		}
@@ -724,4 +742,12 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 		result.EngineMeta.PolicyVersion = moderationProtectionVersion(cfg)
 	}
 	return result, err
+}
+
+func protectedModerationResult(cfg *ContentModerationConfig, result *moderationAPIResult) (bool, string, float64) {
+	flagged, category, score := protectedModerationScores(cfg, result.CategoryScores)
+	if (cfg.Engine == ContentModerationEngineQwenGuard || cfg.Engine == ContentModerationEngineBailian || cfg.Engine == ContentModerationEngineAliyun) && result.Flagged {
+		return true, result.HighestCategory, result.HighestScore
+	}
+	return flagged, category, score
 }

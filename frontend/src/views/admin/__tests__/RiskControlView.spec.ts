@@ -225,6 +225,44 @@ describe('admin RiskControlView', () => {
     }))
   })
 
+  it('offers only destination groups without group blocking and outside the review scope', async () => {
+    getConfig.mockResolvedValue({ ...baseConfig(), mode: 'reroute', all_groups: false, group_ids: [1], reroute: { group_id: 2 } })
+    getGroups.mockResolvedValue([
+      { id: 1, name: 'Source', platform: 'openai', security_policy_enabled: false },
+      { id: 2, name: 'Destination', platform: 'openai', security_policy_enabled: false },
+      { id: 3, name: 'Blocked', platform: 'openai', security_policy_enabled: true },
+      { id: 4, name: 'Other platform', platform: 'gemini', security_policy_enabled: false },
+    ])
+    const selectStub = defineComponent({
+      props: ['options', 'modelValue'],
+      template: '<select :value="modelValue"><option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option></select>',
+    })
+    const wrapper = mount(RiskControlView, {
+      global: {
+        stubs: {
+          AppLayout: AppLayoutStub,
+          BaseDialog: BaseDialogStub,
+          Icon: true,
+          Select: selectStub,
+          Toggle: true,
+          Pagination: true,
+          ProxySelector: true,
+        },
+      },
+    })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    expect(wrapper.get('[data-test="reroute-group"]').findAll('option').map(option => option.text())).toEqual(['Destination'])
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.scope').trigger('click')
+    expect(findButtonByText(wrapper, 'admin.riskControl.allGroups').attributes()).toHaveProperty('disabled')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'reroute', all_groups: false, group_ids: [1], reroute: { group_id: 2 },
+    }))
+    wrapper.unmount()
+  })
+
   it.each(['openai', 'typesafe'] as const)('shows the selected draft engine keys while %s remains active', async (activeEngine) => {
     const openaiKey: ContentModerationAPIKeyStatus = {
       index: 1, key_hash: 'openai-hash', masked: '********oa01', status: 'frozen',
@@ -433,6 +471,125 @@ describe('admin RiskControlView', () => {
     expect(testAPIKeys).toHaveBeenCalledWith(expect.objectContaining({ engine: 'typesafe', api_keys: ['test-only-key'], model: 'jev-latest', thresholds: expect.objectContaining({ sexual: 0.65 }) }))
     expect(updateConfig).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="active-audit-engine"]').text()).not.toContain('TypeSafe AI')
+    wrapper.unmount()
+  })
+
+  it('configures and tests a weighted Qwen audit channel', async () => {
+    testAPIKeys.mockResolvedValue({ items: [{ status: 'ok', configured: false }], image_count: 0 })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.addChannel').trigger('click')
+
+    const channel = wrapper.find('[data-test^="moderation-channel-qwen-"]')
+    await channel.findAll('input[type="number"]')[1].setValue('2')
+    await channel.find('textarea').setValue('qwen-channel-key')
+    await findButtonByText(wrapper, 'admin.riskControl.testChannel').trigger('click')
+    await flushPromises()
+
+    expect(testAPIKeys).toHaveBeenCalledWith(expect.objectContaining({
+      channel_id: expect.stringMatching(/^qwen-/),
+      engine: 'qwen',
+      api_keys: ['qwen-channel-key'],
+      model: 'qwen-max',
+    }))
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
+      routing: expect.objectContaining({
+        enabled: false,
+        channels: [expect.objectContaining({ engine: 'qwen', weight: 2, api_keys: ['qwen-channel-key'] })],
+      }),
+    }))
+    expect(showError).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('tests a standalone guardrail with a regional preset and saves a manual endpoint', async () => {
+    testAPIKeys.mockResolvedValue({ items: [{ status: 'ok' }], image_count: 0 })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.addChannel').trigger('click')
+    const channel = wrapper.get('[data-test^="moderation-channel-qwen-"]')
+    await channel.get('select').setValue('aliyun_guardrail')
+    const region = channel.get<HTMLSelectElement>('[data-test="guardrail-region"]')
+    const endpoint = channel.get<HTMLInputElement>('[data-test="channel-base-url"]')
+    expect(region.element.value).toBe('https://green-cip.cn-beijing.aliyuncs.com')
+    await region.setValue('https://green-cip.cn-shanghai.aliyuncs.com')
+    expect(endpoint.element.value).toBe('https://green-cip.cn-shanghai.aliyuncs.com')
+    await channel.get('[data-test="guardrail-access-key-id"]').setValue('TestAccess123')
+    await channel.get('[data-test="guardrail-access-key-secret"]').setValue('TestSecret123')
+    const guardrailConfig = {
+      engine: 'aliyun_guardrail',
+      base_url: 'https://green-cip.cn-shanghai.aliyuncs.com',
+      model: 'query_security_check_pro',
+      access_key_id: 'TestAccess123',
+      access_key_secret: 'TestSecret123',
+      api_keys: undefined,
+    }
+    await findButtonByText(wrapper, 'admin.riskControl.testChannel').trigger('click')
+    await flushPromises()
+    expect(testAPIKeys).toHaveBeenCalledWith(expect.objectContaining(guardrailConfig))
+    await region.setValue('')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    expect(updateConfig).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledWith('admin.riskControl.guardrailEndpointRequired')
+    const customEndpoint = 'https://green-cip-vpc.cn-hangzhou.aliyuncs.com'
+    await endpoint.setValue(customEndpoint)
+    expect(region.element.value).toBe('')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
+      routing: { enabled: false, channels: [expect.objectContaining({ ...guardrailConfig, base_url: customEndpoint })] },
+    }))
+    wrapper.unmount()
+  })
+
+  it('shows Beijing and manual entry for a saved Bailian guardrail channel', async () => {
+    const endpoint = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+    getConfig.mockResolvedValue({
+      ...baseConfig(),
+      routing: { enabled: true, channels: [{
+        id: 'bailian', name: 'Bailian', engine: 'bailian_guardrail', enabled: true,
+        priority: 2, weight: 100, max_concurrency: 8, base_url: endpoint + '/',
+        model: 'qwen-plus', proxy_id: null, timeout_ms: 3000, api_key_count: 1,
+      }] },
+    })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    const region = wrapper.get<HTMLSelectElement>('[data-test="guardrail-region"]')
+    expect(region.element.value).toBe(endpoint)
+    expect(region.findAll('option').map(option => option.element.value)).toEqual([endpoint, ''])
+    wrapper.unmount()
+  })
+
+  it('adds the currently configured engine as a reusable routing channel', async () => {
+    getConfig.mockResolvedValue({
+      ...baseConfig(),
+      api_key_configured: true,
+      api_key_count: 2,
+      api_key_masks: ['****-a', '****-b'],
+      api_key_masked: '****-a',
+    })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.addExistingEngine').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
+      routing: expect.objectContaining({
+        channels: [expect.objectContaining({ id: 'openai', engine: 'openai', base_url: 'https://api.openai.com', model: 'omni-moderation-latest' })],
+      }),
+    }))
+    expect(showError).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

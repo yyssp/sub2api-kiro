@@ -52,11 +52,33 @@ func moderationFailureReason(err error) string {
 		return string(admission)
 	}
 	var provider *moderationProviderError
-	if errors.As(err, &provider) && (provider.Status == 429 || provider.Status == 529) {
-		return "audit_provider_rate_limited"
+	if errors.As(err, &provider) {
+		switch provider.Status {
+		case http.StatusTooManyRequests, 529:
+			return "audit_provider_rate_limited"
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "audit_authentication_failed"
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge:
+			return "audit_request_rejected"
+		}
 	}
-	if err != nil && err.Error() == "no moderation api key available" {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "audit_timeout"
+	case errors.Is(err, context.Canceled):
+		return "audit_canceled"
+	case errors.Is(err, errGuardrailInputUnsupported):
+		return errGuardrailInputUnsupported.Error()
+	case errors.Is(err, errGuardrailBadResponse):
+		return errGuardrailBadResponse.Error()
+	case errors.Is(err, errGuardrailTransport):
+		return errGuardrailTransport.Error()
+	}
+	if errors.Is(err, errNoModerationAPIKey) {
 		return "audit_keys_temporarily_unavailable"
+	}
+	if errors.Is(err, errNoModerationChannel) {
+		return "no_available_audit_channel"
 	}
 	return "audit_evaluation_failed"
 }
@@ -86,7 +108,7 @@ func (c *moderationAdmissionController) stateLocked(cfg *ContentModerationConfig
 	state := c.states[key]
 	if state == nil {
 		// Configuration churn must not grow admission state without a bound.
-		if len(c.states) >= 8 {
+		if len(c.states) >= maxModerationChannels+2 {
 			for old := range c.states {
 				delete(c.states, old)
 				break

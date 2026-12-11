@@ -398,7 +398,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		return
 	}
 
-	if decision := h.checkSecurityAudit(c, reqLog, apiKey, authSubject, service.ContentModerationProtocolGemini, reqModel, body); decision != nil && !decision.AllowNextStage {
+	if decision := h.checkReroutableSecurityAudit(c, reqLog, apiKey, authSubject, service.ContentModerationProtocolGemini, reqModel, body); decision != nil && !decision.AllowNextStage {
 		googleSecurityAuditError(c, decision)
 		return
 	}
@@ -476,7 +476,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	}
 	sessionKey := sessionHash
 	if sessionHash != "" {
-		sessionKey = "gemini:" + sessionHash
+		sessionKey = "gemini:" + service.ModerationRerouteSessionKey(c.Request.Context(), sessionHash)
 	}
 
 	// 查询粘性会话绑定的账号 ID（用于检测账号切换）
@@ -499,7 +499,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	var geminiPrefixHash string
 	var geminiSessionUUID string
 	var matchedDigestChain string
-	useDigestFallback := sessionBoundAccountID == 0 && cachedContentBinding == nil
+	useDigestFallback := sessionBoundAccountID == 0 && cachedContentBinding == nil && !service.ModerationRerouteActive(c.Request.Context())
 
 	if useDigestFallback {
 		// 解析 Gemini 请求体

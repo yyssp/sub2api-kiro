@@ -1,9 +1,49 @@
 import { apiClient } from '../client'
 import { normalizeKeywordExceptions, normalizeLocalRuleConfig, normalizeLocalRules } from '@/utils/localModerationRules'
 
-export type ModerationMode = 'off' | 'observe' | 'pre_block'
+export type ModerationMode = 'off' | 'observe' | 'pre_block' | 'reroute'
+
+export interface ContentModerationRerouteTarget {
+  group_id?: number
+}
 export type ModerationEngine = 'openai' | 'typesafe'
+export type ModerationChannelEngine = ModerationEngine | 'qwen' | 'qwen_guard' | 'bailian_guardrail' | 'aliyun_guardrail'
+
+export interface ContentModerationChannel {
+  id: string
+  name: string
+  engine: ModerationChannelEngine
+  enabled: boolean
+  priority: number
+  weight: number
+  max_concurrency: number
+  base_url: string
+  model: string
+  proxy_id: number | null
+  timeout_ms: number
+  api_key_count: number
+}
+
+export interface UpdateContentModerationChannel extends Omit<ContentModerationChannel, 'api_key_count'> {
+  api_keys?: string[]
+  access_key_id?: string
+  access_key_secret?: string
+  clear_api_key?: boolean
+}
+
+export interface ContentModerationRouting {
+  enabled: boolean
+  channels: ContentModerationChannel[]
+}
+
+export interface UpdateContentModerationRouting {
+  enabled: boolean
+  channels: UpdateContentModerationChannel[]
+}
+
 export interface ModerationEngineMeta {
+  review_suggested?: boolean
+  reroute?: ContentModerationRerouteTarget
 	 failure_reason?: string
 	 failure_disposition?: 'allowed' | 'blocked'
   uncertain_categories?: Record<string, number>
@@ -15,7 +55,9 @@ export interface ModerationEngineMeta {
   decoded_segments?: number
   cache_hit?: boolean
   policy_version?: string
-  engine: ModerationEngine | 'local_rules'
+  engine: ModerationChannelEngine | 'local_rules'
+  channel_id?: string
+  channel_name?: string
   model: string
   rules_version: string
   skipped_images: number
@@ -23,7 +65,7 @@ export interface ModerationEngineMeta {
   local_rules_truncated?: boolean
 }
 export type KeywordBlockingMode = 'keyword_only' | 'keyword_and_api' | 'api_only'
-export type ContentModerationAction = 'allow' | 'block' | 'hash_block' | 'keyword_block' | 'error' | 'cyber_policy' | 'image_safety' | 'security_policy_block' | 'security_policy_session_block'
+export type ContentModerationAction = 'allow' | 'block' | 'hash_block' | 'keyword_block' | 'reroute' | 'error' | 'cyber_policy' | 'image_safety' | 'security_policy_block' | 'security_policy_session_block'
 export type ContentModerationModelFilterType = 'all' | 'include' | 'exclude'
 
 export interface ContentModerationModelFilter {
@@ -115,6 +157,8 @@ export function defaultModerationProtection(): ModerationProtectionConfig {
 }
 
 export interface ContentModerationConfig {
+  reroute?: ContentModerationRerouteTarget
+  routing?: ContentModerationRouting
   protection?: ModerationProtectionConfig
   engine?: ModerationEngine
   engine_configs?: Record<ModerationEngine, ContentModerationConfig>
@@ -173,7 +217,10 @@ export interface ContentModerationAPIKeyStatus {
 }
 
 export interface TestContentModerationAPIKeysPayload {
-  engine?: ModerationEngine
+  access_key_id?: string
+  access_key_secret?: string
+  channel_id?: string
+  engine?: ModerationChannelEngine
   thresholds?: Record<string, number>
   api_keys?: string[]
   base_url?: string
@@ -202,6 +249,8 @@ export interface ContentModerationTestAuditResult {
 }
 
 export interface UpdateContentModerationConfig {
+  reroute?: ContentModerationRerouteTarget
+  routing?: UpdateContentModerationRouting
   protection?: ModerationProtectionConfig
   engine?: ModerationEngine
   engine_configs?: Partial<Record<ModerationEngine, UpdateModerationEngineConfig>>
@@ -244,6 +293,8 @@ export interface UpdateContentModerationConfig {
 
 export interface ContentModerationRuntimeStatus {
   engine?: ModerationEngine
+  routing_enabled?: boolean
+  channels?: ContentModerationChannelStatus[]
   enabled: boolean
   risk_control_enabled: boolean
   mode: ModerationMode
@@ -262,6 +313,7 @@ export interface ContentModerationRuntimeStatus {
   pre_block_checked: number
   pre_block_allowed: number
   pre_block_blocked: number
+  pre_block_rerouted?: number
   pre_block_errors: number
   pre_block_avg_latency_ms: number
   pre_block_api_key_active: number
@@ -273,6 +325,14 @@ export interface ContentModerationRuntimeStatus {
   last_cleanup_at?: string
   last_cleanup_deleted_hit: number
   last_cleanup_deleted_non_hit: number
+}
+
+export interface ContentModerationChannelStatus extends Omit<ContentModerationChannel, 'api_key_count' | 'base_url' | 'model' | 'proxy_id' | 'timeout_ms'> {
+  available: boolean
+  active: number
+  succeeded: number
+  errors: number
+  cooldown_until?: string
 }
 
 export interface ContentModerationAPIKeyLoad {

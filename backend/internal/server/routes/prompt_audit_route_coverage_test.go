@@ -72,13 +72,14 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 	sort.Strings(unclassified)
 	require.Empty(t, unclassified, "new gateway POST routes must be audited or explicitly classified with a no-prompt reason")
 
+	auditCall := regexp.MustCompile(`\.(?:checkSecurityAudit(?:BeforeSubmit)?|checkReroutableSecurityAudit)\(`)
 	for route, files := range audited {
 		_, exists := actual[route]
 		require.Truef(t, exists, "stale prompt-audit route manifest entry %s", route)
 		for _, filename := range files {
 			source, readErr := os.ReadFile(filepath.Join("..", "..", "handler", filename))
 			require.NoError(t, readErr)
-			require.Containsf(t, string(source), "checkSecurityAudit", "%s route handler %s bypasses Coordinator", route, filename)
+			require.Truef(t, auditCall.Match(source), "%s route handler %s bypasses Coordinator", route, filename)
 		}
 	}
 

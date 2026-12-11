@@ -54,15 +54,25 @@ func (h *GatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, 
 	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http", h.securityPolicyService)
 }
 
+func (h *GatewayHandler) checkReroutableSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
+	decision := runSecurityAuditWithScan(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http", nil, h.securityPolicyService, canModerationRerouteRequest(body))
+	return applyModerationReroute(c, reqLog, decision, h.contentModerationService, apiKey, model)
+}
+
 func (h *OpenAIGatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
-	return h.checkOpenAISecurityAuditStage(c, reqLog, apiKey, subject, protocol, model, body, "http")
+	return h.checkOpenAISecurityAuditStage(c, reqLog, apiKey, subject, protocol, model, body, "http", false)
+}
+
+func (h *OpenAIGatewayHandler) checkReroutableSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
+	decision := h.checkOpenAISecurityAuditStage(c, reqLog, apiKey, subject, protocol, model, body, "http", canModerationRerouteRequest(body))
+	return applyModerationReroute(c, reqLog, decision, h.contentModerationService, apiKey, model)
 }
 
 func (h *OpenAIGatewayHandler) checkSecurityAuditStage(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
-	return h.checkOpenAISecurityAuditStage(c, reqLog, apiKey, subject, protocol, model, body, stage)
+	return h.checkOpenAISecurityAuditStage(c, reqLog, apiKey, subject, protocol, model, body, stage, false)
 }
 
-func (h *OpenAIGatewayHandler) checkOpenAISecurityAuditStage(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
+func (h *OpenAIGatewayHandler) checkOpenAISecurityAuditStage(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string, allowReroute bool) *securityaudit.Decision {
 	if h == nil {
 		return nil
 	}
@@ -93,7 +103,7 @@ func (h *OpenAIGatewayHandler) checkOpenAISecurityAuditStage(c *gin.Context, req
 		}
 	}
 
-	return runSecurityAuditWithScan(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, stage, keywordScan, h.securityPolicyService)
+	return runSecurityAuditWithScan(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, stage, keywordScan, h.securityPolicyService, allowReroute)
 }
 
 func keywordSessionBlockingProtocol(protocol string) bool {
@@ -135,10 +145,10 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 	if len(policies) > 0 {
 		securityPolicy = policies[0]
 	}
-	return runSecurityAuditWithScan(c, reqLog, coordinator, legacy, apiKey, subject, protocol, model, body, stage, nil, securityPolicy)
+	return runSecurityAuditWithScan(c, reqLog, coordinator, legacy, apiKey, subject, protocol, model, body, stage, nil, securityPolicy, false)
 }
 
-func runSecurityAuditWithScan(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string, keywordScan *service.ContentModerationKeywordScan, securityPolicy *service.SecurityPolicyService) *securityaudit.Decision {
+func runSecurityAuditWithScan(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string, keywordScan *service.ContentModerationKeywordScan, securityPolicy *service.SecurityPolicyService, allowReroute bool) *securityaudit.Decision {
 	if c == nil || c.Request == nil {
 		return nil
 	}
@@ -152,7 +162,7 @@ func runSecurityAuditWithScan(c *gin.Context, reqLog *zap.Logger, coordinator *s
 		}
 	}
 	if coordinator == nil {
-		legacyDecision := runContentModeration(c, reqLog, legacy, apiKey, subject, protocol, model, body, keywordScan)
+		legacyDecision := runContentModeration(c, reqLog, legacy, apiKey, subject, protocol, model, body, keywordScan, allowReroute)
 		if legacyDecision == nil {
 			return nil
 		}
@@ -162,6 +172,7 @@ func runSecurityAuditWithScan(c *gin.Context, reqLog *zap.Logger, coordinator *s
 		}
 		decision := securityaudit.Decision{Kind: securityaudit.DecisionAllow, HTTPStatus: http.StatusOK, AllowNextStage: true}
 		decision.Legacy = &securityaudit.LegacyDecision{
+			Reroute: legacyDecision.Reroute,
 			Allowed: legacyDecision.Allowed, Blocked: legacyDecision.Blocked, Flagged: legacyDecision.Flagged,
 			Message: legacyDecision.Message, StatusCode: legacyDecision.StatusCode,
 			ErrorCode: legacyErrorCode, Action: legacyDecision.Action,
@@ -179,6 +190,7 @@ func runSecurityAuditWithScan(c *gin.Context, reqLog *zap.Logger, coordinator *s
 	// body so moderation Check can reuse it (revalidated against the snapshot
 	// version) instead of re-extracting and re-scanning.
 	request.KeywordScan = keywordScan
+	request.AllowReroute = allowReroute
 	if isSecurityAuditWebSocketStage(request.Stage) {
 		if turnNo, ok := securityAuditWSTurn(c); ok {
 			bodyHash := sha256.Sum256(body)

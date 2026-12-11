@@ -64,6 +64,58 @@ func TestContentModerationEngineThresholdDefaultsAreIndependent(t *testing.T) {
 	require.Equal(t, openai.Thresholds, moderationEngineDefaults(ContentModerationEngineTypeSafe).Thresholds)
 }
 
+func TestContentModerationLegacyConfigRoundTripWithRoutingDisabled(t *testing.T) {
+	const legacy = `{
+		"enabled":true,"mode":"observe","engine":"typesafe","sample_rate":73,
+		"api_key":"legacy-openai-key","base_url":"https://openai.example/v1","model":"legacy-openai-model",
+		"thresholds":{"sexual":0.71},"typesafe":{"base_url":"https://typesafe.example","model":"legacy-jev-model",
+		"api_keys":["legacy-typesafe-key"],"timeout_ms":4000,"retry_count":1,"thresholds":{"sexual":0.91}},
+		"all_groups":false,"group_ids":[12,34],"model_filter":{"type":"include","models":["gateway-model"]},
+		"blocked_keywords":["restricted-marker"],"keyword_exceptions":[{"keyword":"restricted-marker",
+		"condition":{"type":"contains","value":"approved restricted-marker"}}],
+		"protection":{"enabled":true,"decode_base64":false,"deadline_ms":8000},
+		"auto_ban_enabled":false,"pre_hash_check_enabled":true
+	}`
+	ctx := context.Background()
+	repo := &contentModerationTestSettingRepo{values: map[string]string{SettingKeyContentModerationConfig: legacy}}
+	svc := &ContentModerationService{settingRepo: repo}
+	before, err := svc.loadConfig(ctx)
+	require.NoError(t, err)
+	require.Equal(t, legacy, repo.values[SettingKeyContentModerationConfig])
+	view, err := svc.GetConfig(ctx)
+	require.NoError(t, err)
+	require.Equal(t, ContentModerationEngineTypeSafe, view.Engine)
+	require.Equal(t, 1, view.EngineConfigs[ContentModerationEngineOpenAI].APIKeyCount)
+	require.Equal(t, 1, view.EngineConfigs[ContentModerationEngineTypeSafe].APIKeyCount)
+	require.Equal(t, 0.91, view.Thresholds["sexual"])
+	require.Equal(t, ContentModerationDefaultThresholds()["violence"], view.Thresholds["violence"])
+	require.Nil(t, view.Routing)
+
+	var save UpdateContentModerationConfigInput
+	require.NoError(t, json.Unmarshal([]byte(`{"routing":{"enabled":false,"channels":[]},
+		"engine_configs":{"openai":{"api_keys_mode":"append"},"typesafe":{"api_keys_mode":"append"}}}`), &save))
+	_, err = svc.UpdateConfig(ctx, save)
+	require.NoError(t, err)
+	after, err := (&ContentModerationService{settingRepo: repo}).loadConfig(ctx)
+	require.NoError(t, err)
+	require.False(t, after.moderationRoutingEnabled())
+	require.Zero(t, after.Reroute.GroupID)
+	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe} {
+		require.Equal(t, before.engineProfile(engine), after.engineProfile(engine))
+	}
+	require.Equal(t, before.Enabled, after.Enabled)
+	require.Equal(t, before.Mode, after.Mode)
+	require.Equal(t, before.SampleRate, after.SampleRate)
+	require.Equal(t, before.AllGroups, after.AllGroups)
+	require.Equal(t, before.GroupIDs, after.GroupIDs)
+	require.Equal(t, before.ModelFilter, after.ModelFilter)
+	require.Equal(t, before.BlockedKeywords, after.BlockedKeywords)
+	require.Equal(t, before.KeywordExceptions, after.KeywordExceptions)
+	require.Equal(t, before.Protection, after.Protection)
+	require.Equal(t, before.AutoBanEnabled, after.AutoBanEnabled)
+	require.Equal(t, before.PreHashCheckEnabled, after.PreHashCheckEnabled)
+}
+
 func TestContentModerationTypeSafeAllCategoriesAndImages(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

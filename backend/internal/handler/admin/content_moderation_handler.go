@@ -26,6 +26,8 @@ func NewContentModerationHandler(svc *service.ContentModerationService) *Content
 }
 
 type contentModerationConfigRequest struct {
+	Reroute           *service.ContentModerationRerouteTarget               `json:"reroute"`
+	Routing           *service.UpdateContentModerationRoutingInput          `json:"routing"`
 	Protection        *service.ContentModerationProtectionConfig            `json:"protection"`
 	LocalRules        *[]service.LocalContentRule                           `json:"local_rules"`
 	KeywordExceptions *[]service.KeywordException                           `json:"keyword_exceptions"`
@@ -70,15 +72,18 @@ type contentModerationConfigRequest struct {
 }
 
 type contentModerationAPIKeyTestRequest struct {
-	Engine     string              `json:"engine"`
-	Thresholds *map[string]float64 `json:"thresholds"`
-	APIKeys    []string            `json:"api_keys"`
-	BaseURL    string              `json:"base_url"`
-	Model      string              `json:"model"`
-	TimeoutMS  int                 `json:"timeout_ms"`
-	ProxyID    *int64              `json:"proxy_id"`
-	Prompt     string              `json:"prompt"`
-	Images     []string            `json:"images"`
+	AccessKeyID     string              `json:"access_key_id,omitempty"`
+	AccessKeySecret string              `json:"access_key_secret,omitempty"`
+	ChannelID       string              `json:"channel_id"`
+	Engine          string              `json:"engine"`
+	Thresholds      *map[string]float64 `json:"thresholds"`
+	APIKeys         []string            `json:"api_keys"`
+	BaseURL         string              `json:"base_url"`
+	Model           string              `json:"model"`
+	TimeoutMS       int                 `json:"timeout_ms"`
+	ProxyID         *int64              `json:"proxy_id"`
+	Prompt          string              `json:"prompt"`
+	Images          []string            `json:"images"`
 }
 
 type contentModerationHashRequest struct {
@@ -101,6 +106,8 @@ func (h *ContentModerationHandler) UpdateConfig(c *gin.Context) {
 		return
 	}
 	cfg, err := h.service.UpdateConfig(c.Request.Context(), service.UpdateContentModerationConfigInput{
+		Reroute:    req.Reroute,
+		Routing:    req.Routing,
 		Protection: req.Protection,
 		Engine:     req.Engine, EngineConfigs: req.EngineConfigs,
 		LocalRules: req.LocalRules, KeywordExceptions: req.KeywordExceptions,
@@ -152,7 +159,8 @@ func (h *ContentModerationHandler) TestAPIKeys(c *gin.Context) {
 		return
 	}
 	result, err := h.service.TestAPIKeys(c.Request.Context(), service.TestContentModerationAPIKeysInput{
-		Engine: req.Engine, Thresholds: req.Thresholds,
+		AccessKeyID: req.AccessKeyID, AccessKeySecret: req.AccessKeySecret,
+		ChannelID: req.ChannelID, Engine: req.Engine, Thresholds: req.Thresholds,
 		APIKeys:   req.APIKeys,
 		BaseURL:   req.BaseURL,
 		Model:     req.Model,

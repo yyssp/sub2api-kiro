@@ -38,12 +38,13 @@ func clientRequestedUsageFields(c *gin.Context, mapping service.ChannelMappingRe
 	return mapping.ToUsageFields(clientRequestedModel(c, fallbackModel), upstreamModel)
 }
 
-func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol string, model string, body []byte, keywordScan *service.ContentModerationKeywordScan) *service.ContentModerationDecision {
+func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol string, model string, body []byte, keywordScan *service.ContentModerationKeywordScan, allowReroute bool) *service.ContentModerationDecision {
 	if svc == nil || c == nil || c.Request == nil {
 		return nil
 	}
 	input := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
 	input.KeywordScan = keywordScan
+	input.AllowReroute = allowReroute
 	if reqLog != nil {
 		reqLog.Debug("content_moderation.gateway_check_start",
 			zap.String("request_id", input.RequestID),

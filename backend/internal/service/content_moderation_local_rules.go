@@ -2356,7 +2356,7 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 	if len(result.Hits) == 0 && result.Error == "" {
 		return nil, nil
 	}
-	blocked := result.Blocked && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly
+	blocked := result.Blocked && cfg.synchronous() && !input.riskControlLogOnly
 	hits := append([]LocalRuleHit(nil), result.Hits...)
 	for i := range hits {
 		hits[i].Matched = redactContentModerationSecrets(hits[i].Matched)
@@ -2377,7 +2377,7 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 		errorLog := s.buildLog(input, cfg, ContentModerationActionError, false, "local_rule", 0, nil, trimRunes(keywordText, maxModerationExcerptRunes), nil, nil, result.Error)
 		errorLog.EngineMeta = &ContentModerationEngineMeta{Engine: "local_rules", LocalRuleHits: hits, LocalRulesTruncated: true}
 		fault = errorLog
-		if result.ScanLimited && cfg.Mode == ContentModerationModePreBlock && !input.riskControlLogOnly {
+		if result.ScanLimited && cfg.synchronous() && !input.riskControlLogOnly {
 			return protectionFailure(cfg, "moderation_input_incomplete"), fault
 		}
 		if result.ScanLimited || len(result.Hits) == 0 {
@@ -2406,6 +2406,10 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 	log := s.buildLog(input, cfg, action, flagged && blocked, category, 1, map[string]float64{category: 1}, trimRunes(keywordText, maxModerationExcerptRunes), nil, nil, "")
 	log.MatchedKeyword = keyword
 	log.EngineMeta = &ContentModerationEngineMeta{Engine: "local_rules", LocalRuleHits: hits, LocalRulesTruncated: result.Truncated}
+	if log.Action == ContentModerationActionReroute {
+		target := cfg.Reroute
+		log.EngineMeta.Reroute = &target
+	}
 	// Observation and exceptions preserve evidence without affecting user penalties or risk hashes.
 	recordInput := input
 	recordInput.Body = nil
@@ -2414,6 +2418,6 @@ func (s *ContentModerationService) checkLocalRules(input ContentModerationCheckI
 	if !blocked {
 		return nil, fault
 	}
-	s.recordPreBlockSyncMetric(0, action)
+	s.recordPreBlockSyncMetric(0, cfg.hitAction(input, action))
 	return &ContentModerationDecision{Allowed: false, Blocked: true, Flagged: true, Action: action, StatusCode: cfg.BlockStatus, ErrorCode: cfg.BlockErrorCode, Message: cfg.BlockMessage, HighestCategory: category, HighestScore: 1}, fault
 }

@@ -1,0 +1,455 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+)
+
+const maxModerationChannels = 16
+
+var moderationChannelIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+var errNoModerationChannel = errors.New("no available moderation channel for this input")
+var errNoModerationAPIKey = errors.New("no moderation api key available")
+
+type ContentModerationRoutingConfig struct {
+	Enabled  bool                       `json:"enabled"`
+	Channels []ContentModerationChannel `json:"channels"`
+}
+
+type ContentModerationChannelSettings struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Engine         string `json:"engine"`
+	Enabled        bool   `json:"enabled"`
+	Priority       int    `json:"priority"`
+	Weight         int    `json:"weight"`
+	MaxConcurrency int64  `json:"max_concurrency"`
+}
+
+type ContentModerationChannel struct {
+	ContentModerationChannelSettings
+	Profile *ContentModerationEngineConfig `json:"profile,omitempty"`
+}
+
+type ContentModerationChannelView struct {
+	ContentModerationChannelSettings
+	BaseURL     string `json:"base_url"`
+	Model       string `json:"model"`
+	ProxyID     *int64 `json:"proxy_id"`
+	TimeoutMS   int    `json:"timeout_ms"`
+	APIKeyCount int    `json:"api_key_count"`
+}
+
+type ContentModerationRoutingView struct {
+	Enabled  bool                           `json:"enabled"`
+	Channels []ContentModerationChannelView `json:"channels"`
+}
+
+type UpdateContentModerationRoutingInput struct {
+	Enabled  bool                                  `json:"enabled"`
+	Channels []UpdateContentModerationChannelInput `json:"channels"`
+}
+
+type UpdateContentModerationChannelInput struct {
+	AccessKeyID     string `json:"access_key_id,omitempty"`
+	AccessKeySecret string `json:"access_key_secret,omitempty"`
+	ContentModerationChannelSettings
+	BaseURL     string    `json:"base_url"`
+	Model       string    `json:"model"`
+	ProxyID     *int64    `json:"proxy_id"`
+	TimeoutMS   int       `json:"timeout_ms"`
+	APIKeys     *[]string `json:"api_keys"`
+	ClearAPIKey bool      `json:"clear_api_key"`
+}
+
+type ContentModerationChannelStatus struct {
+	ContentModerationChannelSettings
+	Available     bool       `json:"available"`
+	Active        int64      `json:"active"`
+	Succeeded     int64      `json:"succeeded"`
+	Errors        int64      `json:"errors"`
+	CooldownUntil *time.Time `json:"cooldown_until,omitempty"`
+}
+
+type moderationRoute struct {
+	ContentModerationChannelSettings
+	config *ContentModerationConfig
+	state  *moderationRouteState
+}
+
+type moderationRouteState struct {
+	active        atomic.Int64
+	succeeded     atomic.Int64
+	errors        atomic.Int64
+	cooldownUntil atomic.Int64
+}
+
+func validateModerationChannelURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_BASE_URL", "审计地址必须是有效的 HTTP(S) URL，且不能包含凭据、查询参数或片段")
+	}
+	return nil
+}
+
+func validModerationChannelEngine(engine string) bool {
+	return validModerationEngine(engine) || engine == ContentModerationEngineQwen ||
+		engine == ContentModerationEngineQwenGuard || engine == ContentModerationEngineBailian || engine == ContentModerationEngineAliyun
+}
+
+func (s *ContentModerationService) updateModerationRouting(ctx context.Context, cfg *ContentModerationConfig, input UpdateContentModerationRoutingInput) error {
+	if len(input.Channels) > maxModerationChannels {
+		return infraerrors.BadRequest("INVALID_MODERATION_CHANNELS", "最多可配置 16 个审核渠道")
+	}
+	previous := make(map[string]ContentModerationChannel)
+	if cfg.Routing != nil {
+		for _, channel := range cfg.Routing.Channels {
+			previous[channel.ID] = channel
+		}
+	}
+	routing := &ContentModerationRoutingConfig{Enabled: input.Enabled, Channels: make([]ContentModerationChannel, 0, len(input.Channels))}
+	seen := make(map[string]struct{}, len(input.Channels))
+	hasEnabled := false
+	for _, item := range input.Channels {
+		settings := item.ContentModerationChannelSettings
+		settings.Name = strings.TrimSpace(settings.Name)
+		if !moderationChannelIDPattern.MatchString(settings.ID) || settings.Name == "" || utf8.RuneCountInString(settings.Name) > 80 || !validModerationChannelEngine(settings.Engine) {
+			return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL", "审核渠道 ID、名称或类型无效")
+		}
+		if _, duplicate := seen[settings.ID]; duplicate {
+			return infraerrors.BadRequest("DUPLICATE_MODERATION_CHANNEL", "审核渠道 ID 不能重复")
+		}
+		seen[settings.ID] = struct{}{}
+		if settings.Priority < 1 || settings.Priority > 1000 || settings.Weight < 1 || settings.Weight > 1000 || settings.MaxConcurrency < 0 || settings.MaxConcurrency > 100000 {
+			return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_LIMITS", "优先级和权重须在 1–1000 之间，并发上限须在 0–100000 之间")
+		}
+		channel := ContentModerationChannel{ContentModerationChannelSettings: settings}
+		if validModerationEngine(settings.ID) {
+			if settings.ID != settings.Engine {
+				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_ENGINE", "内置渠道类型与 ID 不匹配")
+			}
+		} else {
+			profile := moderationEngineDefaults(settings.Engine)
+			old := previous[settings.ID]
+			if old.Profile != nil && old.Engine == settings.Engine {
+				preserved := *old.Profile
+				preserved.APIKeys = append([]string(nil), old.Profile.APIKeys...)
+				preserved.Thresholds = cloneFloatMap(old.Profile.Thresholds)
+				preserved.ProxyID = cloneInt64Ptr(old.Profile.ProxyID)
+				profile = &preserved
+			}
+			if strings.TrimSpace(item.BaseURL) != "" {
+				profile.BaseURL = strings.TrimSpace(item.BaseURL)
+			}
+			if strings.TrimSpace(item.Model) != "" {
+				profile.Model = strings.TrimSpace(item.Model)
+			}
+			if err := validateModerationChannelURL(profile.BaseURL); err != nil {
+				return err
+			}
+			if profile.Model == "" {
+				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_MODEL", "请填写审核模型")
+			}
+			if settings.Engine == ContentModerationEngineAliyun {
+				if err := validateAliyunGuardrailEndpoint(profile.BaseURL); err != nil {
+					return err
+				}
+				if !aliyunGuardrailServiceSupported(profile.Model) {
+					return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_MODEL", "请选择支持的审核服务")
+				}
+				if item.APIKeys != nil {
+					return infraerrors.BadRequest("INVALID_MODERATION_CREDENTIALS", "请使用访问密钥字段配置此审核渠道")
+				}
+				key, err := aliyunGuardrailKey(item.AccessKeyID, item.AccessKeySecret)
+				if err != nil {
+					return err
+				}
+				if key != "" {
+					profile.APIKeys = []string{key}
+				}
+			}
+			if item.TimeoutMS == 0 {
+				item.TimeoutMS = profile.TimeoutMS
+			}
+			if item.TimeoutMS < 1 || item.TimeoutMS > maxContentModerationTimeoutMS {
+				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_TIMEOUT", "审核渠道超时须在 1–30000 毫秒之间")
+			}
+			profile.TimeoutMS = item.TimeoutMS
+			if item.ProxyID != nil && *item.ProxyID > 0 {
+				if _, err := s.resolveModerationProxyURL(ctx, *item.ProxyID); err != nil {
+					return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_PROXY", "审核渠道代理不可用")
+				}
+				profile.ProxyID = cloneInt64Ptr(item.ProxyID)
+			} else if item.ProxyID != nil {
+				profile.ProxyID = nil
+			}
+			if item.ClearAPIKey {
+				profile.APIKeys = []string{}
+			} else if item.APIKeys != nil {
+				profile.APIKeys = normalizeModerationAPIKeys(*item.APIKeys)
+			}
+			channel.Profile = profile
+		}
+		routing.Channels = append(routing.Channels, channel)
+		hasEnabled = hasEnabled || settings.Enabled
+	}
+	if routing.Enabled && !hasEnabled {
+		return infraerrors.BadRequest("INVALID_MODERATION_CHANNELS", "启用分流时至少需要启用一个审核渠道")
+	}
+	cfg.Routing = routing
+	return nil
+}
+
+func (cfg *ContentModerationConfig) moderationRoutingEnabled() bool {
+	return cfg.Routing != nil && cfg.Routing.Enabled
+}
+
+func (cfg *ContentModerationConfig) moderationChannelConfig(channel ContentModerationChannel) *ContentModerationConfig {
+	profile := channel.Profile
+	if profile == nil {
+		profile = cfg.engineProfile(channel.Engine)
+	}
+	out := *cfg
+	out.Engine = channel.Engine
+	out.moderationChannelID = channel.ID
+	out.Routing, out.moderationRoutes = nil, nil
+	out.applyEngineProfile(profile)
+	return &out
+}
+
+func (cfg *ContentModerationConfig) moderationKeyScope() string {
+	if cfg.moderationChannelID == "" || validModerationEngine(cfg.moderationChannelID) {
+		return cfg.Engine
+	}
+	return "channel:" + cfg.moderationChannelID
+}
+
+func (cfg *ContentModerationConfig) moderationChannelForTest(id, engine string) (*ContentModerationConfig, error) {
+	if cfg.Routing != nil {
+		for _, channel := range cfg.Routing.Channels {
+			if channel.ID == id && (engine == "" || channel.Engine == engine) {
+				return cfg.moderationChannelConfig(channel), nil
+			}
+		}
+	}
+	if !moderationChannelIDPattern.MatchString(id) || !validModerationChannelEngine(engine) || (validModerationEngine(id) && id != engine) {
+		return nil, infraerrors.BadRequest("INVALID_MODERATION_CHANNEL", "审核渠道 ID 或类型无效")
+	}
+	channel := ContentModerationChannel{ContentModerationChannelSettings: ContentModerationChannelSettings{ID: id, Engine: engine}}
+	if !validModerationEngine(id) {
+		channel.Profile = moderationEngineDefaults(engine)
+	}
+	return cfg.moderationChannelConfig(channel), nil
+}
+
+func (cfg *ContentModerationConfig) moderationRoutingView() *ContentModerationRoutingView {
+	if cfg.Routing == nil {
+		return nil
+	}
+	view := &ContentModerationRoutingView{Enabled: cfg.Routing.Enabled, Channels: make([]ContentModerationChannelView, 0, len(cfg.Routing.Channels))}
+	for _, channel := range cfg.Routing.Channels {
+		profile := cfg.moderationChannelConfig(channel)
+		view.Channels = append(view.Channels, ContentModerationChannelView{
+			ContentModerationChannelSettings: channel.ContentModerationChannelSettings,
+			BaseURL:                          profile.BaseURL, Model: profile.Model, ProxyID: profile.ProxyID, TimeoutMS: profile.TimeoutMS, APIKeyCount: len(profile.apiKeys()),
+		})
+	}
+	return view
+}
+
+func (cfg *ContentModerationConfig) moderationRuntimeConfig(previous *contentModerationRuntimeSnapshot) *ContentModerationConfig {
+	out := cfg.effectiveEngine(cfg.Engine)
+	if !cfg.moderationRoutingEnabled() {
+		return out
+	}
+	for _, channel := range cfg.Routing.Channels {
+		if !channel.Enabled || len(out.moderationRoutes) >= maxModerationChannels ||
+			!moderationChannelIDPattern.MatchString(channel.ID) || !validModerationChannelEngine(channel.Engine) ||
+			channel.Priority < 1 || channel.Priority > 1000 || channel.Weight < 1 || channel.Weight > 1000 ||
+			channel.MaxConcurrency < 0 || channel.MaxConcurrency > 100000 {
+			continue
+		}
+		profile := cfg.moderationChannelConfig(channel)
+		route := &moderationRoute{ContentModerationChannelSettings: channel.ContentModerationChannelSettings, config: profile, state: &moderationRouteState{}}
+		if previous != nil {
+			for _, old := range previous.config.moderationRoutes {
+				if old.ID == route.ID && moderationProviderIdentity(old.config) == moderationProviderIdentity(profile) &&
+					moderationProxyID(old.config.ProxyID) == moderationProxyID(profile.ProxyID) && slices.Equal(old.config.APIKeys, profile.APIKeys) {
+					route.state = old.state
+					break
+				}
+			}
+		}
+		out.moderationRoutes = append(out.moderationRoutes, route)
+	}
+	slices.SortStableFunc(out.moderationRoutes, func(a, b *moderationRoute) int { return a.Priority - b.Priority })
+	return out
+}
+
+func moderationProxyID(id *int64) int64 {
+	if id == nil {
+		return 0
+	}
+	return *id
+}
+
+func (s *ContentModerationService) moderationRoutingStatus(cfg *ContentModerationConfig) []ContentModerationChannelStatus {
+	routes := cfg.moderationRuntimeConfig(s.runtimeSnapshot.Load()).moderationRoutes
+	statuses := make([]ContentModerationChannelStatus, 0, len(cfg.Routing.Channels))
+	now := time.Now()
+	for _, channel := range cfg.Routing.Channels {
+		status := ContentModerationChannelStatus{ContentModerationChannelSettings: channel.ContentModerationChannelSettings}
+		for _, route := range routes {
+			if route.ID != channel.ID {
+				continue
+			}
+			status.Active, status.Succeeded, status.Errors = route.state.active.Load(), route.state.succeeded.Load(), route.state.errors.Load()
+			status.Available = s.moderationChannelHasKey(route.config) && (channel.MaxConcurrency == 0 || status.Active < channel.MaxConcurrency)
+			if until := time.Unix(0, route.state.cooldownUntil.Load()); now.Before(until) {
+				status.CooldownUntil, status.Available = &until, false
+			}
+			break
+		}
+		statuses = append(statuses, status)
+	}
+	return statuses
+}
+
+func (s *ContentModerationService) moderationChannelHasKey(cfg *ContentModerationConfig) bool {
+	keys := cfg.apiKeys()
+	return (len(keys) == 0 && cfg.Engine == ContentModerationEngineQwenGuard) || s.preBlockAPIKeyAvailableCount(keys, cfg.moderationKeyScope()) > 0
+}
+
+func (s *ContentModerationService) selectModerationRoute(routes []*moderationRoute, images []string) *moderationRoute {
+	aliyunImages := slices.IndexFunc(images, func(image string) bool { return !aliyunGuardrailImageURL(image) }) < 0
+	now := time.Now().UnixNano()
+	for len(routes) > 0 {
+		priority := routes[0].Priority
+		var eligible [maxModerationChannels]*moderationRoute
+		count, weight := 0, 0
+		for len(routes) > 0 && routes[0].Priority == priority {
+			route := routes[0]
+			routes = routes[1:]
+			canAuditImages := route.Engine == ContentModerationEngineOpenAI ||
+				(route.Engine == ContentModerationEngineAliyun && route.config.Model == aliyunGuardrailImageService && aliyunImages)
+			if len(images) > 0 && !canAuditImages || route.state.cooldownUntil.Load() > now ||
+				(route.MaxConcurrency > 0 && route.state.active.Load() >= route.MaxConcurrency) || !s.moderationChannelHasKey(route.config) {
+				continue
+			}
+			eligible[count] = route
+			count++
+			weight += route.Weight
+		}
+		for count > 0 {
+			index := 0
+			if count > 1 {
+				for pick := rand.IntN(weight); pick >= eligible[index].Weight; index++ {
+					pick -= eligible[index].Weight
+				}
+			}
+			route := eligible[index]
+			if route.reserve() {
+				return route
+			}
+			weight -= route.Weight
+			count--
+			eligible[index] = eligible[count]
+		}
+	}
+	return nil
+}
+
+func (route *moderationRoute) reserve() bool {
+	for {
+		active := route.state.active.Load()
+		if (route.MaxConcurrency > 0 && active >= route.MaxConcurrency) || route.state.cooldownUntil.Load() > time.Now().UnixNano() {
+			return false
+		}
+		if route.state.active.CompareAndSwap(active, active+1) {
+			return true
+		}
+	}
+}
+
+func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *ContentModerationConfig, images []string, evaluate func(context.Context, *ContentModerationConfig) (*moderationAPIResult, error)) (*moderationAPIResult, error) {
+	var candidates [maxModerationChannels]*moderationRoute
+	routes := candidates[:copy(candidates[:], cfg.moderationRoutes)]
+	var result *moderationAPIResult
+	lastErr := errNoModerationChannel
+	for len(routes) > 0 && ctx.Err() == nil {
+		route := s.selectModerationRoute(routes, images)
+		if route == nil {
+			break
+		}
+		routes = slices.DeleteFunc(routes, func(candidate *moderationRoute) bool { return candidate == route })
+		var err error
+		result, err = func() (*moderationAPIResult, error) {
+			defer route.state.active.Add(-1)
+			value, err := evaluate(ctx, route.config)
+			if err != nil {
+				route.state.errors.Add(1)
+				route.coolDownIfUnavailable(ctx, err)
+				return &moderationAPIResult{EngineMeta: &ContentModerationEngineMeta{
+					Engine: route.Engine, Model: route.config.Model, ChannelID: route.ID, ChannelName: route.Name,
+				}}, err
+			}
+			route.state.succeeded.Add(1)
+			if value.EngineMeta == nil {
+				value.EngineMeta = &ContentModerationEngineMeta{Engine: route.Engine, Model: route.config.Model}
+			}
+			value.EngineMeta.ChannelID, value.EngineMeta.ChannelName = route.ID, route.Name
+			value.evaluationConfig = route.config
+			return value, nil
+		}()
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+	}
+	if ctx.Err() != nil {
+		return result, ctx.Err()
+	}
+	return result, lastErr
+}
+
+func (route *moderationRoute) coolDownIfUnavailable(ctx context.Context, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	var admission moderationAdmissionError
+	if errors.As(err, &admission) || errors.Is(err, errNoModerationAPIKey) || errors.Is(err, errGuardrailInputUnsupported) {
+		return
+	}
+	var provider *moderationProviderError
+	status := 0
+	if errors.As(err, &provider) {
+		status = provider.Status
+	}
+	if status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge || status == http.StatusUnprocessableEntity {
+		return
+	}
+	cooldown := contentModerationFreezeDurationForHTTPStatus(status)
+	if provider != nil && (status == http.StatusTooManyRequests || status == 529) {
+		cooldown = provider.RetryAfter
+	}
+	if cooldown == 0 {
+		cooldown = contentModerationKeyHTTPErrorFreezeDuration
+	}
+	until := time.Now().Add(cooldown).UnixNano()
+	for previous := route.state.cooldownUntil.Load(); previous < until; previous = route.state.cooldownUntil.Load() {
+		if route.state.cooldownUntil.CompareAndSwap(previous, until) {
+			break
+		}
+	}
+}

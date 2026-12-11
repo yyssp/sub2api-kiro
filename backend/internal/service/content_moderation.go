@@ -31,6 +31,7 @@ const (
 	ContentModerationModeOff      = "off"
 	ContentModerationModeObserve  = "observe"
 	ContentModerationModePreBlock = "pre_block"
+	ContentModerationModeReroute  = "reroute"
 
 	contentModerationAPIKeysModeAppend  = "append"
 	contentModerationAPIKeysModeReplace = "replace"
@@ -40,6 +41,7 @@ const (
 	ContentModerationActionHashBlock    = "hash_block"
 	ContentModerationActionKeywordBlock = "keyword_block"
 	ContentModerationActionError        = "error"
+	ContentModerationActionReroute      = "reroute"
 	ContentModerationActionCyberPolicy  = "cyber_policy" // cyber_policy 硬阻断的风控日志 action（封号计数排除按此值过滤）
 
 	contentModerationKeywordCategory = "keyword"
@@ -147,15 +149,19 @@ func ContentModerationCategories() []string {
 }
 
 type ContentModerationConfig struct {
-	Protection        ContentModerationProtectionConfig `json:"protection"`
-	LocalRules        []LocalContentRule                `json:"local_rules,omitempty"`
-	KeywordExceptions []KeywordException                `json:"keyword_exceptions,omitempty"`
-	Engine            string                            `json:"engine,omitempty"`
-	TypeSafe          *ContentModerationEngineConfig    `json:"typesafe,omitempty"`
-	Enabled           bool                              `json:"enabled"`
-	Mode              string                            `json:"mode"`
-	BaseURL           string                            `json:"base_url"`
-	Model             string                            `json:"model"`
+	Reroute             ContentModerationRerouteTarget  `json:"reroute"`
+	Routing             *ContentModerationRoutingConfig `json:"routing,omitempty"`
+	moderationRoutes    []*moderationRoute
+	moderationChannelID string
+	Protection          ContentModerationProtectionConfig `json:"protection"`
+	LocalRules          []LocalContentRule                `json:"local_rules,omitempty"`
+	KeywordExceptions   []KeywordException                `json:"keyword_exceptions,omitempty"`
+	Engine              string                            `json:"engine,omitempty"`
+	TypeSafe            *ContentModerationEngineConfig    `json:"typesafe,omitempty"`
+	Enabled             bool                              `json:"enabled"`
+	Mode                string                            `json:"mode"`
+	BaseURL             string                            `json:"base_url"`
+	Model               string                            `json:"model"`
 	// ProxyID 指定审计请求使用的代理服务器（IP管理-代理服务器），nil 表示直连。
 	ProxyID              *int64                       `json:"proxy_id,omitempty"`
 	APIKey               string                       `json:"api_key,omitempty"`
@@ -212,6 +218,8 @@ type ContentModerationKeywordScan struct {
 }
 
 type ContentModerationConfigView struct {
+	Reroute                        ContentModerationRerouteTarget          `json:"reroute"`
+	Routing                        *ContentModerationRoutingView           `json:"routing,omitempty"`
 	Protection                     ContentModerationProtectionConfig       `json:"protection"`
 	LocalRules                     []LocalContentRule                      `json:"local_rules"`
 	KeywordExceptions              []KeywordException                      `json:"keyword_exceptions"`
@@ -283,12 +291,15 @@ type ContentModerationAPIKeyLoad struct {
 }
 
 type TestContentModerationAPIKeysInput struct {
-	Engine     string              `json:"engine"`
-	Thresholds *map[string]float64 `json:"thresholds"`
-	APIKeys    []string            `json:"api_keys"`
-	BaseURL    string              `json:"base_url"`
-	Model      string              `json:"model"`
-	TimeoutMS  int                 `json:"timeout_ms"`
+	AccessKeyID     string              `json:"access_key_id,omitempty"`
+	AccessKeySecret string              `json:"access_key_secret,omitempty"`
+	ChannelID       string              `json:"channel_id"`
+	Engine          string              `json:"engine"`
+	Thresholds      *map[string]float64 `json:"thresholds"`
+	APIKeys         []string            `json:"api_keys"`
+	BaseURL         string              `json:"base_url"`
+	Model           string              `json:"model"`
+	TimeoutMS       int                 `json:"timeout_ms"`
 	// ProxyID nil 表示沿用已保存配置的代理；<=0 表示强制直连测试；>0 表示指定代理测试。
 	ProxyID *int64   `json:"proxy_id"`
 	Prompt  string   `json:"prompt"`
@@ -312,6 +323,8 @@ type ContentModerationTestAuditResult struct {
 }
 
 type UpdateContentModerationConfigInput struct {
+	Reroute           *ContentModerationRerouteTarget               `json:"reroute"`
+	Routing           *UpdateContentModerationRoutingInput          `json:"routing"`
 	Protection        *ContentModerationProtectionConfig            `json:"protection"`
 	LocalRules        *[]LocalContentRule                           `json:"local_rules"`
 	KeywordExceptions *[]KeywordException                           `json:"keyword_exceptions"`
@@ -359,6 +372,7 @@ type ContentModerationModelFilter struct {
 }
 
 type ContentModerationCheckInput struct {
+	AllowReroute       bool
 	protectionDecoded  int
 	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
 	RequestID          string
@@ -431,17 +445,19 @@ func (in ContentModerationInput) Hash() string {
 }
 
 type ContentModerationDecision struct {
-	Allowed         bool               `json:"allowed"`
-	Blocked         bool               `json:"blocked"`
-	Flagged         bool               `json:"flagged"`
-	Message         string             `json:"message"`
-	StatusCode      int                `json:"status_code"`
-	ErrorCode       string             `json:"error_code,omitempty"`
-	InputHash       string             `json:"input_hash,omitempty"`
-	HighestCategory string             `json:"highest_category"`
-	HighestScore    float64            `json:"highest_score"`
-	CategoryScores  map[string]float64 `json:"category_scores"`
-	Action          string             `json:"action"`
+	requireBlock    bool
+	Reroute         ContentModerationRerouteTarget `json:"reroute"`
+	Allowed         bool                           `json:"allowed"`
+	Blocked         bool                           `json:"blocked"`
+	Flagged         bool                           `json:"flagged"`
+	Message         string                         `json:"message"`
+	StatusCode      int                            `json:"status_code"`
+	ErrorCode       string                         `json:"error_code,omitempty"`
+	InputHash       string                         `json:"input_hash,omitempty"`
+	HighestCategory string                         `json:"highest_category"`
+	HighestScore    float64                        `json:"highest_score"`
+	CategoryScores  map[string]float64             `json:"category_scores"`
+	Action          string                         `json:"action"`
 }
 
 type ContentModerationLog struct {
@@ -568,36 +584,39 @@ type ContentModerationCleanupResult struct {
 }
 
 type ContentModerationRuntimeStatus struct {
-	Engine                       string                          `json:"engine"`
-	Enabled                      bool                            `json:"enabled"`
-	RiskControlEnabled           bool                            `json:"risk_control_enabled"`
-	Mode                         string                          `json:"mode"`
-	WorkerCount                  int                             `json:"worker_count"`
-	MaxWorkers                   int                             `json:"max_workers"`
-	ActiveWorkers                int                             `json:"active_workers"`
-	IdleWorkers                  int                             `json:"idle_workers"`
-	QueueSize                    int                             `json:"queue_size"`
-	QueueLength                  int                             `json:"queue_length"`
-	QueueUsagePercent            float64                         `json:"queue_usage_percent"`
-	Enqueued                     int64                           `json:"enqueued"`
-	Dropped                      int64                           `json:"dropped"`
-	Processed                    int64                           `json:"processed"`
-	Errors                       int64                           `json:"errors"`
-	PreBlockActive               int                             `json:"pre_block_active"`
-	PreBlockChecked              int64                           `json:"pre_block_checked"`
-	PreBlockAllowed              int64                           `json:"pre_block_allowed"`
-	PreBlockBlocked              int64                           `json:"pre_block_blocked"`
-	PreBlockErrors               int64                           `json:"pre_block_errors"`
-	PreBlockAvgLatencyMS         int64                           `json:"pre_block_avg_latency_ms"`
-	PreBlockAPIKeyActive         int64                           `json:"pre_block_api_key_active"`
-	PreBlockAPIKeyAvailableCount int64                           `json:"pre_block_api_key_available_count"`
-	PreBlockAPIKeyTotalCalls     int64                           `json:"pre_block_api_key_total_calls"`
-	PreBlockAPIKeyLoads          []ContentModerationAPIKeyLoad   `json:"pre_block_api_key_loads"`
-	APIKeyStatuses               []ContentModerationAPIKeyStatus `json:"api_key_statuses"`
-	FlaggedHashCount             int64                           `json:"flagged_hash_count"`
-	LastCleanupAt                *time.Time                      `json:"last_cleanup_at,omitempty"`
-	LastCleanupDeletedHit        int64                           `json:"last_cleanup_deleted_hit"`
-	LastCleanupDeletedNonHit     int64                           `json:"last_cleanup_deleted_non_hit"`
+	RoutingEnabled               bool                             `json:"routing_enabled"`
+	Channels                     []ContentModerationChannelStatus `json:"channels,omitempty"`
+	Engine                       string                           `json:"engine"`
+	Enabled                      bool                             `json:"enabled"`
+	RiskControlEnabled           bool                             `json:"risk_control_enabled"`
+	Mode                         string                           `json:"mode"`
+	WorkerCount                  int                              `json:"worker_count"`
+	MaxWorkers                   int                              `json:"max_workers"`
+	ActiveWorkers                int                              `json:"active_workers"`
+	IdleWorkers                  int                              `json:"idle_workers"`
+	QueueSize                    int                              `json:"queue_size"`
+	QueueLength                  int                              `json:"queue_length"`
+	QueueUsagePercent            float64                          `json:"queue_usage_percent"`
+	Enqueued                     int64                            `json:"enqueued"`
+	Dropped                      int64                            `json:"dropped"`
+	Processed                    int64                            `json:"processed"`
+	Errors                       int64                            `json:"errors"`
+	PreBlockActive               int                              `json:"pre_block_active"`
+	PreBlockChecked              int64                            `json:"pre_block_checked"`
+	PreBlockAllowed              int64                            `json:"pre_block_allowed"`
+	PreBlockBlocked              int64                            `json:"pre_block_blocked"`
+	PreBlockRerouted             int64                            `json:"pre_block_rerouted"`
+	PreBlockErrors               int64                            `json:"pre_block_errors"`
+	PreBlockAvgLatencyMS         int64                            `json:"pre_block_avg_latency_ms"`
+	PreBlockAPIKeyActive         int64                            `json:"pre_block_api_key_active"`
+	PreBlockAPIKeyAvailableCount int64                            `json:"pre_block_api_key_available_count"`
+	PreBlockAPIKeyTotalCalls     int64                            `json:"pre_block_api_key_total_calls"`
+	PreBlockAPIKeyLoads          []ContentModerationAPIKeyLoad    `json:"pre_block_api_key_loads"`
+	APIKeyStatuses               []ContentModerationAPIKeyStatus  `json:"api_key_statuses"`
+	FlaggedHashCount             int64                            `json:"flagged_hash_count"`
+	LastCleanupAt                *time.Time                       `json:"last_cleanup_at,omitempty"`
+	LastCleanupDeletedHit        int64                            `json:"last_cleanup_deleted_hit"`
+	LastCleanupDeletedNonHit     int64                            `json:"last_cleanup_deleted_non_hit"`
 }
 
 type ContentModerationUnbanUserResult struct {
@@ -639,6 +658,7 @@ type ContentModerationHashCache interface {
 }
 
 type ContentModerationService struct {
+	configUpdateMu           sync.Mutex
 	moderationAdmission      moderationAdmissionController
 	protectionCache          moderationResultCache
 	settingRepo              SettingRepository
@@ -650,7 +670,7 @@ type ContentModerationService struct {
 	authCacheInvalidator     APIKeyAuthCacheInvalidator
 	emailService             *EmailService
 	httpClient               *http.Client
-	moderationProxyCache     atomic.Pointer[moderationProxyURLCacheEntry]
+	moderationProxyCache     sync.Map
 	asyncQueueMu             sync.RWMutex
 	asyncQueue               chan contentModerationTask
 	asyncWake                chan struct{}
@@ -666,6 +686,7 @@ type ContentModerationService struct {
 	preBlockChecked          atomic.Int64
 	preBlockAllowed          atomic.Int64
 	preBlockBlocked          atomic.Int64
+	preBlockRerouted         atomic.Int64
 	preBlockErrors           atomic.Int64
 	preBlockLatencyTotalMS   atomic.Int64
 	lastCleanupUnix          atomic.Int64
@@ -761,6 +782,8 @@ func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModer
 }
 
 func (s *ContentModerationService) UpdateConfig(ctx context.Context, input UpdateContentModerationConfigInput) (*ContentModerationConfigView, error) {
+	s.configUpdateMu.Lock()
+	defer s.configUpdateMu.Unlock()
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -780,6 +803,9 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	}
 	if input.Mode != nil {
 		cfg.Mode = strings.TrimSpace(*input.Mode)
+	}
+	if input.Reroute != nil {
+		cfg.Reroute = *input.Reroute
 	}
 	if input.SampleRate != nil {
 		cfg.SampleRate = *input.SampleRate
@@ -860,8 +886,18 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 			return nil, err
 		}
 	}
+	if input.Routing != nil {
+		if err := s.updateModerationRouting(ctx, cfg, *input.Routing); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.validateConfig(ctx, cfg); err != nil {
 		return nil, err
+	}
+	if cfg.Mode == ContentModerationModeReroute {
+		if err := s.validateRerouteScope(ctx, cfg); err != nil {
+			return nil, err
+		}
 	}
 	cfg.normalize()
 	raw, err := json.Marshal(cfg)
@@ -872,7 +908,11 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	if writer, ok := s.settingRepo.(interface {
 		SetContentModerationConfig(context.Context, string, []int64) error
 	}); ok {
-		saveErr = writer.SetContentModerationConfig(ctx, string(raw), cfg.GroupIDs)
+		groupIDs := cfg.GroupIDs
+		if cfg.Mode == ContentModerationModeReroute {
+			groupIDs = append(append([]int64(nil), groupIDs...), cfg.Reroute.GroupID)
+		}
+		saveErr = writer.SetContentModerationConfig(ctx, string(raw), groupIDs)
 		if errors.Is(saveErr, ErrGroupNotFound) {
 			return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_GROUP", "审计分组不存在")
 		}
@@ -884,7 +924,7 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	}
 	s.replaceRuntimeConfig(cfg, raw)
 	// 代理选择可能已变化，丢弃已解析的代理 URL 缓存，下次调用即时生效。
-	s.moderationProxyCache.Store(nil)
+	s.moderationProxyCache.Clear()
 	return s.engineConfigView(cfg), nil
 }
 
@@ -897,18 +937,41 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 	if input.Engine != "" {
 		engine = input.Engine
 	}
-	if !validModerationEngine(engine) {
+	if input.ChannelID != "" {
+		cfg, err = cfg.moderationChannelForTest(input.ChannelID, input.Engine)
+		if err != nil {
+			return nil, err
+		}
+		engine = cfg.Engine
+	} else if !validModerationEngine(engine) {
 		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
+	} else {
+		cfg = cfg.effectiveEngine(engine)
 	}
-	cfg = cfg.effectiveEngine(engine)
 	if input.Thresholds != nil {
 		cfg.Thresholds = mergeContentModerationThresholds(moderationEngineDefaults(engine).Thresholds, *input.Thresholds)
 	}
 	keys := normalizeModerationAPIKeys(input.APIKeys)
+	if cfg.Engine == ContentModerationEngineAliyun {
+		if len(keys) != 0 {
+			return nil, infraerrors.BadRequest("INVALID_MODERATION_CREDENTIALS", "请使用访问密钥字段配置此审核渠道")
+		}
+		key, err := aliyunGuardrailKey(input.AccessKeyID, input.AccessKeySecret)
+		if err != nil {
+			return nil, err
+		}
+		if key != "" {
+			keys = []string{key}
+		}
+	}
 	configured := false
 	if len(keys) == 0 {
 		keys = cfg.apiKeys()
 		configured = true
+	}
+	if len(keys) == 0 && cfg.Engine == ContentModerationEngineQwenGuard {
+		keys = []string{""}
+		configured = false
 	}
 	if strings.TrimSpace(input.BaseURL) != "" {
 		cfg.BaseURL = input.BaseURL
@@ -928,16 +991,29 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		}
 	}
 	cfg.normalize()
+	if cfg.moderationChannelID != "" {
+		if err := validateModerationChannelURL(cfg.BaseURL); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Engine == ContentModerationEngineAliyun {
+		if err := validateAliyunGuardrailEndpoint(cfg.BaseURL); err != nil {
+			return nil, err
+		}
+		if !aliyunGuardrailServiceSupported(cfg.Model) {
+			return nil, infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_MODEL", "请选择支持的审核服务")
+		}
+	}
 	testInput, imageCount, err := buildModerationTestInput(input.Prompt, input.Images)
 	if err != nil {
 		return nil, err
 	}
 	auditOnly := contentModerationTestHasAuditInput(input.Prompt, input.Images)
-	if configured && auditOnly {
+	if configured && auditOnly && len(keys) > 0 {
 		key, ok := s.nextUsableAPIKey(cfg)
 		if !ok {
 			return &TestContentModerationAPIKeysResult{
-				Items:      s.apiKeyStatuses(keys, cfg.Engine),
+				Items:      s.apiKeyStatuses(keys, cfg.moderationKeyScope()),
 				ImageCount: imageCount,
 			}, nil
 		}
@@ -953,16 +1029,28 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		httpStatus := 0
 		result, err := s.callModerationOnceWithInput(ctx, cfg, key, testInput, &httpStatus)
 		latency := int(time.Since(start).Milliseconds())
-		keyHash := scopedModerationKeyHash(key, cfg.Engine)
+		keyScope := cfg.moderationKeyScope()
+		keyHash := scopedModerationKeyHash(key, keyScope)
 		if err != nil {
-			s.markAPIKeyError(key, err.Error(), latency, httpStatus, cfg.Engine)
+			s.markAPIKeyError(key, moderationFailureReason(err), latency, httpStatus, keyScope)
 		} else {
-			s.markAPIKeySuccess(key, latency, httpStatus, cfg.Engine)
+			s.markAPIKeySuccess(key, latency, httpStatus, keyScope)
 			if auditResult == nil {
 				auditResult = buildContentModerationTestAuditResult(result, cfg.Thresholds)
 			}
 		}
-		status := s.apiKeyStatusForHash(idx, keyHash, maskSecretTail(key), configured)
+		masked := maskSecretTail(key)
+		if cfg.Engine == ContentModerationEngineAliyun {
+			masked = "********"
+		}
+		status := s.apiKeyStatusForHash(idx, keyHash, masked, configured)
+		if key == "" {
+			status.Status = "ok"
+			if err != nil {
+				status.Status, status.LastError = "error", moderationFailureReason(err)
+			}
+			status.LastHTTPStatus, status.LastLatencyMS = httpStatus, latency
+		}
 		status.LastTested = true
 		items = append(items, status)
 	}
@@ -1008,6 +1096,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	_, input.riskControlLogOnly = runtimeSnapshot.allowlistedUsers[input.UserID]
 	// Keep audit evidence while ensuring all local rejection paths allow trusted users.
 	defer func() {
+		if decision != nil && decision.Blocked && decision.Flagged && !decision.requireBlock && decision.Action != ContentModerationActionError {
+			decision.Reroute = runtimeSnapshot.config.rerouteTarget(input)
+		}
 		if decision != nil && decision.Blocked && protectedModerationEnabled(runtimeSnapshot.config) && runtimeSnapshot.config.Protection.NonRetryable {
 			decision.StatusCode = http.StatusBadRequest
 			if decision.Action != ContentModerationActionError {
@@ -1016,6 +1107,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 		if input.riskControlLogOnly && decision != nil {
 			decision.Allowed, decision.Blocked = true, false
+			decision.Reroute = ContentModerationRerouteTarget{}
 			decision.Action = ContentModerationActionAllow
 			decision.Message, decision.StatusCode = "", 0
 		}
@@ -1129,7 +1221,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	if keywordDecodeError != nil && cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 		legacyScanError = keywordDecodeError.Error()
 	}
-	if cfg.Mode == ContentModerationModePreBlock && cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
+	if cfg.synchronous() && cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 		var scanError string
 		if reusedScan != nil {
 			legacyKeyword, legacyHit, scanError = reusedScan.Keyword, reusedScan.Hit, reusedScan.ScanError
@@ -1197,11 +1289,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		"protocol", input.Protocol,
 		"text_runes", len([]rune(content.Text)),
 		"image_count", len(content.Images))
-	if cfg.Mode == ContentModerationModePreBlock {
+	if cfg.synchronous() {
 		if cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 			keyword, hit := legacyKeyword, legacyHit
 			if hit {
-				metricAction := ContentModerationActionKeywordBlock
+				metricAction := cfg.hitAction(input, ContentModerationActionKeywordBlock)
 				if input.riskControlLogOnly {
 					metricAction = ContentModerationActionAllow
 				}
@@ -1270,14 +1362,14 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			slog.Warn("content_moderation.hash_check_failed", "user_id", input.UserID, "endpoint", input.Endpoint, "error", err)
 		}
 		if matched {
-			if cfg.Mode == ContentModerationModePreBlock {
-				metricAction := ContentModerationActionHashBlock
+			if cfg.synchronous() {
+				metricAction := cfg.hitAction(input, ContentModerationActionHashBlock)
 				if input.riskControlLogOnly {
 					metricAction = ContentModerationActionAllow
 				}
 				s.recordPreBlockSyncMetric(0, metricAction)
 			}
-			slog.Info("content_moderation.hash_block",
+			slog.Info("content_moderation.hash_hit",
 				"user_id", input.UserID,
 				"api_key_id", input.APIKeyID,
 				"group_id", contentModerationLogGroupID(input.GroupID),
@@ -1289,8 +1381,15 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 				message = fmt.Sprintf("%s（hash: %s）", message, hashText)
 			}
 			scores := map[string]float64{"hash": 1.0}
-			log := s.buildLog(input, cfg, ContentModerationActionHashBlock, true, "hash", 1.0, scores, content.ExcerptText(), nil, nil, "")
+			action := ContentModerationActionHashBlock
+			if cfg.Mode == ContentModerationModeObserve {
+				action = ContentModerationActionAllow
+			}
+			log := s.buildLog(input, cfg, action, true, "hash", 1.0, scores, content.ExcerptText(), nil, nil, "")
 			s.enqueueRecord(input, cfg, log, hashText, false, false)
+			if cfg.Mode == ContentModerationModeObserve {
+				return &ContentModerationDecision{Allowed: true, Flagged: true, InputHash: hashText, Action: ContentModerationActionAllow}, nil
+			}
 			return &ContentModerationDecision{
 				Allowed:    false,
 				Blocked:    true,
@@ -1303,7 +1402,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	}
 	if !cfg.shouldSample(hashText) {
-		if cfg.Mode == ContentModerationModePreBlock {
+		if cfg.synchronous() {
 			s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
 		}
 		slog.Debug("content_moderation.skip_sample_rate",
@@ -1315,8 +1414,8 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"sample_rate", cfg.SampleRate)
 		return allow, nil
 	}
-	if len(cfg.apiKeys()) == 0 {
-		if cfg.Mode == ContentModerationModePreBlock {
+	if !cfg.moderationRoutingEnabled() && !cfg.hasModerationCredentials() {
+		if cfg.synchronous() {
 			s.recordPreBlockSyncMetric(0, ContentModerationActionError)
 		}
 		slog.Warn("content_moderation.skip_no_audit_api_keys",
@@ -1347,7 +1446,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 
 func (s *ContentModerationService) checkSync(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput, hashText string, queueDelay *int, allowBlock bool) *ContentModerationDecision {
 	allow := &ContentModerationDecision{Allowed: true, Action: ContentModerationActionAllow}
-	trackPreBlock := queueDelay == nil && allowBlock && cfg != nil && cfg.Mode == ContentModerationModePreBlock
+	trackPreBlock := queueDelay == nil && allowBlock && cfg != nil && cfg.synchronous()
 	if trackPreBlock {
 		s.preBlockActive.Add(1)
 		defer s.preBlockActive.Add(-1)
@@ -1356,6 +1455,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	result, err := s.callProtectedModeration(ctx, input, cfg, content, trackPreBlock)
 	latency := int(time.Since(start).Milliseconds())
 	if err != nil {
+		failureReason := moderationFailureReason(err)
 		if trackPreBlock {
 			s.recordPreBlockSyncMetric(latency, ContentModerationActionError)
 		}
@@ -1370,23 +1470,33 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			"allow_block", allowBlock,
 			"queue_delay_ms", queueDelay,
 			"latency_ms", latency,
-			"error", err)
+			"reason", failureReason)
 		if queueDelay != nil {
 			s.asyncErrors.Add(1)
 		}
 		if protectedModerationEnabled(cfg) {
-			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", moderationFailureReason(err))
+			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", failureReason)
 		}
 		if cfg.RecordNonHits {
-			log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, content.ExcerptText(), &latency, queueDelay, err.Error())
+			log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, content.ExcerptText(), &latency, queueDelay, failureReason)
 			log.EngineMeta = moderationAttemptMeta(cfg, content)
+			if result != nil && result.EngineMeta != nil {
+				log.EngineMeta = result.EngineMeta
+			}
 			_ = s.repo.CreateLog(ctx, log)
 		}
 		return allow
 	}
 
-	flagged, highestCategory, highestScore := protectedModerationScores(cfg, result.CategoryScores)
-	uncertain := moderationUncertainScores(cfg, result.CategoryScores)
+	evaluationConfig := cfg
+	if result.evaluationConfig != nil {
+		evaluationConfig = result.evaluationConfig
+	}
+	flagged, highestCategory, highestScore := protectedModerationResult(evaluationConfig, result)
+	if result.requireBlock {
+		input.AllowReroute = false
+	}
+	uncertain := moderationUncertainScores(evaluationConfig, result.CategoryScores)
 	if len(uncertain) > 0 {
 		if result.EngineMeta == nil {
 			result.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine}
@@ -1396,11 +1506,12 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	}
 	if result.EngineMeta != nil {
 		result.EngineMeta.DecodedSegments = input.protectionDecoded
+		result.EngineMeta.ReviewSuggested = result.reviewSuggested
 	}
 	action := ContentModerationActionAllow
 	blocked := false
-	if allowBlock && !input.riskControlLogOnly && flagged && cfg.Mode == ContentModerationModePreBlock {
-		action = ContentModerationActionBlock
+	if allowBlock && !input.riskControlLogOnly && flagged && cfg.synchronous() {
+		action = cfg.hitAction(input, ContentModerationActionBlock)
 		blocked = true
 	}
 	if trackPreBlock {
@@ -1422,13 +1533,20 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		"highest_score", highestScore,
 		"latency_ms", latency,
 		"queue_delay_ms", queueDelay)
-	if flagged || len(uncertain) > 0 || cfg.RecordNonHits {
-		log := s.buildLog(input, cfg, action, flagged, highestCategory, highestScore, result.CategoryScores, content.ExcerptText(), &latency, queueDelay, "")
-		log.EngineMeta = result.EngineMeta
-		if queueDelay == nil && cfg.Mode == ContentModerationModePreBlock {
-			s.enqueueRecord(input, cfg, log, hashText, flagged, flagged)
+	if flagged || len(uncertain) > 0 || result.reviewSuggested || cfg.RecordNonHits {
+		log := s.buildLog(input, evaluationConfig, action, flagged, highestCategory, highestScore, result.CategoryScores, content.ExcerptText(), &latency, queueDelay, "")
+		if result.EngineMeta != nil {
+			meta := *result.EngineMeta
+			if log.EngineMeta != nil {
+				meta.Reroute = log.EngineMeta.Reroute
+			}
+			log.EngineMeta = &meta
+		}
+		recordHash := flagged && !result.requireBlock
+		if queueDelay == nil && cfg.synchronous() {
+			s.enqueueRecord(input, cfg, log, hashText, recordHash, flagged)
 		} else {
-			s.persistContentModerationLog(ctx, cfg, log, hashText, flagged, flagged)
+			s.persistContentModerationLog(ctx, cfg, log, hashText, recordHash, flagged)
 		}
 	}
 	if blocked {
@@ -1437,6 +1555,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			status, code = http.StatusBadRequest, "content_policy_violation"
 		}
 		return &ContentModerationDecision{
+			requireBlock:    result.requireBlock,
 			ErrorCode:       code,
 			Allowed:         false,
 			Blocked:         true,
@@ -1472,6 +1591,8 @@ func (s *ContentModerationService) recordPreBlockSyncMetric(latencyMS int, actio
 	switch action {
 	case ContentModerationActionBlock, ContentModerationActionHashBlock, ContentModerationActionKeywordBlock:
 		s.preBlockBlocked.Add(1)
+	case ContentModerationActionReroute:
+		s.preBlockRerouted.Add(1)
 	case ContentModerationActionError:
 		s.preBlockErrors.Add(1)
 	default:
@@ -1683,7 +1804,7 @@ func (s *ContentModerationService) worker(id int) {
 				s.asyncProcessed.Add(1)
 				return
 			}
-			if !cfg.Enabled || cfg.Mode == ContentModerationModeOff || len(cfg.apiKeys()) == 0 {
+			if !cfg.Enabled || cfg.Mode == ContentModerationModeOff || (!cfg.moderationRoutingEnabled() && !cfg.hasModerationCredentials()) {
 				return
 			}
 			if !cfg.includesGroup(task.input.GroupID) {
@@ -1905,7 +2026,7 @@ func (s *ContentModerationService) GetStatus(ctx context.Context) (*ContentModer
 		t := time.Unix(unix, 0)
 		lastCleanupAt = &t
 	}
-	return &ContentModerationRuntimeStatus{
+	status := &ContentModerationRuntimeStatus{
 		Engine:                       cfg.Engine,
 		Enabled:                      cfg.Enabled,
 		RiskControlEnabled:           riskEnabled,
@@ -1925,6 +2046,7 @@ func (s *ContentModerationService) GetStatus(ctx context.Context) (*ContentModer
 		PreBlockChecked:              preBlockChecked,
 		PreBlockAllowed:              s.preBlockAllowed.Load(),
 		PreBlockBlocked:              s.preBlockBlocked.Load(),
+		PreBlockRerouted:             s.preBlockRerouted.Load(),
 		PreBlockErrors:               s.preBlockErrors.Load(),
 		PreBlockAvgLatencyMS:         preBlockAvgLatency,
 		PreBlockAPIKeyActive:         s.preBlockAPIKeyActive(cfg.apiKeys(), cfg.Engine),
@@ -1936,7 +2058,12 @@ func (s *ContentModerationService) GetStatus(ctx context.Context) (*ContentModer
 		LastCleanupAt:                lastCleanupAt,
 		LastCleanupDeletedHit:        s.lastCleanupDeletedHit.Load(),
 		LastCleanupDeletedNonHit:     s.lastCleanupDeletedNonHit.Load(),
-	}, nil
+	}
+	status.RoutingEnabled = cfg.moderationRoutingEnabled()
+	if status.RoutingEnabled {
+		status.Channels = s.moderationRoutingStatus(cfg)
+	}
+	return status, nil
 }
 
 func (s *ContentModerationService) cleanupWorker() {
@@ -2099,7 +2226,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 	if err != nil {
 		return nil, err
 	}
-	cfg = cfg.effectiveEngine(cfg.Engine)
+	cfg = cfg.moderationRuntimeConfig(s.runtimeSnapshot.Load())
 	localRules, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions)
 	if err != nil {
 		return nil, err
@@ -2129,7 +2256,6 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 	if !hasSnapshot {
 		return
 	}
-	config := cfg.effectiveEngine(cfg.Engine)
 	keywordMatcher := newContentModerationKeywordMatcher(cfg.BlockedKeywords)
 	localRules, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions)
 	if err != nil {
@@ -2144,6 +2270,7 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 	if current == nil {
 		return
 	}
+	config := cfg.moderationRuntimeConfig(current)
 	s.runtimeSnapshot.Store(&contentModerationRuntimeSnapshot{
 		allowlistedUsers:   current.allowlistedUsers,
 		riskControlEnabled: current.riskControlEnabled,
@@ -2279,7 +2406,7 @@ func (s *ContentModerationService) validateConfig(ctx context.Context, cfg *Cont
 		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
 	switch cfg.Mode {
-	case ContentModerationModeOff, ContentModerationModeObserve, ContentModerationModePreBlock:
+	case ContentModerationModeOff, ContentModerationModeObserve, ContentModerationModePreBlock, ContentModerationModeReroute:
 	default:
 		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_MODE", "内容审计模式无效")
 	}
@@ -2308,6 +2435,25 @@ func (s *ContentModerationService) validateConfig(ctx context.Context, cfg *Cont
 }
 
 func (s *ContentModerationService) callModeration(ctx context.Context, cfg *ContentModerationConfig, input any, trackKeyLoad ...bool) (*moderationAPIResult, error) {
+	if cfg.moderationRoutingEnabled() {
+		deadline := cfg.Protection.DeadlineMS
+		if deadline <= 0 {
+			deadline = defaultModerationProtection().DeadlineMS
+		}
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(deadline)*time.Millisecond)
+		defer cancel()
+		var images []string
+		if parts, ok := input.([]moderationAPIInputPart); ok {
+			for _, part := range parts {
+				if part.ImageURL != nil {
+					images = append(images, part.ImageURL.URL)
+				}
+			}
+		}
+		return s.routeModeration(ctx, cfg, images, func(ctx context.Context, channel *ContentModerationConfig) (*moderationAPIResult, error) {
+			return s.callModeration(ctx, channel, input, trackKeyLoad...)
+		})
+	}
 	attempts := cfg.RetryCount + 1
 	if attempts <= 0 {
 		attempts = 1
@@ -2316,6 +2462,7 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 		attempts = maxContentModerationRetryCount + 1
 	}
 	trackLoad := len(trackKeyLoad) > 0 && trackKeyLoad[0]
+	keyScope := cfg.moderationKeyScope()
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
 		release, permitErr := s.acquireModerationPermit(ctx, cfg)
@@ -2326,12 +2473,12 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 		if !ok {
 			release()
 			if lastErr == nil {
-				lastErr = errors.New("no moderation api key available")
+				lastErr = errNoModerationAPIKey
 			}
 			break
 		}
 		if trackLoad {
-			s.beginModerationAPIKeyCall(key, cfg.Engine)
+			s.beginModerationAPIKeyCall(key, keyScope)
 		}
 		start := time.Now()
 		httpStatus := 0
@@ -2340,18 +2487,20 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 		latency := int(time.Since(start).Milliseconds())
 		if err == nil {
 			if trackLoad {
-				s.finishModerationAPIKeyCall(key, latency, true, cfg.Engine)
+				s.finishModerationAPIKeyCall(key, latency, true, keyScope)
 			}
-			s.markAPIKeySuccess(key, latency, httpStatus, cfg.Engine)
+			s.markAPIKeySuccess(key, latency, httpStatus, keyScope)
 			return result, nil
 		}
 		if trackLoad {
-			s.finishModerationAPIKeyCall(key, latency, false, cfg.Engine)
+			s.finishModerationAPIKeyCall(key, latency, false, keyScope)
 		}
-		s.markAPIKeyError(key, err.Error(), latency, httpStatus, cfg.Engine)
+		s.markAPIKeyError(key, moderationFailureReason(err), latency, httpStatus, keyScope)
 		lastErr = err
-		if protectedModerationEnabled(cfg) && (httpStatus == http.StatusTooManyRequests || httpStatus == 529) {
-			s.pauseModerationProvider(cfg, err)
+		if (protectedModerationEnabled(cfg) || cfg.moderationChannelID != "") && (httpStatus == http.StatusTooManyRequests || httpStatus == 529) {
+			if protectedModerationEnabled(cfg) {
+				s.pauseModerationProvider(cfg, err)
+			}
 			return nil, err
 		}
 		if httpStatus == http.StatusBadRequest {
@@ -2371,10 +2520,16 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 }
 
 func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Context, cfg *ContentModerationConfig, apiKey string, input any, httpStatus *int) (*moderationAPIResult, error) {
+	if cfg.Engine == ContentModerationEngineAliyun {
+		return s.callAliyunGuardrail(ctx, cfg, apiKey, input, httpStatus)
+	}
 	if cfg.Engine == ContentModerationEngineTypeSafe {
 		return s.callTypeSafeModeration(ctx, cfg, apiKey, input, httpStatus)
 	}
-	base := strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.Engine == ContentModerationEngineQwen || cfg.Engine == ContentModerationEngineQwenGuard || cfg.Engine == ContentModerationEngineBailian {
+		return s.callQwenModeration(ctx, cfg, apiKey, input, httpStatus)
+	}
+	base := strings.TrimSuffix(strings.TrimRight(cfg.BaseURL, "/"), "/v1")
 	endpoint, err := url.JoinPath(base, "/v1/moderations")
 	if err != nil {
 		return nil, err
@@ -2443,7 +2598,6 @@ func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Conte
 // moderationProxyURLCacheEntry 缓存 proxy_id 到代理 URL 的解析结果，
 // 避免审计热路径上每次调用都查询数据库。
 type moderationProxyURLCacheEntry struct {
-	proxyID   int64
 	url       string
 	expiresAt time.Time
 }
@@ -2473,8 +2627,9 @@ func (s *ContentModerationService) moderationHTTPClient(ctx context.Context, cfg
 
 func (s *ContentModerationService) resolveModerationProxyURL(ctx context.Context, proxyID int64) (string, error) {
 	now := time.Now()
-	prev := s.moderationProxyCache.Load()
-	if prev != nil && prev.proxyID == proxyID && now.Before(prev.expiresAt) {
+	cached, _ := s.moderationProxyCache.Load(proxyID)
+	prev, _ := cached.(*moderationProxyURLCacheEntry)
+	if prev != nil && now.Before(prev.expiresAt) {
 		return prev.url, nil
 	}
 	if s.proxyRepo == nil {
@@ -2492,15 +2647,14 @@ func (s *ContentModerationService) resolveModerationProxyURL(ctx context.Context
 			"expired", px.IsExpired(now))
 	}
 	proxyURL := px.URL()
-	if prev == nil || prev.proxyID != proxyID || prev.url != proxyURL {
+	if prev == nil || prev.url != proxyURL {
 		// 不打印完整 URL（可能含认证信息），仅记录可定位的地址。
 		slog.Info("content_moderation.proxy_enabled",
 			"proxy_id", proxyID,
 			"proxy_name", px.Name,
 			"proxy_addr", fmt.Sprintf("%s://%s:%d", px.Protocol, px.Host, px.Port))
 	}
-	s.moderationProxyCache.Store(&moderationProxyURLCacheEntry{
-		proxyID:   proxyID,
+	s.moderationProxyCache.Store(proxyID, &moderationProxyURLCacheEntry{
 		url:       proxyURL,
 		expiresAt: now.Add(contentModerationProxyURLCacheTTL),
 	})
@@ -2517,15 +2671,19 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 		apiKeyID = &input.APIKeyID
 	}
 	mode := cfg.Mode
+	keywordBlock := action == ContentModerationActionKeywordBlock
+	if flagged && (action == ContentModerationActionBlock || action == ContentModerationActionKeywordBlock || action == ContentModerationActionHashBlock) {
+		action = cfg.hitAction(input, action)
+	}
 	if input.riskControlLogOnly {
 		mode = ContentModerationModeRiskControlLogOnly
 		action = ContentModerationActionAllow
 	}
 	inputExcerpt := redactContentModerationSecrets(text)
-	if action != ContentModerationActionKeywordBlock {
+	if !keywordBlock {
 		inputExcerpt = trimRunes(inputExcerpt, maxModerationExcerptRunes)
 	}
-	return &ContentModerationLog{
+	log := &ContentModerationLog{
 		RequestID:         input.RequestID,
 		UserID:            userID,
 		UserEmail:         input.UserEmail,
@@ -2548,6 +2706,11 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 		QueueDelayMS:      queueDelay,
 		Error:             errText,
 	}
+	if action == ContentModerationActionReroute {
+		target := cfg.Reroute
+		log.EngineMeta = &ContentModerationEngineMeta{Reroute: &target}
+	}
+	return log
 }
 
 func (s *ContentModerationService) persistContentModerationLog(ctx context.Context, cfg *ContentModerationConfig, log *ContentModerationLog, hashText string, recordHash bool, applySideEffects bool) {
@@ -2966,13 +3129,17 @@ func (cfg *ContentModerationConfig) apiKeys() []string {
 func (s *ContentModerationService) nextUsableAPIKey(cfg *ContentModerationConfig) (string, bool) {
 	keys := cfg.apiKeys()
 	if len(keys) == 0 {
+		if cfg.Engine == ContentModerationEngineQwenGuard {
+			return "", true
+		}
 		return "", false
 	}
 	now := time.Now()
+	start := (s.apiKeyCursor.Add(1) - 1) % uint64(len(keys))
 	for i := 0; i < len(keys); i++ {
-		idx := int(s.apiKeyCursor.Add(1)-1) % len(keys)
+		idx := (int(start) + i) % len(keys)
 		key := keys[idx]
-		if !s.isAPIKeyFrozen(key, now, cfg.Engine) {
+		if !s.isAPIKeyFrozen(key, now, cfg.moderationKeyScope()) {
 			return key, true
 		}
 	}
@@ -3102,6 +3269,7 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		apiKeyMasked = masks[0]
 	}
 	return &ContentModerationConfigView{
+		Reroute:                        cfg.Reroute,
 		Protection:                     cfg.Protection,
 		Engine:                         cfg.Engine,
 		Enabled:                        cfg.Enabled,
@@ -3113,7 +3281,7 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		APIKeyMasked:                   apiKeyMasked,
 		APIKeyCount:                    len(keys),
 		APIKeyMasks:                    masks,
-		APIKeyStatuses:                 s.apiKeyStatuses(keys, cfg.Engine),
+		APIKeyStatuses:                 s.apiKeyStatuses(keys, cfg.moderationKeyScope()),
 		TimeoutMS:                      cfg.TimeoutMS,
 		SampleRate:                     cfg.SampleRate,
 		AllGroups:                      cfg.AllGroups,
@@ -3345,7 +3513,7 @@ func buildContentModerationTestAuditResult(result *moderationAPIResult, threshol
 		scores[category] = score
 	}
 	thresholdSnapshot := mergeContentModerationThresholds(ContentModerationDefaultThresholds(), thresholds)
-	flagged, highestCategory, highestScore := evaluateModerationScores(scores, thresholdSnapshot)
+	flagged, highestCategory, highestScore := result.evaluate(thresholdSnapshot)
 	compositeScore := highestScore
 	return &ContentModerationTestAuditResult{
 		EngineMeta:      result.EngineMeta,
@@ -3379,9 +3547,25 @@ type moderationAPIResponse struct {
 }
 
 type moderationAPIResult struct {
-	EngineMeta     *ContentModerationEngineMeta `json:"-"`
-	Flagged        bool                         `json:"flagged"`
-	CategoryScores map[string]float64           `json:"category_scores"`
+	requireBlock     bool
+	reviewSuggested  bool
+	evaluationConfig *ContentModerationConfig
+	HighestCategory  string                       `json:"-"`
+	HighestScore     float64                      `json:"-"`
+	EngineMeta       *ContentModerationEngineMeta `json:"-"`
+	Flagged          bool                         `json:"flagged"`
+	CategoryScores   map[string]float64           `json:"category_scores"`
+}
+
+func (result *moderationAPIResult) evaluate(thresholds map[string]float64) (bool, string, float64) {
+	flagged, category, score := evaluateModerationScores(result.CategoryScores, thresholds)
+	if result.EngineMeta != nil && (result.EngineMeta.Engine == ContentModerationEngineQwen || result.EngineMeta.Engine == ContentModerationEngineQwenGuard || result.EngineMeta.Engine == ContentModerationEngineBailian || result.EngineMeta.Engine == ContentModerationEngineAliyun) {
+		if result.HighestCategory != "" && result.HighestScore >= score {
+			category, score = result.HighestCategory, result.HighestScore
+		}
+		flagged = flagged || result.Flagged
+	}
+	return flagged, category, score
 }
 
 func evaluateModerationScores(scores map[string]float64, thresholds map[string]float64) (bool, string, float64) {
