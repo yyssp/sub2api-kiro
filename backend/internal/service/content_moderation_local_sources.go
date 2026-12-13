@@ -12,6 +12,8 @@ const (
 	localRuleUnknownUserScope       = "user_task_unknown"
 	localRuleToolActiveHintsScope   = "tool_active_hints"
 	localRuleStrictFingerprint      = "_strict_source_fingerprint"
+	localRuleTextFingerprintOnly    = "_text_fingerprint_only"
+	localRuleNonTextFingerprint     = "_nontext_fingerprint_source"
 	maxLocalRuleSources             = 4096
 	maxLocalRuleTextBytes           = 4 * 1024 * 1024
 	maxLocalRuleTextDepth           = 32
@@ -45,16 +47,17 @@ type localRuleSource struct {
 }
 
 type localRuleSourceCollector struct {
-	sources        []localRuleSource
-	scopes         map[string]bool
-	bytes          int
-	limited        bool
-	itemsLimited   bool
-	unresolved     bool
-	visited        int
-	media          *moderationMediaInspection
-	serverContext  bool
-	taskBoundaries map[string]int
+	sources            []localRuleSource
+	scopes             map[string]bool
+	bytes              int
+	limited            bool
+	itemsLimited       bool
+	unresolved         bool
+	fingerprintNonText bool
+	visited            int
+	media              *moderationMediaInspection
+	serverContext      bool
+	taskBoundaries     map[string]int
 }
 
 func extractLocalRuleSources(protocol string, body []byte) []localRuleSource {
@@ -171,6 +174,9 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 	}
 	if c.unresolved {
 		c.sources = append(c.sources, localRuleSource{scope: "limit_exceeded", messageIndex: -1, text: "unresolved_item_reference"})
+	}
+	if c.fingerprintNonText {
+		c.sources = append(c.sources, localRuleSource{scope: localRuleNonTextFingerprint, messageIndex: -1, taskBoundary: true})
 	}
 	return c.sources
 }
@@ -342,6 +348,14 @@ func (c *localRuleSourceCollector) fingerprintTextComplete(value gjson.Result, d
 		})
 		return valid
 	}
+	// A known media carrier cannot equal a complete text-only fingerprint.
+	// Record inapplicability without converting it into an inspection failure:
+	// the normal media/semantic audit still owns this request. Continue walking
+	// array siblings so a separate unknown carrier or limit remains unresolved.
+	if value.IsObject() && c.scopes[localRuleTextFingerprintOnly] && localMediaContentType(localSourceString(localSourceGet(value, "type"))) {
+		c.fingerprintNonText = true
+		return c.fingerprintMediaCarrierComplete(value, depth+1, "media")
+	}
 	if !value.IsObject() || localSourceGet(value, "text").Type != gjson.String {
 		return false
 	}
@@ -359,6 +373,62 @@ func (c *localRuleSourceCollector) fingerprintTextComplete(value gjson.Result, d
 		}
 		seen[name] = true
 		return true
+	})
+	return valid
+}
+
+// Recognize only explicit, bounded media carriers. Unknown extra fields can
+// carry instructions, so they retain the strict fingerprint's unresolved state.
+// Do not recurse into a base64 payload or infer safety from its media type.
+func (c *localRuleSourceCollector) fingerprintMediaCarrierComplete(value gjson.Result, depth int, carrier string) bool {
+	if !value.IsObject() || !c.visit(depth) {
+		return false
+	}
+	seen := map[string]bool{}
+	valid := true
+	value.ForEach(func(key, child gjson.Result) bool {
+		name := key.String()
+		if !c.visit(depth) || seen[name] {
+			valid = false
+			return false
+		}
+		seen[name] = true
+		kind := ""
+		switch carrier {
+		case "media":
+			switch name {
+			case "type", "data", "media_type", "mime_type", "url", "file_id", "file_url", "detail", "format":
+			case "source", "image_url", "audio_url", "input_audio", "cache_control":
+				kind = name
+			default:
+				valid = false
+			}
+		case "source":
+			switch name {
+			case "type", "media_type", "mime_type", "data", "url", "file_id", "file_url":
+			default:
+				valid = false
+			}
+		case "image_url", "audio_url":
+			valid = name == "url" || name == "detail"
+		case "input_audio":
+			valid = name == "data" || name == "format"
+		case "cache_control":
+			valid = name == "type" || name == "ttl" || name == "scope"
+		default:
+			valid = false
+		}
+		if !valid {
+			return false
+		}
+		if kind != "" && child.IsObject() {
+			valid = c.fingerprintMediaCarrierComplete(child, depth+1, kind)
+		} else if kind == "source" || kind == "input_audio" || kind == "cache_control" {
+			valid = false
+		} else {
+			valid = child.Type == gjson.String
+		}
+		return valid
 	})
 	return valid
 }

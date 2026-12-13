@@ -1567,7 +1567,10 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 					// A complete, different system source cannot satisfy this
 					// paired rule. Avoid loading an unrelated current-task gate,
 					// especially when that task contains opaque references.
-					strictSources := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{rule.definition.Scopes[0]: true, localRuleStrictFingerprint: true})
+					strictSources := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{rule.definition.Scopes[0]: true, localRuleStrictFingerprint: true, localRuleTextFingerprintOnly: true})
+					if localTextFingerprintInapplicable(strictSources) {
+						continue
+					}
 					complete, count, matching := true, 0, false
 					for _, source := range strictSources {
 						if source.scope == "limit_exceeded" {
@@ -1597,8 +1600,11 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 					}
 					if rule.definition.RequireCurrentUserSHA256 != "" {
 						if !fingerprintGateLoaded {
-							fingerprintCurrentUser = extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{"current_user": true, localRuleStrictFingerprint: true})
+							fingerprintCurrentUser = extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{"current_user": true, localRuleStrictFingerprint: true, localRuleTextFingerprintOnly: true})
 							fingerprintGateLoaded = true
+						}
+						if localTextFingerprintInapplicable(fingerprintCurrentUser) {
+							continue
 						}
 						var text string
 						text, err = localCurrentUserTaskText(fingerprintCurrentUser)
@@ -1709,7 +1715,10 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 				ordinary = append(ordinary, rule)
 				continue
 			}
-			strictSources := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{rule.definition.Scopes[0]: true, localRuleStrictFingerprint: true})
+			strictSources := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{rule.definition.Scopes[0]: true, localRuleStrictFingerprint: true, localRuleTextFingerprintOnly: true})
+			if localTextFingerprintInapplicable(strictSources) {
+				continue
+			}
 			fingerprintEngine := &localRuleEngine{rules: []compiledLocalRule{rule}}
 			partial := fingerprintEngine.evaluate(strictSources)
 			for _, hit := range partial.Hits {
@@ -1741,6 +1750,20 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 		result.ScanLimited = true
 	}
 	return result
+}
+
+// A structurally complete media carrier disproves a text-only exact pair. It
+// does not establish content safety. Ambiguous carriers or extraction limits
+// retain the existing inspection-failure path even when media is also present.
+func localTextFingerprintInapplicable(sources []localRuleSource) bool {
+	nonText := false
+	for _, source := range sources {
+		if source.scope == "limit_exceeded" {
+			return false
+		}
+		nonText = nonText || source.scope == localRuleNonTextFingerprint
+	}
+	return nonText
 }
 
 // A configured gate is an OR of bounded conditions. Operators can express a
