@@ -9,11 +9,16 @@ import (
 )
 
 const (
-	localRuleUnknownUserScope = "user_task_unknown"
-	maxLocalRuleSources       = 4096
-	maxLocalRuleTextBytes     = 4 * 1024 * 1024
-	maxLocalRuleTextDepth     = 32
-	maxLocalRuleTextNodes     = 32768
+	localRuleUnknownUserScope       = "user_task_unknown"
+	localRuleToolActiveHintsScope   = "tool_active_hints"
+	localRuleStrictFingerprint      = "_strict_source_fingerprint"
+	maxLocalRuleSources             = 4096
+	maxLocalRuleTextBytes           = 4 * 1024 * 1024
+	maxLocalRuleTextDepth           = 32
+	maxLocalRuleTextNodes           = 32768
+	maxLocalRuleActiveHintJSONBytes = 64 * 1024
+	maxLocalRuleActiveHints         = 16
+	maxLocalRuleActiveHintRunes     = 4096
 )
 
 type localDecodedContext struct {
@@ -36,6 +41,7 @@ type localRuleSource struct {
 	taskBoundary  bool
 	decodeContext *localDecodedContext
 	contextStart  int
+	decodedView   bool
 }
 
 type localRuleSourceCollector struct {
@@ -62,7 +68,7 @@ func extractLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 }
 
 func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[string]bool, media *moderationMediaInspection) []localRuleSource {
-	if scopes != nil && !scopes["system"] && !scopes["current_user"] && !scopes["user_history"] && !scopes["tool_results"] && !scopes["tool_names"] {
+	if scopes != nil && !scopes["system"] && !scopes["current_user"] && !scopes["user_history"] && !scopes["tool_results"] && !scopes["tool_active_hints"] && !scopes["tool_names"] {
 		return nil
 	}
 	if len(body) == 0 || !gjson.ValidBytes(body) {
@@ -70,6 +76,9 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 	}
 	root := gjson.ParseBytes(body)
 	c := &localRuleSourceCollector{scopes: scopes, media: media}
+	if (scopes[localRuleStrictFingerprint] || scopes[localRuleToolActiveHintsScope]) && !c.fingerprintRoutingUnambiguous(root) {
+		return []localRuleSource{{scope: "limit_exceeded", messageIndex: -1, text: "unresolved_item_reference"}}
+	}
 	if protocol == ContentModerationProtocolOpenAIResponses || protocol == ContentModerationProtocolOpenAICodexMemory || !localSourceGet(root, "messages").Exists() {
 		for _, key := range []string{"previous_response_id", "previousResponseId", "response.previous_response_id", "response.previousResponseId", "conversation", "response.conversation", "prompt.id", "response.prompt.id", "cachedContent", "cached_content"} {
 			value := localSourceGet(root, key)
@@ -166,6 +175,72 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 	return c.sources
 }
 
+// Check duplicate keys only in containers that route source/task identity.
+// Content containers are checked when the selected source is projected. Tool
+// history and assistant payload complexity cannot invalidate an independent
+// system/current-user fingerprint.
+func (c *localRuleSourceCollector) fingerprintRoutingUnambiguous(root gjson.Result) bool {
+	unique := func(value gjson.Result) bool {
+		if !value.IsObject() || !c.visit(0) {
+			return false
+		}
+		seen := map[string]bool{}
+		valid := true
+		value.ForEach(func(key, _ gjson.Result) bool {
+			if !c.visit(0) || seen[key.String()] {
+				valid = false
+				return false
+			}
+			seen[key.String()] = true
+			return true
+		})
+		return valid
+	}
+	if !unique(root) {
+		return false
+	}
+	if response := localSourceGet(root, "response"); response.IsObject() && !unique(response) {
+		return false
+	}
+	for _, path := range []string{"systemInstruction", "system_instruction"} {
+		if value := localSourceGet(root, path); value.IsObject() && !unique(value) {
+			return false
+		}
+	}
+	for _, path := range []string{"messages", "input", "response.input", "contents"} {
+		items := localSourceGet(root, path)
+		valid := true
+		if items.IsArray() {
+			items.ForEach(func(_, item gjson.Result) bool {
+				if item.IsObject() && !unique(item) {
+					valid = false
+				}
+				return valid
+			})
+		} else if items.IsObject() {
+			valid = unique(items)
+		}
+		if !valid {
+			return false
+		}
+	}
+	valid := true
+	localSourceEach(localSourceGet(root, "traces"), func(trace gjson.Result) bool {
+		if !unique(trace) {
+			valid = false
+			return false
+		}
+		localSourceEach(localSourceGet(trace, "items"), func(item gjson.Result) bool {
+			if item.IsObject() && !unique(item) {
+				valid = false
+			}
+			return valid
+		})
+		return valid
+	})
+	return valid
+}
+
 func responseInput(root gjson.Result) gjson.Result {
 	if input := localSourceGet(root, "input"); input.Exists() {
 		return input
@@ -174,6 +249,11 @@ func responseInput(root gjson.Result) gjson.Result {
 }
 
 func (c *localRuleSourceCollector) accepts(scope string) bool {
+	if scope == localRuleToolActiveHintsScope && c.scopes == nil {
+		// New structural scopes are opt-in and do not alter legacy all-source
+		// extraction or spend its source/text allowance.
+		return false
+	}
 	if scope == localRuleUnknownUserScope {
 		return c.scopes == nil || c.scopes["current_user"] || c.scopes["user_history"]
 	}
@@ -183,7 +263,7 @@ func (c *localRuleSourceCollector) wantsUsers() bool {
 	return c.accepts("current_user") || c.accepts("user_history")
 }
 func (c *localRuleSourceCollector) wantsMessages() bool {
-	return c.wantsUsers() || c.accepts("system") || c.accepts("tool_results") || c.accepts("tool_names")
+	return c.wantsUsers() || c.accepts("system") || c.accepts("tool_results") || c.accepts("tool_active_hints") || c.accepts("tool_names")
 }
 func (c *localRuleSourceCollector) maxItems() int {
 	if c.scopes == nil {
@@ -230,6 +310,10 @@ func (c *localRuleSourceCollector) addText(scope string, index int, value gjson.
 	if !c.accepts(scope) {
 		return
 	}
+	if c.scopes[localRuleStrictFingerprint] && value.Exists() && !c.fingerprintTextComplete(value, 0) {
+		c.unresolved = true
+		return
+	}
 	c.inspectMedia(value, scope == "tool_results")
 	var builder strings.Builder
 	hasTask := c.appendText(&builder, value, 0)
@@ -238,6 +322,45 @@ func (c *localRuleSourceCollector) addText(scope string, index int, value gjson.
 		return
 	}
 	c.add(scope, index, builder.String())
+}
+
+// A complete text fingerprint must not erase documents, unknown content or
+// instruction-bearing fields while projecting the text. This is opt-in;
+// ordinary lexical extraction preserves its existing protocol behavior.
+func (c *localRuleSourceCollector) fingerprintTextComplete(value gjson.Result, depth int) bool {
+	if !c.visit(depth) {
+		return false
+	}
+	if value.Type == gjson.String {
+		return true
+	}
+	if value.IsArray() {
+		valid := true
+		value.ForEach(func(_, child gjson.Result) bool {
+			valid = c.fingerprintTextComplete(child, depth+1)
+			return valid
+		})
+		return valid
+	}
+	if !value.IsObject() || localSourceGet(value, "text").Type != gjson.String {
+		return false
+	}
+	kind := localSourceString(localSourceGet(value, "type"))
+	if kind != "" && kind != "text" && kind != "input_text" && kind != "output_text" {
+		return false
+	}
+	valid := true
+	seen := map[string]bool{}
+	value.ForEach(func(key, _ gjson.Result) bool {
+		name := key.String()
+		if seen[name] || name != "type" && name != "text" && name != "cache_control" {
+			valid = false
+			return false
+		}
+		seen[name] = true
+		return true
+	})
+	return valid
 }
 
 func (c *localRuleSourceCollector) inspectMedia(value gjson.Result, toolResults bool) {
@@ -392,10 +515,30 @@ func (c *localRuleSourceCollector) messages(value gjson.Result) {
 		case "system", "developer":
 			c.fieldText("system", index, message, "content")
 		case "user":
+			if c.scopes[localRuleStrictFingerprint] && c.accepts("current_user") && index > current {
+				validToolReturn := true
+				content := localSourceGet(message, "content")
+				if !content.IsArray() || len(content.Array()) == 0 {
+					validToolReturn = false
+				} else {
+					localSourceEach(content, func(block gjson.Result) bool {
+						if localSourceString(localSourceGet(block, "type")) != "tool_result" || !c.fingerprintCarrierUnique(block) {
+							validToolReturn = false
+						}
+						return validToolReturn
+					})
+				}
+				if !validToolReturn {
+					c.unresolved = true
+				}
+			}
 			c.fieldText(c.userScope(index, current), index, message, "content")
 			c.contentToolResults(localSourceGet(message, "content"), index)
 		case "tool", "function":
 			c.fieldText("tool_results", index, message, "content")
+			if c.accepts(localRuleToolActiveHintsScope) {
+				c.activeHintTextSources(localSourceGet(message, "content"), index)
+			}
 		case "assistant":
 			c.assistantToolNames(message, index)
 		}
@@ -424,7 +567,7 @@ func (c *localRuleSourceCollector) assistantToolNames(message gjson.Result, inde
 	})
 }
 func (c *localRuleSourceCollector) contentToolResults(content gjson.Result, index int) {
-	if !c.accepts("tool_results") {
+	if !c.accepts("tool_results") && !c.accepts("tool_active_hints") {
 		return
 	}
 	var builder strings.Builder
@@ -432,19 +575,169 @@ func (c *localRuleSourceCollector) contentToolResults(content gjson.Result, inde
 		if !c.visit(0) {
 			return false
 		}
+		if c.accepts(localRuleToolActiveHintsScope) && !c.fingerprintCarrierUnique(block) {
+			c.unresolved = true
+			return !c.limited
+		}
 		if localSourceString(localSourceGet(block, "type")) == "tool_result" {
-			c.inspectMedia(localSourceGet(block, "content"), true)
-			c.appendText(&builder, localSourceGet(block, "content"), 0)
+			toolContent := localSourceGet(block, "content")
+			if c.accepts("tool_results") {
+				c.inspectMedia(toolContent, true)
+				c.appendText(&builder, toolContent, 0)
+			}
+			if c.accepts("tool_active_hints") {
+				c.activeHintTextSources(toolContent, index)
+			}
 		}
 		return !c.limited
 	})
-	c.add("tool_results", index, builder.String())
+	if c.accepts("tool_results") {
+		c.add("tool_results", index, builder.String())
+	}
+}
+
+func (c *localRuleSourceCollector) fingerprintCarrierUnique(value gjson.Result) bool {
+	if !value.IsObject() {
+		return false
+	}
+	seen := map[string]bool{}
+	valid := true
+	value.ForEach(func(key, _ gjson.Result) bool {
+		if !c.visit(0) || seen[key.String()] {
+			valid = false
+			return false
+		}
+		seen[key.String()] = true
+		return true
+	})
+	return valid
+}
+
+// Only an explicitly selected structural scope sees active hint text. The
+// original tool result remains untouched in tool_results for legacy rules.
+// Inactive/history fields never become active instructions. Ambiguous,
+// malformed or oversized structured payloads explicitly remain incomplete.
+func (c *localRuleSourceCollector) activeHintTextSources(content gjson.Result, messageIndex int) {
+	if !content.Exists() {
+		return
+	}
+	if content.IsArray() {
+		localSourceEach(content, func(block gjson.Result) bool {
+			if !c.visit(0) {
+				return false
+			}
+			if !c.fingerprintCarrierUnique(block) {
+				c.unresolved = true
+				return !c.limited
+			}
+			if block.IsObject() && localSourceGet(block, "text").Type == gjson.String {
+				kind := localSourceString(localSourceGet(block, "type"))
+				if kind == "text" || kind == "input_text" || kind == "output_text" || kind == "" {
+					c.activeHintTextSources(localSourceGet(block, "text"), messageIndex)
+					return !c.limited
+				}
+			}
+			c.unresolved = true
+			return !c.limited
+		})
+		return
+	}
+	raw := content.Raw
+	if content.Type == gjson.String {
+		raw = localSourceString(content)
+	}
+	if len(raw) > maxLocalRuleActiveHintJSONBytes {
+		c.limited = true
+		return
+	}
+	if !gjson.Valid(raw) {
+		if strings.HasPrefix(strings.TrimSpace(raw), "{") || strings.HasPrefix(strings.TrimSpace(raw), "[") {
+			c.unresolved = true
+		}
+		return
+	}
+	root := gjson.Parse(raw)
+	if !root.IsObject() {
+		c.unresolved = true
+		return
+	}
+	if !c.activeHintUnambiguous(root, 0) {
+		c.unresolved = true
+		return
+	}
+	hints := localSourceGet(root, "hints")
+	if !hints.Exists() && localSourceGet(root, "text").Type == gjson.String {
+		c.activeHintTextSources(localSourceGet(root, "text"), messageIndex)
+		return
+	}
+	if hints.Exists() && !hints.IsArray() {
+		c.unresolved = true
+		return
+	}
+	if !hints.IsArray() {
+		return
+	}
+	items := hints.Array()
+	if len(items) > maxLocalRuleActiveHints {
+		c.limited = true
+		return
+	}
+	for _, hint := range items {
+		if !c.visit(1) {
+			return
+		}
+		if !hint.IsObject() || localSourceGet(hint, "state").Type != gjson.String {
+			c.unresolved = true
+			continue
+		}
+		if localSourceString(localSourceGet(hint, "state")) != "active" {
+			continue
+		}
+		text := localSourceGet(hint, "text")
+		if text.Type != gjson.String {
+			c.unresolved = true
+			continue
+		}
+		value := localSourceString(text)
+		if utf8.RuneCountInString(value) > maxLocalRuleActiveHintRunes {
+			c.limited = true
+			return
+		}
+		c.add(localRuleToolActiveHintsScope, messageIndex, value)
+		if c.limited {
+			return
+		}
+	}
+}
+
+func (c *localRuleSourceCollector) activeHintUnambiguous(value gjson.Result, depth int) bool {
+	if !c.visit(depth) {
+		return false
+	}
+	if !value.IsObject() && !value.IsArray() {
+		return true
+	}
+	seen := map[string]bool{}
+	valid := true
+	value.ForEach(func(key, child gjson.Result) bool {
+		if value.IsObject() {
+			name := key.String()
+			if seen[name] {
+				valid = false
+				return false
+			}
+			seen[name] = true
+		}
+		valid = c.activeHintUnambiguous(child, depth+1)
+		return valid
+	})
+	return valid
 }
 func (c *localRuleSourceCollector) responses(input gjson.Result) {
 	if !c.wantsMessages() {
 		return
 	}
-	if c.serverContext && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results")) {
+	if c.serverContext && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results") || c.accepts(localRuleToolActiveHintsScope)) {
 		// A string input is an explicit current task too, but cannot resolve
 		// server-held history or tool/system sources selected alongside it.
 		c.unresolved = true
@@ -520,10 +813,18 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 	// References can hide any conversation item, including system/developer
 	// messages. Explicit root instructions remain definite evidence, but do
 	// not establish completeness of other selected system sources.
-	c.unresolved = c.unresolved || (lastReference >= 0 || c.serverContext) && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results") || c.wantsUsers() && current < 0)
+	c.unresolved = c.unresolved || (lastReference >= 0 || c.serverContext) && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results") || c.accepts(localRuleToolActiveHintsScope) || c.wantsUsers() && current < 0)
 	for index, item := range items {
 		if c.limited {
 			return
+		}
+		if c.scopes[localRuleStrictFingerprint] && c.accepts("current_user") && index > current {
+			// An explicit but opaque latest user task cannot borrow the
+			// identity of an earlier inspectable task. Tool output items do
+			// not satisfy localResponseUserContent and remain continuations.
+			if _, user := localResponseUserContent(item); user {
+				c.unresolved = true
+			}
 		}
 		kind := localSourceString(localSourceGet(item, "type"))
 		if localResponseNativeCall(kind) {
@@ -554,6 +855,10 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 		case "function_call_output", "custom_tool_call_output", "mcp_call_output", "mcp_tool_call_output", "tool_search_output":
 			c.fieldText("tool_results", index, item, "output")
 			c.fieldText("tool_results", index, item, "content")
+			if c.accepts(localRuleToolActiveHintsScope) {
+				c.activeHintTextSources(localSourceGet(item, "output"), index)
+				c.activeHintTextSources(localSourceGet(item, "content"), index)
+			}
 			continue
 		case "function_call", "custom_tool_call", "mcp_tool_call", "mcp_call", "mcp_approval_request", "tool_call":
 			if c.accepts("tool_names") {
@@ -579,6 +884,9 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 			}
 		case "tool", "function":
 			c.fieldText("tool_results", index, item, "content")
+			if c.accepts(localRuleToolActiveHintsScope) {
+				c.activeHintTextSources(localSourceGet(item, "content"), index)
+			}
 		case "assistant":
 			c.assistantToolNames(item, index)
 		}
@@ -621,6 +929,19 @@ func localResponseNativeOutput(kind string) bool {
 }
 
 func (c *localRuleSourceCollector) nativeToolResults(item gjson.Result, index int) {
+	if c.accepts(localRuleToolActiveHintsScope) {
+		for _, field := range []string{"output", "outputs", "results"} {
+			value := localSourceGet(item, field)
+			if value.IsArray() {
+				localSourceEach(value, func(child gjson.Result) bool {
+					c.activeHintTextSources(child, index)
+					return !c.limited
+				})
+			} else {
+				c.activeHintTextSources(value, index)
+			}
+		}
+	}
 	if !c.accepts("tool_results") {
 		return
 	}
@@ -694,10 +1015,10 @@ func (c *localRuleSourceCollector) toolNames(value gjson.Result, index, depth in
 func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 	c.fieldText("system", -1, root, "systemInstruction.parts")
 	c.fieldText("system", -1, root, "system_instruction.parts")
-	if c.serverContext && (c.accepts("system") || c.accepts("user_history") || c.accepts("tool_names") || c.accepts("tool_results")) {
+	if c.serverContext && (c.accepts("system") || c.accepts("user_history") || c.accepts("tool_names") || c.accepts("tool_results") || c.accepts(localRuleToolActiveHintsScope)) {
 		c.unresolved = true
 	}
-	if !c.wantsUsers() && !c.accepts("tool_results") && !c.accepts("tool_names") {
+	if !c.wantsUsers() && !c.accepts("tool_results") && !c.accepts(localRuleToolActiveHintsScope) && !c.accepts("tool_names") {
 		return
 	}
 	items := c.items(localSourceGet(root, "contents"))
@@ -726,7 +1047,7 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 			}
 		}
 	}
-	c.unresolved = c.unresolved || c.serverContext && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results") || c.wantsUsers() && current < 0)
+	c.unresolved = c.unresolved || c.serverContext && (c.accepts("user_history") || c.accepts("system") || c.accepts("tool_names") || c.accepts("tool_results") || c.accepts(localRuleToolActiveHintsScope) || c.wantsUsers() && current < 0)
 	for index, content := range items {
 		if c.limited {
 			return
@@ -734,9 +1055,37 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 		var ordinary, results strings.Builder
 		mediaTask := false
 		role, scope := localSourceRole(content), c.userScope(index, current)
+		if c.scopes[localRuleStrictFingerprint] && c.accepts("current_user") && index > current && (role == "user" || role == "") {
+			// Only an unambiguous pure function response may follow the
+			// current task without replacing it. Unknown latest parts keep
+			// task identity incomplete instead of reusing older text.
+			parts := localSourceGet(content, "parts")
+			pureToolReturn := parts.IsArray() && len(parts.Array()) > 0
+			localSourceEach(parts, func(part gjson.Result) bool {
+				if !pureToolReturn || !c.fingerprintCarrierUnique(part) {
+					pureToolReturn = false
+					return false
+				}
+				count := 0
+				part.ForEach(func(key, value gjson.Result) bool {
+					if (key.String() != "functionResponse" && key.String() != "function_response") || !value.IsObject() || !c.fingerprintCarrierUnique(value) {
+						pureToolReturn = false
+						return false
+					}
+					count++
+					return true
+				})
+				pureToolReturn = pureToolReturn && count == 1
+				return pureToolReturn
+			})
+			if !pureToolReturn {
+				c.unresolved = true
+			}
+		}
 		ordinarySelected := (role == "user" || role == "") && c.accepts(scope)
 		resultsSelected := (role == "user" || role == "") && c.accepts("tool_results")
-		if !ordinarySelected && !resultsSelected && !c.accepts("tool_names") {
+		hintsSelected := (role == "user" || role == "") && c.accepts(localRuleToolActiveHintsScope)
+		if !ordinarySelected && !resultsSelected && !hintsSelected && !c.accepts("tool_names") {
 			continue
 		}
 		localSourceEach(localSourceGet(content, "parts"), func(part gjson.Result) bool {
@@ -744,6 +1093,15 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 				return false
 			}
 			if ordinarySelected {
+				if c.scopes[localRuleStrictFingerprint] && !localSourceGet(part, "functionResponse").Exists() && !localSourceGet(part, "function_response").Exists() {
+					// Gemini text parts have no type discriminator. The same
+					// strict projection rejects added media/unknown fields and
+					// duplicate text keys rather than hashing a partial task.
+					if !c.fingerprintTextComplete(part, 0) {
+						c.unresolved = true
+						return !c.limited
+					}
+				}
 				if !localSourceGet(part, "functionResponse").Exists() && !localSourceGet(part, "function_response").Exists() {
 					c.inspectMedia(part, false)
 				}
@@ -758,6 +1116,26 @@ func (c *localRuleSourceCollector) gemini(root gjson.Result) {
 					c.inspectMedia(localSourceGet(response, "content"), true)
 					c.appendText(&results, localSourceGet(response, "content"), 0)
 					c.appendText(&results, localSourceGet(response, "text"), 0)
+				}
+			}
+			if hintsSelected {
+				if !c.fingerprintCarrierUnique(part) {
+					c.unresolved = true
+					return !c.limited
+				}
+				for _, path := range []string{"functionResponse", "function_response"} {
+					carrier := localSourceGet(part, path)
+					if carrier.Exists() && !c.fingerprintCarrierUnique(carrier) {
+						c.unresolved = true
+						return !c.limited
+					}
+				}
+				for _, path := range []string{"functionResponse.response", "function_response.response"} {
+					response := localSourceGet(part, path)
+					if response.Exists() {
+						c.activeHintTextSources(response, index)
+						c.activeHintTextSources(localSourceGet(response, "content"), index)
+					}
 				}
 			}
 			if c.accepts("tool_names") {

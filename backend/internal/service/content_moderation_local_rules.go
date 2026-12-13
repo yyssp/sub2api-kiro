@@ -2,12 +2,14 @@ package service
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -27,18 +29,21 @@ type LocalTextCondition struct {
 	CaseSensitive bool   `json:"case_sensitive"`
 }
 type LocalContentRule struct {
-	ID                    string               `json:"id"`
-	Name                  string               `json:"name"`
-	Action                string               `json:"action"`
-	Scopes                []string             `json:"scopes"`
-	Match                 string               `json:"match"`
-	Unit                  string               `json:"unit"`
-	WindowChars           int                  `json:"window_chars"`
-	Conditions            []LocalTextCondition `json:"conditions"`
-	Not                   []LocalTextCondition `json:"not"`
-	Exceptions            []LocalTextCondition `json:"exceptions"`
-	RequireCurrentUser    []LocalTextCondition `json:"require_current_user,omitempty"`
-	LatestUserHistoryOnly bool                 `json:"latest_user_history_only,omitempty"`
+	ID                       string               `json:"id"`
+	Name                     string               `json:"name"`
+	Action                   string               `json:"action"`
+	Scopes                   []string             `json:"scopes"`
+	Match                    string               `json:"match"`
+	Unit                     string               `json:"unit"`
+	WindowChars              int                  `json:"window_chars"`
+	Conditions               []LocalTextCondition `json:"conditions"`
+	Not                      []LocalTextCondition `json:"not"`
+	Exceptions               []LocalTextCondition `json:"exceptions"`
+	RequireCurrentUser       []LocalTextCondition `json:"require_current_user,omitempty"`
+	LatestUserHistoryOnly    bool                 `json:"latest_user_history_only,omitempty"`
+	SourceSHA256             string               `json:"source_sha256,omitempty"`
+	RequireCurrentUserSHA256 string               `json:"require_current_user_sha256,omitempty"`
+	FingerprintProtocol      string               `json:"fingerprint_protocol,omitempty"`
 }
 
 func decodeLocalRuleJSON(data []byte, target any) error {
@@ -139,6 +144,7 @@ type compiledLocalRule struct {
 	requireCurrentUser          []localCondition
 	latestHistoryIndex          int
 	requiredMatcher             *contentModerationKeywordMatcher
+	fingerprintGateSatisfied    bool
 }
 type localKeywordException struct {
 	keyword   string
@@ -971,15 +977,19 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 		if r.Unit != "sentence" && r.Unit != "paragraph" && r.Unit != "message" {
 			return nil, fmt.Errorf("规则 %s 匹配范围无效", r.ID)
 		}
-		if r.WindowChars < 0 || r.WindowChars > 4096 || len(r.Conditions) == 0 || len(r.Conditions) > 16 || len(r.Not) > 16 || len(r.Exceptions) > 16 || len(r.RequireCurrentUser) > 16 || len(r.Scopes) == 0 || len(r.Scopes) > 5 {
+		fingerprintRule := r.SourceSHA256 != "" || r.RequireCurrentUserSHA256 != "" || r.FingerprintProtocol != ""
+		if r.WindowChars < 0 || r.WindowChars > 4096 || !fingerprintRule && len(r.Conditions) == 0 || len(r.Conditions) > 16 || len(r.Not) > 16 || len(r.Exceptions) > 16 || len(r.RequireCurrentUser) > 16 || len(r.Scopes) == 0 || len(r.Scopes) > 6 {
 			return nil, fmt.Errorf("规则 %s 条件/范围/窗口超出上限", r.ID)
+		}
+		if fingerprintRule && (!validLocalSourceSHA256(r.SourceSHA256) || !validLocalSourceSHA256(r.RequireCurrentUserSHA256) || r.FingerprintProtocol != ContentModerationProtocolAnthropicMessages || len(r.Scopes) != 1 || r.Scopes[0] != "system" || r.Unit != "message" || r.Match != "all" || r.WindowChars != 0 || len(r.Conditions)+len(r.Not)+len(r.Exceptions)+len(r.RequireCurrentUser) != 0 || r.LatestUserHistoryOnly) {
+			return nil, fmt.Errorf("规则 %s 指纹规则须同时配置完整来源和当前用户的SHA256，并独立使用message/all匹配", r.ID)
 		}
 		if r.LatestUserHistoryOnly && (len(r.Scopes) != 1 || r.Scopes[0] != "user_history" || len(r.RequireCurrentUser) == 0) {
 			return nil, fmt.Errorf("规则 %s 最近历史限制须仅用于用户历史并配置当前用户前置条件", r.ID)
 		}
 		seen := map[string]bool{}
 		for _, scope := range r.Scopes {
-			if scope != "system" && scope != "current_user" && scope != "user_history" && scope != "tool_results" && scope != "tool_names" || seen[scope] {
+			if scope != "system" && scope != "current_user" && scope != "user_history" && scope != "tool_results" && scope != localRuleToolActiveHintsScope && scope != "tool_names" || seen[scope] {
 				return nil, fmt.Errorf("规则 %s 检测来源无效或重复", r.ID)
 			}
 			seen[scope] = true
@@ -1002,7 +1012,7 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 		if err != nil {
 			return nil, fmt.Errorf("规则 %s 当前用户前置条件: %w", r.ID, err)
 		}
-		if r.Match == "any" && r.WindowChars == 0 && len(cr.not) == 0 && len(cr.exceptions) == 0 {
+		if !fingerprintRule && r.Match == "any" && r.WindowChars == 0 && len(cr.not) == 0 && len(cr.exceptions) == 0 {
 			patterns := []string{}
 			for _, c := range cr.conditions {
 				if c.definition.Type == "word" {
@@ -1075,6 +1085,22 @@ func cloneLocalRules(rules []LocalContentRule) []LocalContentRule {
 		out[i].RequireCurrentUser = append([]LocalTextCondition(nil), out[i].RequireCurrentUser...)
 	}
 	return out
+}
+
+func validLocalSourceSHA256(value string) bool {
+	if len(value) != sha256.Size*2 {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func localSourceSHA256(text string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
 }
 func (e *localRuleEngine) enabled() bool {
 	if e == nil {
@@ -1392,6 +1418,16 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 	if !e.enabled() {
 		return result
 	}
+	rawScopeCounts := map[string]int{}
+	sourcesComplete := true
+	for _, source := range sources {
+		if source.scope == "limit_exceeded" {
+			sourcesComplete = false
+		}
+		if !source.taskBoundary && !source.decodedView && source.scope != "limit_exceeded" {
+			rawScopeCounts[source.scope]++
+		}
+	}
 	for _, src := range sources {
 		if src.scope == "limit_exceeded" {
 			if src.text == "unresolved_item_reference" {
@@ -1435,6 +1471,16 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				selected = currentUserScope && userHistoryScope
 			}
 			if !selected {
+				continue
+			}
+			if cr.definition.SourceSHA256 != "" {
+				// Fingerprints cover one complete raw extracted source. A decoded
+				// derivative or a substring can never satisfy this proof.
+				if cr.fingerprintGateSatisfied && sourcesComplete && rawScopeCounts[src.scope] == 1 && !src.decodedView && localSourceSHA256(src.text) == cr.definition.SourceSHA256 {
+					hit := localHit(cr.definition.ID, cr.definition.Name, cr.definition.Action, src, localSpan{0, len(src.text)}, index)
+					hit.Matched = "sha256:" + cr.definition.SourceSHA256
+					result.add(hit)
+				}
 				continue
 			}
 			// Source-specific finite work allowance. A complex source cannot
@@ -1505,20 +1551,59 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 	// assistant text cannot satisfy it. Existing rules without a gate keep their
 	// original extraction and evaluation paths.
 	var currentUser []localRuleSource
+	var fingerprintCurrentUser []localRuleSource
 	gateLoaded := false
+	fingerprintGateLoaded := false
 	gateFailed := false
 	for _, action := range []string{"block", "observe"} {
 		scopes := map[string]bool{}
 		selected := &localRuleEngine{requiredMatchers: e.requiredMatchers}
 		for _, rule := range e.rules {
 			if rule.definition.Action == action {
-				if len(rule.requireCurrentUser) > 0 {
-					if !gateLoaded {
+				if rule.definition.FingerprintProtocol != "" && rule.definition.FingerprintProtocol != protocol {
+					continue
+				}
+				if rule.definition.SourceSHA256 != "" {
+					// A complete, different system source cannot satisfy this
+					// paired rule. Avoid loading an unrelated current-task gate,
+					// especially when that task contains opaque references.
+					strictSources := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{rule.definition.Scopes[0]: true, localRuleStrictFingerprint: true})
+					complete, count, matching := true, 0, false
+					for _, source := range strictSources {
+						if source.scope == "limit_exceeded" {
+							complete = false
+						} else if !source.taskBoundary && !source.decodedView && source.scope == rule.definition.Scopes[0] {
+							count++
+							matching = matching || localSourceSHA256(source.text) == rule.definition.SourceSHA256
+						}
+					}
+					if complete && (count != 1 || !matching) {
+						continue
+					}
+				}
+				if len(rule.requireCurrentUser) > 0 || rule.definition.RequireCurrentUserSHA256 != "" {
+					if len(rule.requireCurrentUser) > 0 && !gateLoaded {
 						currentUser = extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{"current_user": true})
 						gateLoaded = true
 					}
 					gateBudget := maxLocalRuleScanBytes
 					matched, err := localCurrentUserGate(rule.requireCurrentUser, currentUser, &gateBudget)
+					if len(rule.requireCurrentUser) > 0 && slices.Contains(rule.definition.Scopes, localRuleToolActiveHintsScope) {
+						// This new structural scope must not borrow an older
+						// task across an opaque latest user message. Existing
+						// lexical gates preserve their deployed extraction.
+						strictTask := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{"current_user": true, localRuleStrictFingerprint: true})
+						matched, err = localCurrentUserGate(rule.requireCurrentUser, strictTask, &gateBudget)
+					}
+					if rule.definition.RequireCurrentUserSHA256 != "" {
+						if !fingerprintGateLoaded {
+							fingerprintCurrentUser = extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{"current_user": true, localRuleStrictFingerprint: true})
+							fingerprintGateLoaded = true
+						}
+						var text string
+						text, err = localCurrentUserTaskText(fingerprintCurrentUser)
+						matched = err == nil && text != "" && localSourceSHA256(text) == rule.definition.RequireCurrentUserSHA256
+					}
 					if err != nil {
 						result.Error = err.Error()
 						result.Truncated = true
@@ -1530,6 +1615,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 					if !matched {
 						continue
 					}
+					rule.fingerprintGateSatisfied = rule.definition.RequireCurrentUserSHA256 != ""
 				}
 				selected.rules = append(selected.rules, rule)
 				for _, scope := range rule.definition.Scopes {
@@ -1542,11 +1628,11 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 		}
 		// Extract scopes independently: an oversized history/system source cannot
 		// hide a separately available current task (or vice versa). Each scope
-		// retains the existing 4MiB/4096-source/depth limits; at most five scopes.
+		// retains the existing 4MiB/4096-source/depth limits; at most six scopes.
 		var sources []localRuleSource
 		unknownUsers := map[int]bool{}
 		historyComplete := true
-		for _, scope := range []string{"current_user", "system", "user_history", "tool_results", "tool_names"} {
+		for _, scope := range []string{"current_user", "system", "user_history", "tool_results", localRuleToolActiveHintsScope, "tool_names"} {
 			if scopes[scope] {
 				part := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{scope: true})
 				if scope == "user_history" {
@@ -1585,6 +1671,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 				for _, segment := range decoded {
 					view := source
 					view.text = segment.text
+					view.decodedView = true
 					view.decodeContext = context
 					view.contextStart = segment.start
 					decodedSources = append(decodedSources, view)
@@ -1613,6 +1700,28 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 				selected.rules[i].latestHistoryIndex = latestHistory
 			}
 		}
+		// Fingerprints require a stricter projection than ordinary lexical
+		// rules. Keep that extraction isolated so a document/unknown block
+		// cannot change the behavior of an existing text rule.
+		var ordinary []compiledLocalRule
+		for _, rule := range selected.rules {
+			if rule.definition.SourceSHA256 == "" {
+				ordinary = append(ordinary, rule)
+				continue
+			}
+			strictSources := extractLocalRuleSourcesForScopes(protocol, body, map[string]bool{rule.definition.Scopes[0]: true, localRuleStrictFingerprint: true})
+			fingerprintEngine := &localRuleEngine{rules: []compiledLocalRule{rule}}
+			partial := fingerprintEngine.evaluate(strictSources)
+			for _, hit := range partial.Hits {
+				result.add(hit)
+			}
+			result.Truncated = result.Truncated || partial.Truncated
+			if partial.Error != "" {
+				result.Error = partial.Error
+			}
+			gateFailed = gateFailed || partial.ScanLimited
+		}
+		selected.rules = ordinary
 		partial := selected.evaluate(sources)
 		for _, hit := range partial.Hits {
 			result.add(hit)
@@ -1638,23 +1747,10 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 // precise whole-message continuation with an anchored regex. A missing task
 // never guesses intent from quoted history or a tool continuation payload.
 func localCurrentUserGate(conditions []localCondition, sources []localRuleSource, budget *int) (bool, error) {
-	var task strings.Builder
-	for _, source := range sources {
-		if source.scope == "limit_exceeded" {
-			if source.text == "unresolved_item_reference" {
-				return false, fmt.Errorf("当前用户任务包含未解析引用")
-			}
-			return false, fmt.Errorf("当前用户前置条件输入超过处理上限")
-		}
-		if source.scope != "current_user" {
-			continue
-		}
-		if task.Len() > 0 {
-			_ = task.WriteByte('\n')
-		}
-		_, _ = task.WriteString(source.text)
+	text, err := localCurrentUserTaskText(sources)
+	if err != nil {
+		return false, err
 	}
-	text := task.String()
 	if text == "" {
 		return false, nil
 	}
@@ -1674,6 +1770,26 @@ func localCurrentUserGate(conditions []localCondition, sources []localRuleSource
 		}
 	}
 	return false, inspectionError
+}
+
+func localCurrentUserTaskText(sources []localRuleSource) (string, error) {
+	var task strings.Builder
+	for _, source := range sources {
+		if source.scope == "limit_exceeded" {
+			if source.text == "unresolved_item_reference" {
+				return "", fmt.Errorf("当前用户任务包含未解析引用")
+			}
+			return "", fmt.Errorf("当前用户前置条件输入超过处理上限")
+		}
+		if source.scope != "current_user" {
+			continue
+		}
+		if task.Len() > 0 {
+			_ = task.WriteByte('\n')
+		}
+		_, _ = task.WriteString(source.text)
+	}
+	return task.String(), nil
 }
 func (c localCondition) firstSpan(text string) ([]localSpan, error) {
 	if c.definition.Type == "word" {

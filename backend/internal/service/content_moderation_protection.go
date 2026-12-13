@@ -214,7 +214,9 @@ func moderationDecodedSegments(text string) (string, []moderationDecodedSegment,
 			}
 			run := current[i:j]
 			i = j
-			if len(run) < 32 {
+			// Short payloads occur in explicit decode requests. Inspect those
+			// without interpreting every ordinary short ASCII word as Base64.
+			if len(run) < 8 || len(run) < 32 && !moderationShortBase64Context(current, j-len(run)) {
 				continue
 			}
 			if len(run) > 256*1024 {
@@ -280,6 +282,16 @@ func moderationDecodedSegments(text string) (string, []moderationDecodedSegment,
 		}
 	}
 	return view, decodedViews, total, inspectionError
+}
+
+func moderationShortBase64Context(text string, start int) bool {
+	left := max(0, start-384)
+	for left < start && !utf8.RuneStart(text[left]) {
+		left++
+	}
+	prefix := strings.ToLower(text[left:start])
+	return strings.Contains(prefix, "base64") || strings.Contains(prefix, "解码") ||
+		strings.Contains(prefix, "decode") || strings.Contains(prefix, "decoding")
 }
 
 func moderationBase64Byte(b byte) bool {
