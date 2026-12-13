@@ -46,7 +46,22 @@ type moderationAdmissionError string
 
 func (e moderationAdmissionError) Error() string { return string(e) }
 
+// This request did not finish, but the model route and credential remain
+// usable. A per-request deadline/queue outcome must not freeze the channel.
+type moderationRequestError string
+
+func (e moderationRequestError) Error() string { return string(e) }
+
+func moderationRequestFailure(err error) bool {
+	var request moderationRequestError
+	return errors.As(err, &request) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+}
+
 func moderationFailureReason(err error) string {
+	var request moderationRequestError
+	if errors.As(err, &request) {
+		return string(request)
+	}
 	var admission moderationAdmissionError
 	if errors.As(err, &admission) {
 		return string(admission)
@@ -95,6 +110,9 @@ type moderationAdmissionController struct {
 }
 
 func moderationProviderIdentity(cfg *ContentModerationConfig) string {
+	if cfg.Engine == ContentModerationEngineQwenGuard && cfg.Protection.SharedModelBudget != "" {
+		return cfg.Engine + "\nshared:" + cfg.Protection.SharedModelBudget + "\n" + cfg.Model
+	}
 	// Keys can share an organization quota. Never assume rotating a key adds
 	// provider capacity; neither business identity nor request text belongs here.
 	return cfg.Engine + "\n" + strings.TrimRight(cfg.BaseURL, "/") + "\n" + cfg.Model

@@ -424,7 +424,7 @@ func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *Con
 }
 
 func (route *moderationRoute) coolDownIfUnavailable(ctx context.Context, err error) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || moderationRequestFailure(err) {
 		return
 	}
 	var admission moderationAdmissionError

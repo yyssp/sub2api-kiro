@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -208,6 +209,16 @@ func (s *ContentModerationService) doQwenRequest(ctx context.Context, cfg *Conte
 		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if deadline, ok := requestCtx.Deadline(); ok {
+		req.Header.Set("X-Guard-Deadline-Ms", fmt.Sprint(deadline.UnixMilli()))
+		if cfg.Engine == ContentModerationEngineQwenGuard {
+			remaining := min(int(time.Until(deadline).Milliseconds())-50, 2600)
+			if remaining < 1 {
+				return nil, 0, context.DeadlineExceeded
+			}
+			req.Header.Set("X-Envoy-Upstream-Rq-Timeout-Ms", fmt.Sprint(remaining))
+		}
+	}
 	if cfg.Engine == ContentModerationEngineBailian {
 		req.Header.Set("X-DashScope-DataInspection", `{"input":"cip"}`)
 	}
@@ -227,6 +238,12 @@ func (s *ContentModerationService) doQwenRequest(ctx context.Context, cfg *Conte
 		*httpStatus = resp.StatusCode
 	}
 	if (resp.StatusCode < 200 || resp.StatusCode >= 300) && (cfg.Engine != ContentModerationEngineBailian || resp.StatusCode != http.StatusBadRequest) {
+		if cfg.Engine == ContentModerationEngineQwenGuard && resp.StatusCode == http.StatusServiceUnavailable {
+			switch reason := resp.Header.Get("X-Guard-Failure-Reason"); reason {
+			case "audit_request_timeout", "audit_request_capacity":
+				return nil, resp.StatusCode, moderationRequestError(reason)
+			}
+		}
 		return nil, resp.StatusCode, &moderationProviderError{
 			Status: resp.StatusCode, RetryAfter: moderationRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
 		}

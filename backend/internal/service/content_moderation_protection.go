@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/qwenguardtokenizer"
 	"github.com/tidwall/gjson"
 )
 
@@ -39,6 +41,10 @@ type ContentModerationProtectionConfig struct {
 	QueueWaitMS       int                             `json:"queue_wait_ms"`
 	MinBlockScore     float64                         `json:"min_block_score"`
 	SemanticRules     []ContentModerationSemanticRule `json:"semantic_rules"`
+	SharedModelBudget string                          `json:"shared_model_budget,omitempty"`
+	ChunkTokens       int                             `json:"chunk_tokens,omitempty"`
+	MaxChunks         int                             `json:"max_chunks,omitempty"`
+	OverlapTokens     int                             `json:"overlap_tokens,omitempty"`
 }
 
 type ContentModerationSemanticRule struct {
@@ -92,6 +98,12 @@ func (p *ContentModerationProtectionConfig) normalize() {
 var moderationSemanticID = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
 
 func (p ContentModerationProtectionConfig) validate() error {
+	if p.SharedModelBudget != "" && !moderationSemanticID.MatchString(p.SharedModelBudget) {
+		return errors.New("共享审核预算标识无效")
+	}
+	if p.ChunkTokens != 0 && (p.ChunkTokens < 512 || p.ChunkTokens > qwenguardtokenizer.MaxPromptTokens || p.MaxChunks < 1 || p.MaxChunks > qwenguardtokenizer.MaxChunks || p.OverlapTokens < 0 || p.OverlapTokens > 256) {
+		return errors.New("token分块配置超出范围")
+	}
 	if math.IsNaN(p.MinBlockScore) || math.IsInf(p.MinBlockScore, 0) || p.MinBlockScore < 0.01 || p.MinBlockScore > 1 {
 		return errors.New("语义拦截分数下限须为0.01至1")
 	}
@@ -158,7 +170,7 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 
 func (s *ContentModerationService) buildProtectionFailureLog(input ContentModerationCheckInput, cfg *ContentModerationConfig, reason string) *ContentModerationLog {
 	log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, "", nil, nil, reason)
-	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg), FailureReason: reason, FailureDisposition: "allowed"}
+	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg), FailureReason: reason, FailureDisposition: "allowed", InspectionComplete: false, FinalAssessment: "incomplete"}
 	return log
 }
 
@@ -519,6 +531,17 @@ func moderationChunks(text string, size int) ([]string, error) {
 
 func moderationProtectionVersion(cfg *ContentModerationConfig) string {
 	data, _ := json.Marshal(cfg)
+	// A rule edit invalidates safe cache entries even when a channel URL stays the same.
+	if path := os.Getenv("GUARD_RULE_EPOCH_FILE"); path != "" {
+		epoch, err := os.ReadFile(path)
+		if err != nil {
+			return "unavailable-" + fmt.Sprint(time.Now().UnixNano())
+		}
+		data = append(data, epoch...)
+	}
+	if cfg.Protection.ChunkTokens > 0 {
+		data = append(data, []byte(qwenguardtokenizer.Revision)...)
+	}
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
 }
@@ -669,6 +692,11 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 	if !protectedModerationEnabled(cfg) {
 		return s.callModeration(ctx, cfg, content.ModerationInput(), track)
 	}
+	ctx, cancelBudget := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
+	defer cancelBudget()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if cfg.moderationRoutingEnabled() {
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
 		defer cancel()
@@ -678,7 +706,13 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 	}
 	key := moderationProtectionKey(input, cfg, content)
 	result, hit, err := s.protectionCache.evaluate(ctx, key, cfg.Protection, func() (*moderationAPIResult, error) {
-		chunks, err := moderationChunks(content.Text, cfg.Protection.ChunkRunes)
+		var chunks []string
+		var err error
+		if cfg.Engine == ContentModerationEngineQwenGuard && cfg.Protection.ChunkTokens > 0 {
+			chunks, err = qwenguardtokenizer.Split(ctx, content.Text, cfg.Protection.ChunkTokens, cfg.Protection.MaxChunks, cfg.Protection.OverlapTokens)
+		} else {
+			chunks, err = moderationChunks(content.Text, cfg.Protection.ChunkRunes)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -689,6 +723,9 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 		// own evaluation instead of silently sampling or rejecting two screenshots.
 		total := max(len(chunks), len(content.Images))
 		for index := 0; index < total; index++ {
+			if err := deadline.Err(); err != nil {
+				return nil, err
+			}
 			text := ""
 			if index < len(chunks) {
 				text = chunks[index]
@@ -725,10 +762,22 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 			}
 			combined.EngineMeta.InspectedChunks = index + 1
 			combined.EngineMeta.TotalChunks = total
+			combined.EngineMeta.InspectionComplete = index+1 == total
+			combined.EngineMeta.FinalAssessment = "complete"
+			if !combined.EngineMeta.InspectionComplete {
+				combined.EngineMeta.FinalAssessment = "partial"
+			}
 			if flagged, _, _ := protectedModerationResult(cfg, combined); flagged &&
 				(cfg.Engine != ContentModerationEngineAliyun || combined.requireBlock) {
+				combined.EngineMeta.FinalAssessment = "blocked_early"
 				break
 			}
+		}
+		if err := deadline.Err(); err != nil {
+			return nil, err
+		}
+		if flagged, _, _ := protectedModerationResult(cfg, combined); !flagged && combined.EngineMeta != nil && !combined.EngineMeta.InspectionComplete {
+			return nil, errors.New("inspection_incomplete")
 		}
 		return combined, nil
 	})

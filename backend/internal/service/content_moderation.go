@@ -1113,6 +1113,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	}()
 	cfg := runtimeSnapshot.config
+	if protectedModerationEnabled(cfg) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
+		defer cancel()
+	}
 	inGroupScope := cfg.includesGroup(input.GroupID)
 	inModelScope := cfg.includesModel(input.Model)
 	slog.Debug("content_moderation.config_loaded",
@@ -2495,8 +2500,15 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 		if trackLoad {
 			s.finishModerationAPIKeyCall(key, latency, false, keyScope)
 		}
-		s.markAPIKeyError(key, moderationFailureReason(err), latency, httpStatus, keyScope)
+		keyStatus := httpStatus
+		if moderationRequestFailure(err) {
+			keyStatus = 0
+		}
+		s.markAPIKeyError(key, moderationFailureReason(err), latency, keyStatus, keyScope)
 		lastErr = err
+		if moderationRequestFailure(err) {
+			return nil, err
+		}
 		if (protectedModerationEnabled(cfg) || cfg.moderationChannelID != "") && (httpStatus == http.StatusTooManyRequests || httpStatus == 529) {
 			if protectedModerationEnabled(cfg) {
 				s.pauseModerationProvider(cfg, err)

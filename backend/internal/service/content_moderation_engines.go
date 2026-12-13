@@ -72,6 +72,8 @@ type ContentModerationEngineMeta struct {
 	InputRunes          int                             `json:"input_runes,omitempty"`
 	InspectedChunks     int                             `json:"inspected_chunks,omitempty"`
 	TotalChunks         int                             `json:"total_chunks,omitempty"`
+	InspectionComplete  bool                            `json:"inspection_complete"`
+	FinalAssessment     string                          `json:"final_assessment,omitempty"`
 	DecodedSegments     int                             `json:"decoded_segments,omitempty"`
 	CacheHit            bool                            `json:"cache_hit,omitempty"`
 	PolicyVersion       string                          `json:"policy_version,omitempty"`

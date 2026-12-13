@@ -1,0 +1,14 @@
+[
+  {
+    "file": "tokenizer.json",
+    "revision": "6ec42827da0c1ff11e7a49dc269d2e810d27e108",
+    "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "bytes": 11422654
+  },
+  {
+    "file": "tokenizer_config.json",
+    "revision": "6ec42827da0c1ff11e7a49dc269d2e810d27e108",
+    "sha256": "934e187433b06c5d28519e0347dd293084cf28621f00a86ae7e24e42f8b53e81",
+    "bytes": 9601
+  }
+]
