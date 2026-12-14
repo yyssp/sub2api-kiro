@@ -392,6 +392,65 @@ func TestContentModerationRoutingSavePreservesChannelKeysAndMasksThem(t *testing
 	require.Equal(t, []string{"qwen-secret"}, stored.Routing.Channels[0].Profile.APIKeys)
 }
 
+func TestContentModerationRoutingMigratesBuiltinEngineIntoPeerChannelProfile(t *testing.T) {
+	cfg := defaultContentModerationConfig()
+	cfg.APIKeys = []string{"legacy-openai-secret"}
+	service := &ContentModerationService{}
+	err := service.updateModerationRouting(context.Background(), cfg, UpdateContentModerationRoutingInput{
+		Enabled: true,
+		Channels: []UpdateContentModerationChannelInput{{
+			ContentModerationChannelSettings: ContentModerationChannelSettings{
+				ID: ContentModerationEngineOpenAI, Name: "OpenAI", Engine: ContentModerationEngineOpenAI,
+				Enabled: true, Priority: 1, Weight: 100,
+			},
+			BaseURL: cfg.BaseURL, Model: cfg.Model, TimeoutMS: cfg.TimeoutMS,
+		}},
+	})
+	require.NoError(t, err)
+	require.Len(t, cfg.Routing.Channels, 1)
+	require.NotNil(t, cfg.Routing.Channels[0].Profile)
+	require.Equal(t, []string{"legacy-openai-secret"}, cfg.Routing.Channels[0].Profile.APIKeys)
+	require.Equal(t, cfg.BaseURL, cfg.Routing.Channels[0].Profile.BaseURL)
+	require.Equal(t, cfg.Model, cfg.Routing.Channels[0].Profile.Model)
+
+	channelConfig := cfg.moderationChannelConfig(cfg.Routing.Channels[0])
+	require.Equal(t, ContentModerationEngineOpenAI, channelConfig.Engine)
+	require.Equal(t, []string{"legacy-openai-secret"}, channelConfig.apiKeys())
+}
+
+func TestContentModerationRoutingKeylessAvailabilityMatchesKeySelection(t *testing.T) {
+	service := &ContentModerationService{}
+	cfg := defaultContentModerationConfig()
+	cfg.Engine, cfg.moderationChannelID = ContentModerationEngineQwenGuard, "self-hosted"
+	cfg.APIKeys = nil
+	require.True(t, service.moderationChannelHasKey(cfg))
+	key, available := service.nextUsableAPIKey(cfg)
+	require.True(t, available)
+	require.Empty(t, key)
+
+	cfg.APIKeys = []string{"configured-key"}
+	service.markAPIKeyError("configured-key", "authentication failed", 0, http.StatusUnauthorized, cfg.moderationKeyScope())
+	require.False(t, service.moderationChannelHasKey(cfg))
+	_, available = service.nextUsableAPIKey(cfg)
+	require.False(t, available, "configured frozen credentials must not fall back to anonymous access")
+}
+
+func TestContentModerationRoutingBuiltinCredentialsAreChannelScoped(t *testing.T) {
+	service := &ContentModerationService{}
+	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe} {
+		t.Run(engine, func(t *testing.T) {
+			cfg := defaultContentModerationConfig()
+			cfg.Engine, cfg.APIKeys = engine, []string{"shared-key"}
+			channel := *cfg
+			channel.moderationChannelID = engine
+			require.Equal(t, "channel:"+engine, channel.moderationKeyScope())
+			service.markAPIKeyError("shared-key", "authentication failed", 0, http.StatusUnauthorized, channel.moderationKeyScope())
+			require.False(t, service.moderationChannelHasKey(&channel))
+			require.True(t, service.moderationChannelHasKey(cfg), "channel health must be isolated from the direct configuration")
+		})
+	}
+}
+
 func testModerationRoute(id, engine string, priority, weight int, limit int64, key string) *moderationRoute {
 	profile := moderationEngineDefaults(engine)
 	profile.APIKeys = []string{key}

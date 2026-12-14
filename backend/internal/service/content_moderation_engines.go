@@ -99,23 +99,14 @@ func validModerationEngine(engine string) bool {
 }
 
 func moderationEngineDefaults(engine string) *ContentModerationEngineConfig {
-	p := &ContentModerationEngineConfig{BaseURL: defaultContentModerationBaseURL, Model: defaultContentModerationModel, TimeoutMS: 3000, RetryCount: 2, Thresholds: ContentModerationDefaultThresholds()}
-	if engine == ContentModerationEngineTypeSafe {
-		p.BaseURL, p.Model = "https://api.typesafe.ai", "jev-latest"
+	adapter, ok := contentModerationProviderAdapters[moderationEngine(engine)]
+	if !ok {
+		adapter = contentModerationProviderAdapters[ContentModerationEngineOpenAI]
 	}
-	if engine == ContentModerationEngineQwen {
-		p.BaseURL, p.Model = "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"
+	return &ContentModerationEngineConfig{
+		BaseURL: adapter.defaultBaseURL, Model: adapter.defaultModel, TimeoutMS: 3000,
+		RetryCount: adapter.defaultRetryCount, Thresholds: ContentModerationDefaultThresholds(),
 	}
-	if engine == ContentModerationEngineQwenGuard {
-		p.BaseURL, p.Model = "http://localhost:8000/v1", "Qwen/Qwen3Guard-Gen-4B"
-	}
-	if engine == ContentModerationEngineBailian {
-		p.BaseURL, p.Model, p.RetryCount = "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus", 0
-	}
-	if engine == ContentModerationEngineAliyun {
-		p.BaseURL, p.Model, p.RetryCount = "https://green-cip.cn-beijing.aliyuncs.com", "query_security_check_pro", 0
-	}
-	return p
 }
 
 func (cfg *ContentModerationConfig) engineProfile(engine string) *ContentModerationEngineConfig {

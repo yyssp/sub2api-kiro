@@ -160,6 +160,23 @@ const BaseDialogStub = defineComponent({
   },
   template: '<div v-if="show"><slot /><slot name="footer" /></div>',
 })
+const SelectControlStub = defineComponent({
+  props: {
+    modelValue: { type: [String, Number, Boolean, null], default: null },
+    options: { type: Array, default: () => [] },
+    disabled: { type: Boolean, default: false },
+  },
+  emits: ['update:modelValue'],
+  setup(props, { emit }) {
+    return () => h('select', {
+      value: props.modelValue ?? '',
+      disabled: props.disabled,
+      onChange: (event: Event) => emit('update:modelValue', (event.target as HTMLSelectElement).value),
+    }, (props.options as Array<{ value: string | number | boolean | null; label: string }>).map(option =>
+      h('option', { value: option.value }, option.label),
+    ))
+  },
+})
 const ModelWhitelistSelectorStub = defineComponent({
   props: {
     modelValue: {
@@ -252,7 +269,11 @@ describe('admin RiskControlView', () => {
     })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.basic').trigger('click')
     expect(wrapper.get('[data-test="reroute-group"]').findAll('option').map(option => option.text())).toEqual(['Destination'])
+    expect(wrapper.text()).not.toContain('admin.riskControl.hitRetentionDays')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.retention').trigger('click')
+    expect(wrapper.text()).toContain('admin.riskControl.hitRetentionDays')
     await findButtonByText(wrapper, 'admin.riskControl.tabs.scope').trigger('click')
     expect(findButtonByText(wrapper, 'admin.riskControl.allGroups').attributes()).toHaveProperty('disabled')
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
@@ -277,7 +298,7 @@ describe('admin RiskControlView', () => {
     const otherEngine = activeEngine === 'openai' ? 'typesafe' : 'openai'
     getConfig.mockResolvedValue({ ...profiles[activeEngine], engine_configs: profiles })
     getStatus.mockResolvedValue({ ...runtimeStatus(), engine: activeEngine, api_key_statuses: profiles[activeEngine].api_key_statuses })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: SelectControlStub, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
     const engine = () => wrapper.findComponent('[data-test="audit-engine-select"]')
@@ -312,7 +333,7 @@ describe('admin RiskControlView', () => {
       created_at: '2026-11-27T00:00:00Z',
     }
     listLogs.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: SelectControlStub, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
 
     const badge = wrapper.findAll('span.rounded-md').find((el) => el.text() === 'admin.riskControl.action.imageSafety')
@@ -350,6 +371,7 @@ describe('admin RiskControlView', () => {
     const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
     await wrapper.get('button[title="rule audit excerpt"]').trigger('click')
+    expect(wrapper.get('[data-test="audit-stage"]').text()).toContain('admin.riskControl.auditStages.precheck')
     expect(wrapper.get('[data-test="audit-engine-meta"]').text()).toContain('admin.riskControl.localRules.engine')
     const details = wrapper.get('[data-test="audit-local-rule-hits"]')
     expect(details.findAll('[data-test="local-rule-hit"]')).toHaveLength(2)
@@ -359,6 +381,37 @@ describe('admin RiskControlView', () => {
     expect(details.text()).toContain('admin.riskControl.localRules.position')
     expect(details.text()).toContain('admin.riskControl.localRules.exempted')
     expect(details.get('[data-test="local-hits-truncated"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['keyword_block', undefined, 'precheck', 'precheckKeywordSource'],
+    ['hash_block', undefined, 'precheck', 'precheckHashSource'],
+    ['security_policy_block', undefined, 'precheck', 'precheckSecurityPolicySource'],
+    ['error', { engine: 'openai', model: '', rules_version: '', skipped_images: 0, failure_reason: 'inspection_failed', final_assessment: 'incomplete' }, 'incomplete', 'OpenAI'],
+    ['error', { engine: 'openai', model: '', rules_version: '', skipped_images: 0, failure_disposition: 'blocked' }, 'incomplete', 'OpenAI'],
+    ['block', { engine: 'qwen', model: 'qwen-max', rules_version: '', skipped_images: 0 }, 'channel', 'Qwen'],
+    ['block', undefined, 'unknown', 'unknownAuditSource'],
+    ['reroute', undefined, 'unknown', 'unknownAuditSource'],
+    ['reroute', undefined, 'precheck', 'precheckKeywordSource', 'keyword'],
+    ['reroute', undefined, 'precheck', 'precheckHashSource', 'hash'],
+    ['allow', undefined, 'unknown', 'unknownAuditSource'],
+  ] as const)('identifies audit stage and source for %s records', async (action, engineMeta, stage, source, highestCategory = '') => {
+    const excerpt = `stage-${action}-${stage}`
+    listLogs.mockResolvedValue({
+      items: [{ id: 99, action, engine_meta: engineMeta, highest_category: highestCategory, flagged: action !== 'allow', input_excerpt: excerpt, category_scores: {}, threshold_snapshot: {}, created_at: '2026-12-05T00:00:00Z' }],
+      total: 1, page: 1, page_size: 20, pages: 1,
+    })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    if (stage === 'unknown') {
+      expect(wrapper.find('[data-test="audit-stage-99"]').exists()).toBe(false)
+    } else {
+      expect(wrapper.get('[data-test="audit-stage-99"]').text()).toContain(`admin.riskControl.auditStages.${stage}`)
+    }
+    await wrapper.get(`button[title="${excerpt}"]`).trigger('click')
+    expect(wrapper.get('[data-test="audit-stage"]').text()).toContain(`admin.riskControl.auditStages.${stage}`)
+    expect(wrapper.get('[data-test="audit-engine-meta"]').text()).toContain(typeof source === 'string' && ['OpenAI', 'Qwen'].includes(source) ? source : `admin.riskControl.${source}`)
     wrapper.unmount()
   })
 
@@ -372,6 +425,20 @@ describe('admin RiskControlView', () => {
     expect(wrapper.get('[data-test="audit-key-statuses"]').text()).toContain('admin.riskControl.apiKeyHealthEmpty')
     expect(wrapper.get('[data-test="audit-key-statuses"]').text()).not.toContain('********oa01')
     expect(updateConfig).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('shows channel configuration status without exposing key values on the overview', async () => {
+    getConfig.mockResolvedValue({ ...baseConfig(), api_key_configured: true, api_key_count: 1, api_key_masked: 'sk-secret-tail', api_key_masks: ['sk-secret-tail'] })
+    getStatus.mockResolvedValue({ ...runtimeStatus(), api_key_statuses: [{ masked: 'sk-secret-tail', configured: true, status: 'ok' }] })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    const overview = wrapper.get('[data-test="moderation-channel-overview"]')
+    expect(overview.text()).toContain('admin.riskControl.channelOverviewTitle')
+    expect(overview.text()).toContain('OpenAI')
+    expect(overview.text()).not.toContain('sk-secret-tail')
+    await findButtonByText(wrapper, 'admin.riskControl.channelOverviewManage').trigger('click')
+    expect(wrapper.find('[data-test="direct-mode-config"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -435,7 +502,7 @@ describe('admin RiskControlView', () => {
     await wrapper.get('[data-test="audit-base-url"]').setValue('https://openai-edited.example')
     await findButtonByText(wrapper, 'admin.riskControl.tabs.riskThresholds').trigger('click')
     await wrapper.get('[data-test="risk-threshold-sexual"]').setValue('73')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.basic').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.providers').trigger('click')
     const engine = () => wrapper.findComponent('[data-test="audit-engine-select"]')
     engine().vm.$emit('update:modelValue', 'typesafe')
     await flushPromises()
@@ -444,7 +511,7 @@ describe('admin RiskControlView', () => {
     await findButtonByText(wrapper, 'admin.riskControl.tabs.riskThresholds').trigger('click')
     expect((wrapper.get('[data-test="risk-threshold-sexual"]').element as HTMLInputElement).value).toBe('65')
     await wrapper.get('[data-test="risk-threshold-sexual"]').setValue('91')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.basic').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.providers').trigger('click')
     engine().vm.$emit('update:modelValue', 'openai')
     await flushPromises()
     expect((wrapper.get('[data-test="audit-base-url"]').element as HTMLInputElement).value).toBe('https://openai-edited.example')
@@ -476,13 +543,16 @@ describe('admin RiskControlView', () => {
 
   it('configures and tests a weighted Qwen audit channel', async () => {
     testAPIKeys.mockResolvedValue({ items: [{ status: 'ok', configured: false }], image_count: 0 })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: SelectControlStub, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.providers').trigger('click')
     await findButtonByText(wrapper, 'admin.riskControl.addChannel').trigger('click')
 
     const channel = wrapper.find('[data-test^="moderation-channel-qwen-"]')
+    expect(channel.get('[data-test="channel-type"]').findAll('option').map(option => option.element.value)).toEqual([
+      'openai', 'typesafe', 'qwen', 'qwen_guard', 'bailian_guardrail', 'aliyun_guardrail',
+    ])
     await channel.findAll('input[type="number"]')[1].setValue('2')
     await channel.find('textarea').setValue('qwen-channel-key')
     await findButtonByText(wrapper, 'admin.riskControl.testChannel').trigger('click')
@@ -508,13 +578,13 @@ describe('admin RiskControlView', () => {
 
   it('tests a standalone guardrail with a regional preset and saves a manual endpoint', async () => {
     testAPIKeys.mockResolvedValue({ items: [{ status: 'ok' }], image_count: 0 })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: SelectControlStub, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.providers').trigger('click')
     await findButtonByText(wrapper, 'admin.riskControl.addChannel').trigger('click')
     const channel = wrapper.get('[data-test^="moderation-channel-qwen-"]')
-    await channel.get('select').setValue('aliyun_guardrail')
+    await channel.get('[data-test="channel-type"]').setValue('aliyun_guardrail')
     const region = channel.get<HTMLSelectElement>('[data-test="guardrail-region"]')
     const endpoint = channel.get<HTMLInputElement>('[data-test="channel-base-url"]')
     expect(region.element.value).toBe('https://green-cip.cn-beijing.aliyuncs.com')
@@ -558,10 +628,10 @@ describe('admin RiskControlView', () => {
         model: 'qwen-plus', proxy_id: null, timeout_ms: 3000, api_key_count: 1,
       }] },
     })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: SelectControlStub, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.providers').trigger('click')
     const region = wrapper.get<HTMLSelectElement>('[data-test="guardrail-region"]')
     expect(region.element.value).toBe(endpoint)
     expect(region.findAll('option').map(option => option.element.value)).toEqual([endpoint, ''])
@@ -579,14 +649,17 @@ describe('admin RiskControlView', () => {
     const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.routing').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.providers').trigger('click')
     await findButtonByText(wrapper, 'admin.riskControl.addExistingEngine').trigger('click')
+    const channel = wrapper.get('[data-test="moderation-channel-openai"]')
+    expect(channel.get('[data-test="channel-base-url"]').attributes()).not.toHaveProperty('disabled')
+    await channel.get('textarea').setValue('new-openai-channel-key')
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
     await flushPromises()
 
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
       routing: expect.objectContaining({
-        channels: [expect.objectContaining({ id: 'openai', engine: 'openai', base_url: 'https://api.openai.com', model: 'omni-moderation-latest' })],
+        channels: [expect.objectContaining({ id: 'openai', engine: 'openai', base_url: 'https://api.openai.com', model: 'omni-moderation-latest', api_keys: ['new-openai-channel-key'] })],
       }),
     }))
     expect(showError).not.toHaveBeenCalled()
@@ -783,33 +856,18 @@ describe('admin RiskControlView', () => {
     expect(wrapper.text()).toContain('120')
     expect(wrapper.text()).toContain('8')
     expect(wrapper.text()).toContain('86 ms')
-    expect(wrapper.text()).toContain('admin.riskControl.preBlockAPIKeyLoad')
-    expect(wrapper.text()).toContain('sk-...one')
-    expect(wrapper.text()).toContain('sk-...two')
-    expect(wrapper.text()).toContain('72')
-    expect(wrapper.text()).toContain('56')
-    expect(wrapper.text()).toContain('同步并发 2 / 可用 Key 2，累计 128 次，worker：3 / 7')
+    expect(wrapper.text()).not.toContain('admin.riskControl.preBlockAPIKeyLoad')
+    expect(wrapper.text()).not.toContain('sk-...one')
+    expect(wrapper.text()).not.toContain('sk-...two')
 
     const runtimeCards = wrapper.get('[data-test="pre-block-runtime-cards"]')
     const syncCard = wrapper.get('[data-test="pre-block-sync-card"]')
-    const apiKeyLoadCard = wrapper.get('[data-test="pre-block-api-key-load-card"]')
 
-    expect(runtimeCards.classes()).toEqual(expect.arrayContaining([
-      'grid',
-      'grid-cols-1',
-      'xl:grid-cols-[minmax(0,520px)_minmax(0,1fr)]',
-    ]))
+    expect(runtimeCards.classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-1']))
     expect(syncCard.element.parentElement).toBe(runtimeCards.element)
-    expect(apiKeyLoadCard.element.parentElement).toBe(runtimeCards.element)
     expect(syncCard.classes()).toContain('card')
-    expect(apiKeyLoadCard.classes()).toContain('card')
     expect(syncCard.get('h2').text()).toBe('admin.riskControl.preBlockSyncStatus')
     expect(syncCard.text()).toContain('admin.riskControl.preBlockSyncHint')
-    expect(apiKeyLoadCard.get('h2').text()).toBe('admin.riskControl.preBlockAPIKeyLoad')
-    expect(apiKeyLoadCard.text()).toContain('admin.riskControl.preBlockAPIKeyLoadHint')
-    expect(wrapper.get('[data-test="pre-block-api-key-load-list"]').classes()).toEqual(expect.arrayContaining([
-      'max-h-[280px]',
-      'overflow-y-auto',
-    ]))
+    expect(wrapper.find('[data-test="pre-block-api-key-load-card"]').exists()).toBe(false)
   })
 })

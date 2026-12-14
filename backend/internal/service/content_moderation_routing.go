@@ -104,8 +104,7 @@ func validateModerationChannelURL(raw string) error {
 }
 
 func validModerationChannelEngine(engine string) bool {
-	return validModerationEngine(engine) || engine == ContentModerationEngineQwen ||
-		engine == ContentModerationEngineQwenGuard || engine == ContentModerationEngineBailian || engine == ContentModerationEngineAliyun
+	return moderationProviderRegistered(engine)
 }
 
 func (s *ContentModerationService) updateModerationRouting(ctx context.Context, cfg *ContentModerationConfig, input UpdateContentModerationRoutingInput) error {
@@ -139,68 +138,71 @@ func (s *ContentModerationService) updateModerationRouting(ctx context.Context, 
 			if settings.ID != settings.Engine {
 				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_ENGINE", "内置渠道类型与 ID 不匹配")
 			}
-		} else {
-			profile := moderationEngineDefaults(settings.Engine)
-			old := previous[settings.ID]
-			if old.Profile != nil && old.Engine == settings.Engine {
-				preserved := *old.Profile
-				preserved.APIKeys = append([]string(nil), old.Profile.APIKeys...)
-				preserved.Thresholds = cloneFloatMap(old.Profile.Thresholds)
-				preserved.ProxyID = cloneInt64Ptr(old.Profile.ProxyID)
-				profile = &preserved
-			}
-			if strings.TrimSpace(item.BaseURL) != "" {
-				profile.BaseURL = strings.TrimSpace(item.BaseURL)
-			}
-			if strings.TrimSpace(item.Model) != "" {
-				profile.Model = strings.TrimSpace(item.Model)
-			}
-			if err := validateModerationChannelURL(profile.BaseURL); err != nil {
+		}
+		profile := moderationEngineDefaults(settings.Engine)
+		old := previous[settings.ID]
+		if old.Profile != nil && old.Engine == settings.Engine {
+			preserved := *old.Profile
+			preserved.APIKeys = append([]string(nil), old.Profile.APIKeys...)
+			preserved.Thresholds = cloneFloatMap(old.Profile.Thresholds)
+			preserved.ProxyID = cloneInt64Ptr(old.Profile.ProxyID)
+			profile = &preserved
+		} else if validModerationEngine(settings.ID) && settings.ID == settings.Engine {
+			// Migrate legacy built-in channels from the shared direct profile into
+			// the same per-channel profile used by every other provider.
+			profile = cfg.engineProfile(settings.Engine)
+		}
+		if strings.TrimSpace(item.BaseURL) != "" {
+			profile.BaseURL = strings.TrimSpace(item.BaseURL)
+		}
+		if strings.TrimSpace(item.Model) != "" {
+			profile.Model = strings.TrimSpace(item.Model)
+		}
+		if err := validateModerationChannelURL(profile.BaseURL); err != nil {
+			return err
+		}
+		if profile.Model == "" {
+			return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_MODEL", "请填写审核模型")
+		}
+		if settings.Engine == ContentModerationEngineAliyun {
+			if err := validateAliyunGuardrailEndpoint(profile.BaseURL); err != nil {
 				return err
 			}
-			if profile.Model == "" {
-				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_MODEL", "请填写审核模型")
+			if !aliyunGuardrailServiceSupported(profile.Model) {
+				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_MODEL", "请选择支持的审核服务")
 			}
-			if settings.Engine == ContentModerationEngineAliyun {
-				if err := validateAliyunGuardrailEndpoint(profile.BaseURL); err != nil {
-					return err
-				}
-				if !aliyunGuardrailServiceSupported(profile.Model) {
-					return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_MODEL", "请选择支持的审核服务")
-				}
-				if item.APIKeys != nil {
-					return infraerrors.BadRequest("INVALID_MODERATION_CREDENTIALS", "请使用访问密钥字段配置此审核渠道")
-				}
-				key, err := aliyunGuardrailKey(item.AccessKeyID, item.AccessKeySecret)
-				if err != nil {
-					return err
-				}
-				if key != "" {
-					profile.APIKeys = []string{key}
-				}
+			if item.APIKeys != nil {
+				return infraerrors.BadRequest("INVALID_MODERATION_CREDENTIALS", "请使用访问密钥字段配置此审核渠道")
 			}
-			if item.TimeoutMS == 0 {
-				item.TimeoutMS = profile.TimeoutMS
+			key, err := aliyunGuardrailKey(item.AccessKeyID, item.AccessKeySecret)
+			if err != nil {
+				return err
 			}
-			if item.TimeoutMS < 1 || item.TimeoutMS > maxContentModerationTimeoutMS {
-				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_TIMEOUT", "审核渠道超时须在 1–30000 毫秒之间")
+			if key != "" {
+				profile.APIKeys = []string{key}
 			}
-			profile.TimeoutMS = item.TimeoutMS
-			if item.ProxyID != nil && *item.ProxyID > 0 {
-				if _, err := s.resolveModerationProxyURL(ctx, *item.ProxyID); err != nil {
-					return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_PROXY", "审核渠道代理不可用")
-				}
-				profile.ProxyID = cloneInt64Ptr(item.ProxyID)
-			} else if item.ProxyID != nil {
-				profile.ProxyID = nil
-			}
-			if item.ClearAPIKey {
-				profile.APIKeys = []string{}
-			} else if item.APIKeys != nil {
-				profile.APIKeys = normalizeModerationAPIKeys(*item.APIKeys)
-			}
-			channel.Profile = profile
 		}
+		if item.TimeoutMS == 0 {
+			item.TimeoutMS = profile.TimeoutMS
+		}
+		if item.TimeoutMS < 1 || item.TimeoutMS > maxContentModerationTimeoutMS {
+			return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_TIMEOUT", "审核渠道超时须在 1–30000 毫秒之间")
+		}
+		profile.TimeoutMS = item.TimeoutMS
+		if item.ProxyID != nil && *item.ProxyID > 0 {
+			if _, err := s.resolveModerationProxyURL(ctx, *item.ProxyID); err != nil {
+				return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_PROXY", "审核渠道代理不可用")
+			}
+			profile.ProxyID = cloneInt64Ptr(item.ProxyID)
+		} else if item.ProxyID != nil {
+			profile.ProxyID = nil
+		}
+		if item.ClearAPIKey {
+			profile.APIKeys = []string{}
+		} else if item.APIKeys != nil {
+			profile.APIKeys = normalizeModerationAPIKeys(*item.APIKeys)
+		}
+		channel.Profile = profile
 		routing.Channels = append(routing.Channels, channel)
 		hasEnabled = hasEnabled || settings.Enabled
 	}
@@ -229,7 +231,7 @@ func (cfg *ContentModerationConfig) moderationChannelConfig(channel ContentModer
 }
 
 func (cfg *ContentModerationConfig) moderationKeyScope() string {
-	if cfg.moderationChannelID == "" || validModerationEngine(cfg.moderationChannelID) {
+	if cfg.moderationChannelID == "" {
 		return cfg.Engine
 	}
 	return "channel:" + cfg.moderationChannelID
@@ -327,12 +329,17 @@ func (s *ContentModerationService) moderationRoutingStatus(cfg *ContentModeratio
 }
 
 func (s *ContentModerationService) moderationChannelHasKey(cfg *ContentModerationConfig) bool {
+	if cfg == nil {
+		return false
+	}
 	keys := cfg.apiKeys()
-	return (len(keys) == 0 && cfg.Engine == ContentModerationEngineQwenGuard) || s.preBlockAPIKeyAvailableCount(keys, cfg.moderationKeyScope()) > 0
+	if len(keys) == 0 && !moderationProviderRequiresAPIKey(cfg.Engine) {
+		return true
+	}
+	return s.preBlockAPIKeyAvailableCount(keys, cfg.moderationKeyScope()) > 0
 }
 
 func (s *ContentModerationService) selectModerationRoute(routes []*moderationRoute, images []string) *moderationRoute {
-	aliyunImages := slices.IndexFunc(images, func(image string) bool { return !aliyunGuardrailImageURL(image) }) < 0
 	now := time.Now().UnixNano()
 	for len(routes) > 0 {
 		priority := routes[0].Priority
@@ -341,9 +348,7 @@ func (s *ContentModerationService) selectModerationRoute(routes []*moderationRou
 		for len(routes) > 0 && routes[0].Priority == priority {
 			route := routes[0]
 			routes = routes[1:]
-			canAuditImages := route.Engine == ContentModerationEngineOpenAI ||
-				(route.Engine == ContentModerationEngineAliyun && route.config.Model == aliyunGuardrailImageService && aliyunImages)
-			if len(images) > 0 && !canAuditImages || route.state.cooldownUntil.Load() > now ||
+			if !moderationProviderSupportsImages(route.config, images) || route.state.cooldownUntil.Load() > now ||
 				(route.MaxConcurrency > 0 && route.state.active.Load() >= route.MaxConcurrency) || !s.moderationChannelHasKey(route.config) {
 				continue
 			}

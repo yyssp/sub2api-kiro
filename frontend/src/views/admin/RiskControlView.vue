@@ -34,7 +34,35 @@
           {{ t('admin.riskControl.engineUnavailable') }}
         </p>
 
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div class="card p-4" data-test="moderation-channel-overview">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.channelOverviewTitle') }}</h2>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.routingEnabled') }}: {{ routingEnabled ? t('admin.riskControl.overview.enabled') : t('admin.riskControl.overview.disabled') }}</p>
+            </div>
+            <button type="button" class="btn btn-secondary text-sm" @click="openProviderSettings">
+              {{ t('admin.riskControl.channelOverviewManage') }}
+            </button>
+          </div>
+          <div v-if="routingEnabled && routingChannels.length > 0" class="mt-3 flex flex-wrap gap-2">
+            <span v-for="channel in routingChannels" :key="channel.id" class="inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1.5 text-xs dark:bg-dark-700">
+              <span class="font-medium text-gray-800 dark:text-gray-100">{{ channel.name || engineLabel(channel.engine) }}</span>
+              <span class="text-gray-500 dark:text-gray-400">{{ engineLabel(channel.engine) }}</span>
+              <span :class="channel.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500 dark:text-gray-400'">
+                {{ channel.enabled ? t('admin.riskControl.channelEnabled') : t('admin.riskControl.overview.disabled') }}
+              </span>
+              <span v-if="channel.enabled" :class="channelRuntimeStatus(channel.id)?.available ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'">
+                {{ channelRuntimeStatus(channel.id)?.available ? t('admin.riskControl.channelAvailable') : t('admin.riskControl.channelUnavailable') }}
+              </span>
+            </span>
+          </div>
+          <p v-else-if="routingEnabled" class="mt-3 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.channelOverviewEmpty') }}</p>
+          <p v-else class="mt-3 text-sm text-gray-700 dark:text-gray-200">
+            {{ engineLabel(configForm.engine) }} · {{ configForm.api_key_configured ? t('admin.riskControl.apiKeyCount', { count: configForm.api_key_count }) : t('admin.riskControl.notConfigured') }}
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           <div
             v-for="item in overviewItems"
             :key="item.key"
@@ -67,7 +95,7 @@
         <div
           v-if="showPreBlockRuntimeCard"
           data-test="pre-block-runtime-cards"
-          class="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,520px)_minmax(0,1fr)]"
+          class="grid grid-cols-1 gap-6"
         >
           <div data-test="pre-block-sync-card" class="card">
             <div class="flex flex-col gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700 lg:flex-row lg:items-center lg:justify-between">
@@ -96,70 +124,6 @@
             </div>
           </div>
 
-          <div data-test="pre-block-api-key-load-card" class="card">
-            <div class="flex flex-col gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.preBlockAPIKeyLoad') }}</h2>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  {{ t('admin.riskControl.preBlockAPIKeyLoadHint') }}
-                </p>
-              </div>
-              <span class="inline-flex w-fit items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-dark-700 dark:text-gray-300">
-                {{ preBlockAPIKeyLoadSummaryText }}
-              </span>
-            </div>
-
-            <div class="p-6">
-              <div
-                v-if="preBlockAPIKeyLoads.length > 0"
-                data-test="pre-block-api-key-load-list"
-                class="max-h-[280px] space-y-3 overflow-y-auto pr-1"
-              >
-                <div
-                  v-for="item in preBlockAPIKeyLoads"
-                  :key="item.key_hash || item.index"
-                  class="rounded-lg bg-gray-50 p-3 dark:bg-dark-700/50"
-                >
-                  <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div class="min-w-0">
-                      <div class="flex min-w-0 items-center gap-2">
-                        <span class="font-mono text-sm font-semibold text-gray-900 dark:text-white">#{{ item.index + 1 }}</span>
-                        <span class="truncate font-mono text-sm text-gray-700 dark:text-gray-200">{{ item.masked || '-' }}</span>
-                        <span class="h-2 w-2 flex-shrink-0 rounded-full" :class="apiKeyStatusDotClass(item.status)"></span>
-                      </div>
-                      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        {{ t('admin.riskControl.preBlockAPIKeyTotals', { total: formatNumber(item.total), success: formatNumber(item.success), errors: formatNumber(item.errors) }) }}
-                      </p>
-                    </div>
-                    <div class="grid grid-cols-4 gap-2 text-right text-xs text-gray-500 dark:text-gray-400 sm:min-w-[280px]">
-                      <div>
-                        <p>{{ t('admin.riskControl.preBlockKeyActiveShort') }}</p>
-                        <p class="mt-1 text-sm font-semibold text-sky-700 dark:text-sky-300">{{ formatNumber(item.active) }}</p>
-                      </div>
-                      <div>
-                        <p>{{ t('admin.riskControl.preBlockKeyTotalShort') }}</p>
-                        <p class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">{{ formatNumber(item.total) }}</p>
-                      </div>
-                      <div>
-                        <p>{{ t('admin.riskControl.preBlockKeyAvgShort') }}</p>
-                        <p class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">{{ formatNumber(item.avg_latency_ms) }} ms</p>
-                      </div>
-                      <div>
-                        <p>{{ t('admin.riskControl.preBlockKeyLastShort') }}</p>
-                        <p class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">{{ formatNumber(item.last_latency_ms) }} ms</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-white dark:bg-dark-900">
-                    <div class="h-full rounded-full bg-sky-500" :style="{ width: preBlockAPIKeyLoadWidth(item.total) }"></div>
-                  </div>
-                </div>
-              </div>
-              <p v-else class="rounded-lg bg-gray-50 p-4 text-sm text-gray-500 dark:bg-dark-700/50 dark:text-gray-400">
-                {{ t('admin.riskControl.preBlockAPIKeyLoadEmpty') }}
-              </p>
-            </div>
-          </div>
         </div>
 
         <div v-if="showWorkerRuntimeCard" class="card">
@@ -324,6 +288,14 @@
                       <span :data-test="`result-badge-${row.id}`" class="inline-flex rounded-md px-2 py-1 text-xs font-medium" :class="resultBadgeClass(row)">
                         {{ resultLabel(row) }}
                       </span>
+                      <span
+                        v-if="auditStage(row) !== 'unknown'"
+                        class="mt-1 block text-xs font-medium"
+                        :class="auditStage(row) === 'precheck' ? 'text-amber-700 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300'"
+                        :data-test="`audit-stage-${row.id}`"
+                      >
+                        {{ t(`admin.riskControl.auditStages.${auditStage(row)}`) }}
+                      </span>
                     </td>
                     <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700 dark:text-gray-300">
                       <div>{{ row.highest_category || '-' }}</div>
@@ -417,6 +389,24 @@
                 <Select v-model="configForm.reroute_group_id" :options="rerouteGroupOptions" data-test="reroute-group" clearable />
                 <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.rerouteGroupHint') }}</p>
               </div>
+            </div>
+          </div>
+
+          <div v-else-if="activeSettingsTab === 'providers'" class="space-y-5">
+            <div class="rounded-lg border border-gray-100 p-4 dark:border-dark-700">
+              <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.routingTitle') }}</h3>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.providerSettingsHint') }}</p>
+                </div>
+                <label class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+                  <Toggle v-model="routingEnabled" data-test="routing-enabled" />
+                  {{ t('admin.riskControl.routingEnabled') }}
+                </label>
+              </div>
+            </div>
+              <p v-if="directModeEnabled" class="mb-4 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.directModeHint') }}</p>
+              <div v-if="directModeEnabled" data-test="direct-mode-config" class="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <div>
                 <label class="input-label">{{ t('admin.riskControl.engine') }}</label>
                 <Select data-test="audit-engine-select" :model-value="configForm.engine" :options="engineOptions" :disabled="apiKeyTesting || saving" @update:model-value="switchEngine" />
@@ -456,7 +446,7 @@
 
             <ModerationProtectionFields v-model="configForm.protection" :engine="configForm.engine" />
 
-            <div class="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-800">
+            <div v-if="directModeEnabled" class="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-800">
               <div class="flex flex-col gap-4 border-b border-gray-100 bg-gray-50 px-4 py-4 dark:border-dark-700 dark:bg-dark-800/60 lg:flex-row lg:items-center lg:justify-between">
                 <div class="flex items-start gap-3">
                   <span class="mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
@@ -729,15 +719,11 @@
             </div>
           </div>
 
-          <div v-else-if="activeSettingsTab === 'routing'" class="space-y-5">
+          <div v-if="activeSettingsTab === 'providers'" class="space-y-5">
             <div class="flex flex-col gap-4 rounded-lg border border-gray-100 p-4 dark:border-dark-700 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.routingTitle') }}</h3>
+                <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.channelListTitle') }}</h3>
                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.routingHint') }}</p>
-              </div>
-              <div class="flex items-center gap-3">
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ t('admin.riskControl.routingEnabled') }}</span>
-                <Toggle v-model="routingEnabled" />
               </div>
             </div>
 
@@ -771,14 +757,12 @@
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.channelType') }}</label>
-                  <select :value="channel.engine" class="input" :disabled="isExistingEngineChannel(channel)" @change="setRoutingChannelEngine(channel, $event)">
-                    <option value="openai">OpenAI Moderations</option>
-                    <option value="typesafe">TypeSafe / Jev</option>
-                    <option value="qwen">Qwen Max / DashScope</option>
-                    <option value="qwen_guard">Qwen3Guard</option>
-                    <option value="bailian_guardrail">{{ t('admin.riskControl.bailianGuardrail') }}</option>
-                    <option value="aliyun_guardrail">{{ t('admin.riskControl.aliyunGuardrail') }}</option>
-                  </select>
+                  <Select
+                    :model-value="channel.engine"
+                    :options="moderationChannelEngineOptions"
+                    data-test="channel-type"
+                    @update:model-value="setRoutingChannelEngine(channel, $event)"
+                  />
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.channelPriority') }}</label>
@@ -791,35 +775,25 @@
                 <div class="md:col-span-2">
                   <div v-if="guardrailEndpointPresets[channel.engine]" class="mb-3">
                     <label class="input-label" :for="`${channel.id}-region`">{{ t('admin.riskControl.guardrailRegion') }}</label>
-                    <select
-                      :id="`${channel.id}-region`"
-                      :value="guardrailPresetURL(channel)"
-                      class="input"
+                    <Select
+                      :model-value="guardrailPresetURL(channel)"
+                      :options="guardrailRegionOptions(channel)"
                       data-test="guardrail-region"
-                      @change="channel.base_url = ($event.target as HTMLSelectElement).value"
-                    >
-                      <option v-for="preset in guardrailEndpointPresets[channel.engine]" :key="preset.region" :value="preset.url">
-                        {{ t(`admin.riskControl.guardrailRegions.${preset.region}`) }}
-                      </option>
-                      <option value="">{{ t('admin.riskControl.guardrailCustomEndpoint') }}</option>
-                    </select>
+                      @update:model-value="channel.base_url = String($event ?? '')"
+                    />
                   </div>
                   <label class="input-label" :for="`${channel.id}-base-url`">{{ t('admin.riskControl.baseUrl') }}</label>
-                  <input :id="`${channel.id}-base-url`" v-model.trim="channel.base_url" type="url" class="input" :disabled="isExistingEngineChannel(channel)" data-test="channel-base-url" />
+                  <input :id="`${channel.id}-base-url`" v-model.trim="channel.base_url" type="url" class="input" data-test="channel-base-url" />
                   <p v-if="guardrailEndpointPresets[channel.engine]" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                     {{ t('admin.riskControl.guardrailEndpointHint') }}
                   </p>
                 </div>
                 <div class="md:col-span-2">
                   <label class="input-label">{{ t(channel.engine === 'aliyun_guardrail' ? 'admin.riskControl.guardrailService' : 'admin.riskControl.model') }}</label>
-                  <select v-if="channel.engine === 'aliyun_guardrail'" v-model="channel.model" class="input">
-                    <option v-for="service in aliyunGuardrailServices" :key="service" :value="service">
-                      {{ t(`admin.riskControl.guardrailServices.${service}`) }} ({{ service }})
-                    </option>
-                  </select>
-                  <input v-else v-model.trim="channel.model" type="text" class="input" :disabled="isExistingEngineChannel(channel)" />
+                  <Select v-if="channel.engine === 'aliyun_guardrail'" v-model="channel.model" :options="aliyunGuardrailServiceOptions" />
+                  <input v-else v-model.trim="channel.model" type="text" class="input" />
                 </div>
-                <div v-if="channel.id !== 'openai' && channel.id !== 'typesafe'">
+                <div>
                   <template v-if="channel.engine === 'aliyun_guardrail'">
                     <label class="input-label" :for="`${channel.id}-access-id`">AccessKey ID</label>
                     <input :id="`${channel.id}-access-id`" v-model.trim="channel.access_key_id" type="text" class="input" autocomplete="off" data-test="guardrail-access-key-id" />
@@ -837,12 +811,9 @@
                     <button type="button" class="underline" @click="channel.clear_api_key = false">{{ t('admin.riskControl.undo') }}</button>
                   </span>
                 </div>
-                <div v-else class="flex items-center text-sm text-gray-500 dark:text-gray-400">
-                  {{ t('admin.riskControl.channelUsesExistingKeys', { count: channel.api_key_count }) }}
-                </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.timeoutMs') }}</label>
-                  <input v-model.number="channel.timeout_ms" type="number" min="100" max="30000" class="input" :disabled="channel.id === 'openai' || channel.id === 'typesafe'" />
+                  <input v-model.number="channel.timeout_ms" type="number" min="100" max="30000" class="input" />
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.channelMaxConcurrency') }}</label>
@@ -850,7 +821,7 @@
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.proxy') }}</label>
-                  <ProxySelector v-model="channel.proxy_id" :proxies="proxies" :disabled="channel.id === 'openai' || channel.id === 'typesafe'" />
+                  <ProxySelector v-model="channel.proxy_id" :proxies="proxies" />
                 </div>
               </div>
               <button type="button" class="btn btn-secondary text-sm" :disabled="apiKeyTesting" @click="testRoutingChannel(channel)">
@@ -1205,7 +1176,7 @@
             />
           </div>
 
-          <div v-else class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div v-else-if="activeSettingsTab === 'retention'" class="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div>
               <label class="input-label">{{ t('admin.riskControl.hitRetentionDays') }}</label>
               <input v-model.number="configForm.hit_retention_days" type="number" min="1" max="3650" class="input" />
@@ -1337,13 +1308,18 @@
         @close="closeInputDetail"
       >
         <div v-if="inputDetailRow" class="space-y-5">
+          <div class="flex flex-wrap items-center gap-2 text-sm" data-test="audit-stage">
+            <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.auditStage') }}:</span>
+            <span
+              class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold"
+              :class="auditStage(inputDetailRow) === 'precheck' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' : auditStage(inputDetailRow) === 'channel' ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300' : 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'"
+            >
+              {{ t(`admin.riskControl.auditStages.${auditStage(inputDetailRow)}`) }}
+            </span>
+          </div>
           <div class="text-sm break-words" data-test="audit-engine-meta">
             <span class="font-medium">{{ t('admin.riskControl.auditSource') }}: </span>
-            <template v-if="inputDetailRow.engine_meta?.engine">
-              {{ engineLabel(inputDetailRow.engine_meta.engine) }}<template v-if="inputDetailRow.engine_meta.channel_name"> / {{ inputDetailRow.engine_meta.channel_name }}</template><template v-if="inputDetailRow.engine_meta.engine !== 'local_rules'"> · {{ inputDetailRow.engine_meta.model || '-' }} · {{ inputDetailRow.engine_meta.rules_version || '-' }}</template>
-              <span v-if="inputDetailRow.engine_meta.skipped_images"> · {{ t('admin.riskControl.skippedImages', { count: inputDetailRow.engine_meta.skipped_images }) }}</span>
-            </template>
-            <template v-else>{{ ['cyber_policy', 'image_safety', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? '-' : t('admin.riskControl.legacyAuditSource') }}</template>
+            {{ auditSourceText(inputDetailRow) }}
           </div>
           <p v-if="inputDetailRow.engine_meta?.review_suggested" class="text-sm text-gray-600 dark:text-gray-300">
             {{ t('admin.riskControl.auditReviewSuggested') }}
@@ -1481,7 +1457,6 @@ import { normalizeKeywordExceptions, normalizeLocalRules } from '@/utils/localMo
 import { adminAPI } from '@/api/admin'
 import type {
   ContentModerationAction,
-  ContentModerationAPIKeyLoad,
   ContentModerationAPIKeyStatus,
   ContentModerationConfig,
   ContentModerationLog,
@@ -1509,11 +1484,11 @@ import { useClipboard } from '@/composables/useClipboard'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime as formatDateTimeValue } from '@/utils/format'
 
-type SettingsTab = 'basic' | 'routing' | 'scope' | 'runtime' | 'response' | 'riskThresholds' | 'retention' | 'keywords'
+type SettingsTab = 'basic' | 'providers' | 'scope' | 'runtime' | 'response' | 'riskThresholds' | 'retention' | 'keywords'
 type WorkerSlotState = 'active' | 'idle' | 'disabled'
 type APIKeysWriteMode = 'append' | 'replace'
 type ModerationChannelDraft = UpdateContentModerationChannel & { api_key_count: number; api_key_text: string }
-type OverviewIcon = 'shield' | 'key' | 'users' | 'document'
+type OverviewIcon = 'shield' | 'users' | 'document'
 type OverviewItem = {
   key: string
   label: string
@@ -1590,12 +1565,25 @@ const cyberAuditError = ref('')
 let cyberAuditRequestSequence = 0
 const savedEngine = ref<ModerationEngine>('openai')
 const routingEnabled = ref(false)
+const directModeEnabled = computed(() => !routingEnabled.value)
 const routingChannels = ref<ModerationChannelDraft[]>([])
 const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
 const engineLabel = (engine: ModerationChannelEngine | 'local_rules') => engine === 'local_rules'
   ? t('admin.riskControl.localRules.engine')
   : ({ openai: 'OpenAI', typesafe: 'TypeSafe AI', qwen: 'Qwen', qwen_guard: 'Qwen3Guard', bailian_guardrail: t('admin.riskControl.bailianGuardrail'), aliyun_guardrail: t('admin.riskControl.aliyunGuardrail') })[engine]
 const aliyunGuardrailServices = ['query_security_check_pro', 'query_security_check', 'query_security_check_cb', 'text_img_security_check']
+const moderationChannelEngineOptions = computed<SelectOption[]>(() => [
+  { value: 'openai', label: 'OpenAI Moderations' },
+  { value: 'typesafe', label: 'TypeSafe / Jev' },
+  { value: 'qwen', label: 'Qwen Max / DashScope' },
+  { value: 'qwen_guard', label: 'Qwen3Guard' },
+  { value: 'bailian_guardrail', label: t('admin.riskControl.bailianGuardrail') },
+  { value: 'aliyun_guardrail', label: t('admin.riskControl.aliyunGuardrail') },
+])
+const aliyunGuardrailServiceOptions = computed<SelectOption[]>(() => aliyunGuardrailServices.map(service => ({
+  value: service,
+  label: `${t(`admin.riskControl.guardrailServices.${service}`)} (${service})`,
+})))
 const bailianGuardrailBaseURL = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 const aliyunGuardrailRegions = ['cn-beijing', 'cn-shanghai', 'cn-hangzhou', 'cn-shenzhen', 'cn-chengdu', 'cn-hongkong', 'ap-southeast-1', 'eu-central-1', 'us-east-1']
 const guardrailEndpointPresets: Partial<Record<ModerationChannelEngine, { region: string; url: string }[]>> = {
@@ -1716,7 +1704,7 @@ const filters = reactive({
 
 const settingsTabs = computed<Array<{ id: SettingsTab; label: string }>>(() => [
   { id: 'basic', label: t('admin.riskControl.tabs.basic') },
-  { id: 'routing', label: t('admin.riskControl.tabs.routing') },
+  { id: 'providers', label: t('admin.riskControl.tabs.providers') },
   { id: 'scope', label: t('admin.riskControl.tabs.scope') },
   { id: 'runtime', label: t('admin.riskControl.tabs.runtime') },
   { id: 'response', label: t('admin.riskControl.tabs.response') },
@@ -1774,18 +1762,27 @@ function addCurrentEngineRoutingChannel() {
   })
 }
 
-function isExistingEngineChannel(channel: ModerationChannelDraft) {
-  return channel.id === 'openai' || channel.id === 'typesafe'
-}
-
 function guardrailPresetURL(channel: ModerationChannelDraft): string {
   const url = channel.base_url.replace(/\/$/, '')
   return guardrailEndpointPresets[channel.engine]?.find(preset => preset.url === url)?.url ?? ''
 }
 
-function setRoutingChannelEngine(channel: ModerationChannelDraft, event: Event) {
-  const engine = (event.target as HTMLSelectElement).value as ModerationChannelEngine
-  if (isExistingEngineChannel(channel) || engine === channel.engine) return
+function guardrailRegionOptions(channel: ModerationChannelDraft): SelectOption[] {
+  return [
+    ...(guardrailEndpointPresets[channel.engine] ?? []).map(preset => ({
+      value: preset.url,
+      label: t(`admin.riskControl.guardrailRegions.${preset.region}`),
+    })),
+    { value: '', label: t('admin.riskControl.guardrailCustomEndpoint') },
+  ]
+}
+
+function setRoutingChannelEngine(channel: ModerationChannelDraft, value: string | number | boolean | null) {
+  const engine = String(value) as ModerationChannelEngine
+  if (engine === channel.engine) return
+  if (channel.id === 'openai' || channel.id === 'typesafe') {
+    channel.id = `${engine}-${Date.now().toString(36)}-${++moderationChannelCounter}`
+  }
   const defaults = {
     openai: ['https://api.openai.com', 'omni-moderation-latest'],
     typesafe: ['https://api.typesafe.ai', 'jev-latest'],
@@ -2050,36 +2047,6 @@ const hiddenApiKeyRowCount = computed<number>(() => Math.max(0, apiKeyRows.value
 
 const canToggleApiKeyRows = computed<boolean>(() => apiKeyRows.value.length > maxVisibleApiKeyRows)
 
-const activeSavedApiKeyRows = computed<ContentModerationAPIKeyStatus[]>(() => (
-  savedApiKeyRows.value.filter((row) => !isStoredApiKeyPendingDelete(row))
-))
-
-const apiKeyHealthBadges = computed<Array<{ status: ContentModerationAPIKeyStatus['status']; count: number }>>(() => {
-  const counts: Record<ContentModerationAPIKeyStatus['status'], number> = {
-    ok: 0,
-    error: 0,
-    frozen: 0,
-    unknown: 0,
-  }
-  for (const row of activeSavedApiKeyRows.value) {
-    counts[row.status] = (counts[row.status] ?? 0) + 1
-  }
-  if (activeSavedApiKeyRows.value.length === 0 && effectiveStoredApiKeyCount.value > 0) {
-    counts.unknown = effectiveStoredApiKeyCount.value
-  }
-  return (['ok', 'frozen', 'error', 'unknown'] as Array<ContentModerationAPIKeyStatus['status']>)
-    .map((item) => ({ status: item, count: counts[item] }))
-    .filter((item) => item.count > 0)
-})
-
-const apiKeyHealthSummary = computed(() => {
-  if (!configForm.api_key_configured) return ''
-  if (apiKeyHealthBadges.value.length === 0) return t('admin.riskControl.apiKeyStatusUnknown')
-  return apiKeyHealthBadges.value
-    .map((badge) => `${apiKeyStatusLabel(badge.status)} ${badge.count}`)
-    .join(' · ')
-})
-
 const overviewItems = computed<OverviewItem[]>(() => [
   {
     key: 'status',
@@ -2092,14 +2059,6 @@ const overviewItems = computed<OverviewItem[]>(() => [
       : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400',
     badge: runtimeBadgeText.value,
     badgeClass: runtimeBadgeClass.value,
-  },
-  {
-    key: 'api-key',
-    label: t('admin.riskControl.overview.apiKey'),
-    value: configForm.api_key_configured ? t('admin.riskControl.apiKeyCount', { count: configForm.api_key_count }) : t('admin.riskControl.notConfigured'),
-    meta: configForm.api_key_configured ? apiKeyHealthSummary.value || configForm.model || '-' : configForm.model || '-',
-    icon: 'key',
-    iconClass: 'bg-sky-50 text-sky-600 dark:bg-sky-900/20 dark:text-sky-300',
   },
   {
     key: 'scope',
@@ -2260,24 +2219,6 @@ const preBlockMetricItems = computed(() => [
   },
 ])
 
-const preBlockAPIKeyLoads = computed<ContentModerationAPIKeyLoad[]>(() => (
-  [...(status.value?.pre_block_api_key_loads ?? [])].sort((a, b) => a.index - b.index)
-))
-
-const preBlockAPIKeyMaxTotal = computed(() => Math.max(1, ...preBlockAPIKeyLoads.value.map((item) => item.total || 0)))
-
-const preBlockAPIKeyLoadSummaryText = computed(() => t('admin.riskControl.preBlockAPIKeyLoadSummary', {
-  active: formatNumber(status.value?.pre_block_api_key_active ?? 0),
-  available: formatNumber(status.value?.pre_block_api_key_available_count ?? 0),
-  total: formatNumber(status.value?.pre_block_api_key_total_calls ?? 0),
-  workerActive: formatNumber(status.value?.active_workers ?? 0),
-  workerTotal: formatNumber(status.value?.worker_count ?? configForm.worker_count),
-}))
-
-function preBlockAPIKeyLoadWidth(total: number): string {
-  return `${Math.min(100, Math.max(0, (total / preBlockAPIKeyMaxTotal.value) * 100)).toFixed(1)}%`
-}
-
 const workerSlots = computed(() => {
   const total = Math.max(0, status.value?.worker_count ?? configForm.worker_count)
   const active = Math.max(0, status.value?.active_workers ?? 0)
@@ -2417,7 +2358,7 @@ async function saveConfig() {
   try {
     if (routingChannels.value.some(channel => guardrailEndpointPresets[channel.engine] && !channel.base_url)) {
       appStore.showError(t('admin.riskControl.guardrailEndpointRequired'))
-      activeSettingsTab.value = 'routing'
+      activeSettingsTab.value = 'providers'
       return
     }
     const modelFilterPayload = buildModelFilterPayload()
@@ -2643,7 +2584,11 @@ async function confirmClearFlaggedHashes() {
 }
 
 function openSettings() {
-  activeSettingsTab.value = 'basic'
+  openProviderSettings()
+}
+
+function openProviderSettings() {
+  activeSettingsTab.value = 'providers'
   settingsOpen.value = true
 }
 
@@ -2983,6 +2928,39 @@ function resultLabel(row: ContentModerationLog): string {
   if (row.action === 'error' || row.error) return t('admin.riskControl.action.error')
   if (row.flagged) return t('admin.riskControl.result.hit')
   return t('admin.riskControl.result.pass')
+}
+
+type AuditStage = 'precheck' | 'channel' | 'incomplete' | 'unknown'
+
+function precheckSource(row: ContentModerationLog): string | undefined {
+  if (row.engine_meta?.engine === 'local_rules') return undefined
+  if (row.action === 'keyword_block' || row.highest_category === 'keyword' || row.matched_keyword) return 'precheckKeywordSource'
+  if (row.action === 'hash_block' || row.highest_category === 'hash') return 'precheckHashSource'
+  if (row.action === 'security_policy_block' || row.action === 'security_policy_session_block') return 'precheckSecurityPolicySource'
+  if (row.action === 'cyber_policy') return 'precheckCyberPolicySource'
+  return undefined
+}
+
+function auditStage(row: ContentModerationLog): AuditStage {
+  const engine = row.engine_meta?.engine
+  if (engine === 'local_rules' || precheckSource(row)) return 'precheck'
+  if (row.action === 'error' || row.engine_meta?.final_assessment === 'incomplete') return 'incomplete'
+  if (engine) return 'channel'
+  return 'unknown'
+}
+
+function auditSourceText(row: ContentModerationLog): string {
+  const localSource = precheckSource(row)
+  if (localSource) return t(`admin.riskControl.${localSource}`)
+  const meta = row.engine_meta
+  if (meta?.engine) {
+    const channel = meta.channel_name ? ` / ${meta.channel_name}` : ''
+    const details = meta.engine === 'local_rules' ? '' : ` · ${meta.model || '-'} · ${meta.rules_version || '-'}`
+    const skippedImages = meta.skipped_images ? ` · ${t('admin.riskControl.skippedImages', { count: meta.skipped_images })}` : ''
+    return `${engineLabel(meta.engine)}${channel}${details}${skippedImages}`
+  }
+  if (row.action === 'image_safety') return t('admin.riskControl.upstreamImageSafetySource')
+  return t('admin.riskControl.unknownAuditSource')
 }
 
 function resultBadgeClass(row: ContentModerationLog): string {

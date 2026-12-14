@@ -50,6 +50,8 @@ export interface ModerationEngineMeta {
   min_block_score?: number
   input_scope?: string
   input_runes?: number
+  inspection_complete?: boolean
+  final_assessment?: string
   inspected_chunks?: number
   total_chunks?: number
   decoded_segments?: number
