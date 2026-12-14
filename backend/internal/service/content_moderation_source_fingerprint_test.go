@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -111,6 +113,102 @@ func TestLocalRulesSourceFingerprintMediaContinuesSemanticAudit(t *testing.T) {
 				require.Equal(t, modelRisk, decision.Flagged)
 				require.NotEqual(t, ContentModerationActionError, decision.Action)
 			}
+		}
+	}
+}
+
+func TestLocalRulesSourceFingerprintUnknownReferenceAuditsInspectableInput(t *testing.T) {
+	for _, failure := range []string{"allow", "block"} {
+		for _, mode := range []string{ContentModerationKeywordModeKeywordAndAPI, ContentModerationKeywordModeKeywordOnly} {
+			for _, modelRisk := range []bool{false, true} {
+				t.Run(failure+"/"+mode+"/risk="+fmt.Sprint(modelRisk), func(t *testing.T) {
+					cfg := protectedTestConfig()
+					cfg.KeywordBlockingMode = mode
+					cfg.LocalRules = []LocalContentRule{textPairFixtureRule()}
+					cfg.Protection.InputScope = "user_context"
+					cfg.Protection.FailurePolicy = failure
+					cfg.Protection.CacheEnabled = false
+					cfg.SampleRate = 0 // Incomplete requests must bypass sampling and reach the auditor.
+					var calls atomic.Int32
+					svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+						body, err := io.ReadAll(r.Body)
+						require.NoError(t, err)
+						require.Contains(t, string(body), "known system")
+						require.Contains(t, string(body), "known task")
+						require.Contains(t, string(body), "input structure could not be fully inspected")
+						calls.Add(1)
+						writeProtectionScores(w, modelRisk)
+					})
+					input := protectedTestInput("")
+					input.Body = []byte(`{"system":"known system","messages":[{"role":"user","content":[{"type":"text","text":"known task"},{"type":"item_reference","id":"opaque"}]}]}`)
+					decision, err := svc.Check(context.Background(), input)
+					require.NoError(t, err)
+					if failure == "block" {
+						require.Zero(t, calls.Load(), "block policy should reject before sending incomplete input to an auditor")
+						require.True(t, decision.Blocked)
+						require.False(t, decision.Flagged, "inspection failure is not a content violation")
+						require.Equal(t, ContentModerationActionError, decision.Action)
+						return
+					}
+					require.Equal(t, int32(1), calls.Load(), "allow policy must still audit the inspectable portion")
+					if modelRisk {
+						require.True(t, decision.Blocked, "semantic risk must still block under allow-on-failure")
+						require.True(t, decision.Flagged)
+						require.NotEqual(t, ContentModerationActionError, decision.Action)
+					} else {
+						require.True(t, decision.Allowed)
+						require.False(t, decision.Blocked)
+						require.False(t, decision.Flagged)
+						require.Equal(t, ContentModerationActionError, decision.Action, "a safe partial result must retain its incomplete disposition")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestModerationProtectionUnresolvedReferenceAuditsVisibleInput(t *testing.T) {
+	for _, failure := range []string{"allow", "block"} {
+		for _, modelRisk := range []bool{false, true} {
+			t.Run(failure+"/risk="+fmt.Sprint(modelRisk), func(t *testing.T) {
+				cfg := protectedTestConfig()
+				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
+				cfg.LocalRules = nil
+				cfg.Protection.InputScope = "user_context"
+				cfg.Protection.FailurePolicy = failure
+				cfg.SampleRate = 0
+				var calls atomic.Int32
+				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+					body, err := io.ReadAll(r.Body)
+					require.NoError(t, err)
+					require.Contains(t, string(body), "known visible task")
+					require.Contains(t, string(body), "referenced conversation content is unavailable")
+					calls.Add(1)
+					writeProtectionScores(w, modelRisk)
+				})
+				input := protectedTestInput("")
+				input.Protocol = ContentModerationProtocolOpenAIResponses
+				input.Body = []byte(`{"previous_response_id":"opaque","input":[{"role":"user","content":"known visible task"}]}`)
+				decision, err := svc.Check(context.Background(), input)
+				require.NoError(t, err)
+				if failure == "block" {
+					require.Zero(t, calls.Load())
+					require.True(t, decision.Blocked)
+					require.False(t, decision.Flagged)
+					require.Equal(t, ContentModerationActionError, decision.Action)
+					return
+				}
+				require.Equal(t, int32(1), calls.Load())
+				if modelRisk {
+					require.True(t, decision.Blocked)
+					require.True(t, decision.Flagged)
+				} else {
+					require.True(t, decision.Allowed)
+					require.False(t, decision.Blocked)
+					require.False(t, decision.Flagged)
+					require.Equal(t, ContentModerationActionError, decision.Action)
+				}
+			})
 		}
 	}
 }

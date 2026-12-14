@@ -22,6 +22,11 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+var errModerationUnresolvedItemReference = errors.New("unresolved_item_reference")
+
+const moderationUnresolvedReferenceNote = "[inspection incomplete: referenced conversation content is unavailable]"
+const moderationIncompleteLocalInspectionNote = "[inspection incomplete: some input structure could not be fully inspected]"
+
 // Protection is opt-in for existing installations. Once enabled, incomplete
 // inspection is an explicit error, never a successful truncated inspection.
 type ContentModerationProtectionConfig struct {
@@ -458,10 +463,12 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		return ContentModerationInput{}, 0, errors.New("unsupported_media_input")
 	}
 	parts, decoded, runes := []string{}, 0, 0
+	var inspectionErr error
 	for _, source := range sources {
 		if source.scope == "limit_exceeded" {
 			if source.text == "unresolved_item_reference" {
-				return ContentModerationInput{}, decoded, errors.New("unresolved_item_reference")
+				inspectionErr = errModerationUnresolvedItemReference
+				continue
 			}
 			return ContentModerationInput{}, decoded, errors.New("source_extraction_limit")
 		}
@@ -511,14 +518,20 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		}
 		parts = append(parts, text)
 	}
+	if inspectionErr != nil && (len(parts) > 0 || len(images) > 0) {
+		parts = append(parts, moderationUnresolvedReferenceNote)
+	}
 	result := ContentModerationInput{Text: strings.Join(parts, "\n\n"), Images: images}
 	if result.IsEmpty() {
+		if inspectionErr != nil {
+			return result, decoded, inspectionErr
+		}
 		return ContentModerationInput{}, decoded, errors.New("no_inspectable_input")
 	}
 	if utf8.RuneCountInString(result.Text) > cfg.Protection.MaxInputRunes {
 		return ContentModerationInput{}, decoded, errors.New("input_inspection_limit")
 	}
-	return result, decoded, nil
+	return result, decoded, inspectionErr
 }
 
 func moderationChunks(text string, size int) ([]string, error) {

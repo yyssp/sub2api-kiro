@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
@@ -1243,6 +1244,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	}
 	localDecision, localFault := s.checkLocalRules(input, runtimeSnapshot, keywordText)
+	localInspectionIncomplete := localDecision != nil && localDecision.Action == ContentModerationActionError
 	if localFault != nil || legacyScanError != "" {
 		if localFault == nil {
 			localFault = s.buildProtectionFailureLog(input, cfg, legacyScanError)
@@ -1269,8 +1271,14 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		clean.Body, clean.KeywordScan = nil, nil
 		s.enqueueRecord(clean, cfg, localFault, "", false, false)
 	}
-	if localDecision != nil && (!legacyHit || localDecision.Action != ContentModerationActionError) {
+	var incompleteDecision *ContentModerationDecision
+	localIncompleteAllowed := localInspectionIncomplete && !input.riskControlLogOnly &&
+		protectedModerationEnabled(cfg) && cfg.Protection.FailurePolicy == "allow"
+	if localDecision != nil && (!legacyHit || localDecision.Action != ContentModerationActionError) && !localIncompleteAllowed {
 		return localDecision, nil
+	}
+	if localIncompleteAllowed {
+		incompleteDecision = protectionFailure(cfg, "moderation_input_incomplete")
 	}
 	// Definite local evidence takes precedence over an unrelated legacy failure.
 	if legacyScanError != "" && !legacyHit && !input.riskControlLogOnly && protectedModerationEnabled(cfg) && cfg.Protection.FailurePolicy == "block" {
@@ -1329,7 +1337,8 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 				}, nil
 			}
 		}
-		if cfg.KeywordBlockingMode == ContentModerationKeywordModeKeywordOnly {
+		if cfg.KeywordBlockingMode == ContentModerationKeywordModeKeywordOnly &&
+			(!protectedModerationEnabled(cfg) || !localInspectionIncomplete) {
 			s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
 			slog.Debug("content_moderation.skip_api_keyword_only",
 				"user_id", input.UserID,
@@ -1355,13 +1364,42 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		var inspectErr error
 		content, input.protectionDecoded, inspectErr = protectedModerationInput(input, cfg)
 		if inspectErr != nil {
-			return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error()), nil
+			canAuditPartialInput := errors.Is(inspectErr, errModerationUnresolvedItemReference) &&
+				cfg.Protection.FailurePolicy == "allow" && !content.IsEmpty()
+			if !canAuditPartialInput {
+				return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error()), nil
+			}
+			// Preserve the configured incomplete-input disposition, while still
+			// sending the inspectable sources and an explicit omission marker to
+			// semantic moderation. The unknown referenced content is never
+			// represented as if it had been inspected.
+			if incompleteDecision != nil || localFault != nil {
+				incompleteDecision = protectionFailure(cfg, "moderation_input_incomplete")
+			} else {
+				incompleteDecision = s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error())
+			}
+		} else if localIncompleteAllowed {
+			annotated := content.Text + "\n\n" + moderationIncompleteLocalInspectionNote
+			if utf8.RuneCountInString(annotated) > cfg.Protection.MaxInputRunes {
+				return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", "input_inspection_limit"), nil
+			}
+			content.Text = annotated
 		}
 	} else {
 		content.Normalize()
 	}
+	if cfg.synchronous() && cfg.KeywordBlockingMode == ContentModerationKeywordModeKeywordOnly && incompleteDecision == nil {
+		s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
+		slog.Debug("content_moderation.skip_api_keyword_only",
+			"user_id", input.UserID,
+			"api_key_id", input.APIKeyID,
+			"group_id", contentModerationLogGroupID(input.GroupID),
+			"endpoint", input.Endpoint,
+			"protocol", input.Protocol)
+		return allow, nil
+	}
 	hashText := content.Hash()
-	if cfg.PreHashCheckEnabled && s.hashCache != nil {
+	if incompleteDecision == nil && cfg.PreHashCheckEnabled && s.hashCache != nil {
 		matched, err := s.hashCache.HasFlaggedInputHash(ctx, hashText)
 		if err != nil {
 			slog.Warn("content_moderation.hash_check_failed", "user_id", input.UserID, "endpoint", input.Endpoint, "error", err)
@@ -1406,7 +1444,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			}, nil
 		}
 	}
-	if !cfg.shouldSample(hashText) {
+	if incompleteDecision == nil && !cfg.shouldSample(hashText) {
 		if cfg.synchronous() {
 			s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
 		}
@@ -1443,10 +1481,17 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"protocol", input.Protocol,
 			"queue_len", len(s.asyncQueueOf()))
 		s.enqueueAsync(input, cfg, content, hashText)
+		if incompleteDecision != nil {
+			return incompleteDecision, nil
+		}
 		return allow, nil
 	}
 
-	return s.checkSync(ctx, input, cfg, content, hashText, nil, true), nil
+	decision = s.checkSync(ctx, input, cfg, content, hashText, nil, true)
+	if incompleteDecision != nil && decision != nil && !decision.Blocked && !decision.Flagged && decision.Action != ContentModerationActionError {
+		return incompleteDecision, nil
+	}
+	return decision, nil
 }
 
 func (s *ContentModerationService) checkSync(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput, hashText string, queueDelay *int, allowBlock bool) *ContentModerationDecision {
