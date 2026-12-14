@@ -121,30 +121,40 @@ func (s *GatewayService) handleKiroUpstreamException(ctx context.Context, c *gin
 //   - 已有输出（或保活 ping）：不能换号，按流中断返回普通错误（不是 failover 错误），
 //     handler 补写协议内的终止错误，并记录截至异常的用量（与流中断的部分入账一致）。
 //     交给 sseStreamErrorEventFailover 会被当成 403，客户端看到"无权访问"且这部分用量漏记。
-func (s *GatewayService) handleKiroStreamErrorEvent(ctx context.Context, c *gin.Context, account *Account, resp *http.Response, requestBody []byte, originalModel, mappedModel, upstreamModel string, startTime time.Time, rawData string, outputStarted bool, writeError kiroClientErrorWriter) (result *ForwardResult, handled bool, err error) {
+func (s *GatewayService) handleKiroStreamErrorEvent(ctx context.Context, c *gin.Context, account *Account, upstreamHeaders http.Header, requestBody []byte, originalModel, mappedModel, upstreamModel string, startTime time.Time, rawData string, outputStarted bool, writeError kiroClientErrorWriter) (result *ForwardResult, handled bool, err error) {
 	exc := kiroUpstreamExceptionFromSSE(rawData)
 	if exc == nil {
 		return nil, false, nil
 	}
 	if !outputStarted {
-		return nil, true, s.handleKiroUpstreamException(ctx, c, account, mappedModel, requestBody, exc, resp.Header, writeError)
+		return nil, true, s.handleKiroUpstreamException(ctx, c, account, mappedModel, requestBody, exc, upstreamHeaders, writeError)
 	}
-	return kiroPartialForwardResult(resp, exc, originalModel, upstreamModel, startTime), true,
+	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		Platform:           account.Platform,
+		AccountID:          account.ID,
+		AccountName:        account.Name,
+		UpstreamStatusCode: kiroUpstreamExceptionStatus(exc),
+		UpstreamRequestID:  UpstreamRequestIDFromHeaders(account, upstreamHeaders),
+		Kind:               "stream_error",
+		Message:            sanitizeUpstreamErrorMessage(exc.Error()),
+	})
+	return kiroPartialForwardResult(upstreamHeaders, exc, originalModel, upstreamModel, startTime), true,
 		fmt.Errorf("kiro upstream exception after output started: %w", exc)
 }
 
 // kiroPartialForwardResult 用异常携带的截至此刻用量构造部分结果；没有用量时返回 nil。
-func kiroPartialForwardResult(resp *http.Response, exc *kiropkg.KiroUpstreamException, model, upstreamModel string, startTime time.Time) *ForwardResult {
+func kiroPartialForwardResult(upstreamHeaders http.Header, exc *kiropkg.KiroUpstreamException, model, upstreamModel string, startTime time.Time) *ForwardResult {
 	if exc == nil || exc.PartialUsage == nil {
 		return nil
 	}
 	return &ForwardResult{
-		RequestID:     buildKiroRequestID(resp),
-		Usage:         kiroUsageToClaude(*exc.PartialUsage, exc.PartialUsage.InputTokens),
-		Model:         model,
-		UpstreamModel: upstreamModel,
-		Stream:        true,
-		Duration:      time.Since(startTime),
+		RequestID:       buildKiroRequestID(&http.Response{Header: upstreamHeaders}),
+		UpstreamHeaders: upstreamHeaders.Clone(),
+		Usage:           kiroUsageToClaude(*exc.PartialUsage, exc.PartialUsage.InputTokens),
+		Model:           model,
+		UpstreamModel:   upstreamModel,
+		Stream:          true,
+		Duration:        time.Since(startTime),
 	}
 }
 
@@ -165,7 +175,7 @@ func (s *GatewayService) handleKiroUpstreamQuotaException(ctx context.Context, c
 			AccountID:          account.ID,
 			AccountName:        account.Name,
 			UpstreamStatusCode: resp.StatusCode,
-			UpstreamRequestID:  buildKiroRequestID(resp),
+			UpstreamRequestID:  UpstreamRequestIDFromHeaders(account, resp.Header),
 			Kind:               "failover",
 			Message:            sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(body))),
 		})

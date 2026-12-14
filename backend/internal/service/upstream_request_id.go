@@ -10,7 +10,7 @@ import (
 )
 
 // AccountExtraUpstreamRequestIDHeader 是账户 extra 中的键，值为直接上游声明请求标识的响应头名。
-// 未指定时不记录上游请求标识。
+// 未指定时只对 Kiro 使用其可信默认识别链。
 const AccountExtraUpstreamRequestIDHeader = "upstream_request_id_header"
 
 const (
@@ -28,16 +28,28 @@ func UpstreamRequestIDHeaderName(account *Account) string {
 }
 
 // UpstreamRequestIDFromHeaders 从直接上游的响应头解析请求标识。
-// 只读账户指定的头；账户未指定头名时恒为空串。
+// 显式账户配置始终优先；未配置时仅 Kiro 使用其响应头的可信识别链。
 func UpstreamRequestIDFromHeaders(account *Account, h http.Header) string {
 	if len(h) == 0 {
 		return ""
 	}
 	name := UpstreamRequestIDHeaderName(account)
-	if name == "" {
-		return ""
+	if name != "" {
+		return strings.TrimSpace(h.Get(name))
 	}
-	return strings.TrimSpace(h.Get(name))
+	if account != nil && account.Platform == PlatformKiro {
+		return buildKiroRequestID(&http.Response{Header: h})
+	}
+	return ""
+}
+
+// compatUpstreamRequestID preserves the legacy x-request-id reporting for
+// non-Kiro gateways while using Kiro's official request-id header precedence.
+func compatUpstreamRequestID(account *Account, h http.Header) string {
+	if account != nil && account.Platform == PlatformKiro {
+		return UpstreamRequestIDFromHeaders(account, h)
+	}
+	return h.Get("x-request-id")
 }
 
 // usageUpstreamRequestIDPtr 生成落库到 usage_logs.upstream_request_id 的值。

@@ -153,7 +153,7 @@ func TestNativeLocalHighCacheStreamKeepsTranslatorUsageRaw(t *testing.T) {
 	_, _ = upstream.Write(buildKiroEventStreamFrame(t, "assistantResponseEvent", map[string]any{"assistantResponseEvent": map[string]any{"content": "hello"}}))
 	_, _ = upstream.Write(buildKiroEventStreamFrame(t, "messageMetadataEvent", map[string]any{"messageMetadataEvent": map[string]any{"tokenUsage": map[string]any{"uncachedInputTokens": 15000, "outputTokens": 20}}}))
 	svc, account := newKiroStreamTestService(t, upstream.Bytes())
-	response, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, p)
+	response, _, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, p)
 	require.NoError(t, err)
 	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(response.Body)

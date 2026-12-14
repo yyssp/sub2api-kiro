@@ -636,7 +636,7 @@ func TestHandleKiroHTTPErrorOAuthInvalidModelRateLimitsAndFailovers(t *testing.T
 	svc := &GatewayService{accountRepo: repo}
 	requestBody := []byte(`{"model":"claude-opus-4-7","tools":[{"name":"search"}],"thinking":{"type":"adaptive"}}`)
 	resp := newJSONResponse(http.StatusBadRequest, `{"error":{"message":"Invalid model. Please select a different model to continue.","type":"upstream_error"}}`)
-	resp.Header.Set("x-request-id", "req-invalid-model")
+	resp.Header.Set("request-id", "req-invalid-model")
 
 	err := svc.handleKiroHTTPError(context.Background(), resp, c, account, "claude-opus-4.6", requestBody)
 	require.Error(t, err)

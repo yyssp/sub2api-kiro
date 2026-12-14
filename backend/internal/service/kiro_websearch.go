@@ -13,6 +13,7 @@ import (
 
 	kiropkg "github.com/Wei-Shaw/sub2api/internal/pkg/kiro"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
 
@@ -24,13 +25,82 @@ var (
 )
 
 type kiroWebSearchExecution struct {
-	ResponseBody []byte
-	Usage        ClaudeUsage
-	RequestID    string
+	ResponseBody    []byte
+	Usage           ClaudeUsage
+	RequestID       string
+	UpstreamHeaders http.Header
 }
 
 type kiroWebSearchHTTPError struct {
 	Response *http.Response
+}
+
+type kiroWebSearchResponseError struct {
+	Err             error
+	StatusCode      int
+	ResponseHeaders http.Header
+	Message         string
+	Kind            string
+}
+
+// Written by the pipe producer and read after the pipe closes with an error;
+// closing the pipe provides the handoff synchronization.
+type kiroWebSearchStreamAttribution struct {
+	StatusCode int
+	Kind       string
+	Message    string
+}
+
+func (e *kiroWebSearchResponseError) Error() string {
+	if e == nil || e.Err == nil {
+		return "kiro web search response error"
+	}
+	return e.Err.Error()
+}
+
+func (e *kiroWebSearchResponseError) Unwrap() error {
+	if e == nil || e.Err == nil {
+		return nil
+	}
+	return e.Err
+}
+
+func appendKiroWebSearchStreamError(c *gin.Context, account *Account, responseErr *kiroWebSearchResponseError) {
+	if responseErr == nil {
+		return
+	}
+	kind := strings.TrimSpace(responseErr.Kind)
+	if kind == "" {
+		kind = "stream_error"
+	}
+	message := strings.TrimSpace(responseErr.Message)
+	if message == "" {
+		message = responseErr.Error()
+	}
+	if responseErr.StatusCode == http.StatusOK && responseErr.Kind == "response_parse_error" {
+		message = "Kiro web search response parse failed: " + message
+	}
+	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		Platform:           account.Platform,
+		AccountID:          account.ID,
+		AccountName:        account.Name,
+		UpstreamStatusCode: responseErr.StatusCode,
+		UpstreamRequestID:  UpstreamRequestIDFromHeaders(account, responseErr.ResponseHeaders),
+		Kind:               kind,
+		Message:            sanitizeUpstreamErrorMessage(message),
+	})
+}
+
+func replaceKiroUpstreamHeaders(dst, src http.Header) {
+	if dst == nil {
+		return
+	}
+	for key := range dst {
+		delete(dst, key)
+	}
+	for key, values := range src {
+		dst[key] = append([]string(nil), values...)
+	}
 }
 
 type kiroStreamChunkCollector struct {
@@ -109,7 +179,7 @@ func writeAnthropicMessageStart(w io.Writer, msgID, model string, inputTokens in
 }
 
 func (s *GatewayService) streamKiroWebSearchAsAnthropic(
-	ctx context.Context, account *Account, anthropicBody []byte, mappedModel, requestModel, token string, inputTokens int, headers http.Header, w io.Writer, plan *cacheEmulationPlan,
+	ctx context.Context, account *Account, anthropicBody []byte, mappedModel, requestModel, token string, inputTokens int, headers, upstreamHeaders http.Header, attribution *kiroWebSearchStreamAttribution, w io.Writer, plan *cacheEmulationPlan,
 ) error {
 	query := kiropkg.ExtractSearchQuery(anthropicBody)
 	if strings.TrimSpace(query) == "" {
@@ -160,19 +230,71 @@ func (s *GatewayService) streamKiroWebSearchAsAnthropic(
 			return errKiroWebSearchFallback
 		}
 
+		// Every K1 call belongs to its own search round. Clear the previous
+		// response's headers before starting a new attempt so a transport error
+		// cannot be attributed to the preceding successful round.
+		replaceKiroUpstreamHeaders(upstreamHeaders, nil)
+		attribution.StatusCode = 0
+		attribution.Kind = ""
+		attribution.Message = ""
 		resp, _, err := s.executeKiroUpstream(ctx, account, currentBody, mappedModel, requestModel, token, headers)
 		if err != nil {
+			attribution.Kind = "stream_error"
+			attribution.Message = sanitizeUpstreamErrorMessage(err.Error())
+			var failoverErr *UpstreamFailoverError
+			if errors.As(err, &failoverErr) {
+				attribution.StatusCode = failoverErr.StatusCode
+				replaceKiroUpstreamHeaders(upstreamHeaders, failoverErr.ResponseHeaders)
+				attribution.Message = strings.TrimSpace(extractUpstreamErrorMessage(failoverErr.ResponseBody))
+				if attribution.Message == "" {
+					attribution.Message = fmt.Sprintf("Kiro upstream request failed with status %d", failoverErr.StatusCode)
+				}
+				attribution.Message = sanitizeUpstreamErrorMessage(attribution.Message)
+			}
 			return err
 		}
+		replaceKiroUpstreamHeaders(upstreamHeaders, resp.Header)
+		attribution.StatusCode = resp.StatusCode
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return &kiroWebSearchHTTPError{Response: resp}
+			responseBody, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+			_ = resp.Body.Close()
+			attribution.Kind = "stream_error"
+			attribution.Message = sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(responseBody)))
+			if attribution.Message == "" {
+				attribution.Message = fmt.Sprintf("Kiro web search upstream returned status %d", resp.StatusCode)
+			}
+			return &kiroWebSearchResponseError{
+				Err:             fmt.Errorf("kiro web search upstream returned status %d", resp.StatusCode),
+				StatusCode:      resp.StatusCode,
+				ResponseHeaders: resp.Header.Clone(),
+				Message:         attribution.Message,
+				Kind:            "stream_error",
+			}
 		}
 		chunks, _, streamErr := func() ([][]byte, *kiropkg.StreamResult, error) {
 			defer func() { _ = resp.Body.Close() }()
 			return bufferKiroAnthropicStream(ctx, resp.Body, requestModel, inputTokens, streamCtx)
 		}()
 		if streamErr != nil {
-			return streamErr
+			var upstreamExc *kiropkg.KiroUpstreamException
+			if errors.As(streamErr, &upstreamExc) {
+				attribution.Kind = "stream_error"
+				attribution.Message = upstreamExc.Error()
+				logKiroUpstreamException(ctx, account, mappedModel, requestModel, upstreamExc, true)
+				// This adapter already emitted a synthetic Anthropic message start.
+				// Preserve the Kiro exception in-band so the common stream handler can
+				// attach its partial usage to these raw upstream headers.
+				_, writeErr := io.WriteString(w, kiroUpstreamExceptionSSE(upstreamExc))
+				return writeErr
+			}
+			attribution.Kind = "response_parse_error"
+			attribution.Message = streamErr.Error()
+			return &kiroWebSearchResponseError{
+				Err:             streamErr,
+				StatusCode:      resp.StatusCode,
+				ResponseHeaders: upstreamHeaders.Clone(),
+				Kind:            "response_parse_error",
+			}
 		}
 
 		analysis := kiropkg.AnalyzeBufferedStream(chunks)
@@ -232,6 +354,7 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 	currentToolUseID := "srvtoolu_" + kiropkg.GenerateToolUseID()
 	searches := make([]kiropkg.SearchIndicator, 0, 2)
 	requestID := ""
+	var upstreamHeaders http.Header
 	var cacheUsage *cacheEmulationUsage
 	cacheUsageResolved := false
 
@@ -261,6 +384,7 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 		if err != nil {
 			return nil, err
 		}
+		upstreamHeaders = resp.Header.Clone()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return nil, &kiroWebSearchHTTPError{Response: resp}
 		}
@@ -282,11 +406,18 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 			})
 		}()
 		if parseErr != nil {
-			return nil, parseErr
+			return nil, &kiroWebSearchResponseError{
+				Err:             parseErr,
+				StatusCode:      resp.StatusCode,
+				ResponseHeaders: upstreamHeaders.Clone(),
+			}
 		}
 		if requestID == "" {
 			requestID = buildKiroRequestID(resp)
 		}
+		// Web search may issue multiple model calls; the returned usage is from
+		// the final successful response, so correlate it with that response's
+		// headers. Keep RequestID's existing first-response behavior unchanged.
 
 		nextToolUseID, nextQuery, hasNext := kiropkg.ExtractWebSearchToolUseFromResponse(parseResult.ResponseBody)
 		if !hasNext || strings.TrimSpace(nextQuery) == "" || iteration+1 >= kiroMaxWebSearchIterations {
@@ -295,9 +426,10 @@ func (s *GatewayService) executeKiroWebSearch(ctx context.Context, account *Acco
 				parseResult.ResponseBody = finalBody
 			}
 			return &kiroWebSearchExecution{
-				ResponseBody: parseResult.ResponseBody,
-				Usage:        kiroUsageToClaude(parseResult.Usage, inputTokens),
-				RequestID:    requestID,
+				ResponseBody:    parseResult.ResponseBody,
+				Usage:           kiroUsageToClaude(parseResult.Usage, inputTokens),
+				RequestID:       requestID,
+				UpstreamHeaders: upstreamHeaders,
 			}, nil
 		}
 

@@ -48,11 +48,13 @@ func TestKiroCompatEndpointsReturnFailoverErrorInsteadOf502(t *testing.T) {
 	}
 
 	cases := []struct {
-		name          string
-		cooldown      error
-		upstream      *http.Response
-		wantStatus    int
-		wantUpstreams int
+		name             string
+		cooldown         error
+		upstream         *http.Response
+		wantStatus       int
+		wantUpstreams    int
+		wantOpsRequestID string
+		accountExtra     map[string]any
 	}{
 		{
 			name:          "cooldown_gate",
@@ -70,6 +72,42 @@ func TestKiroCompatEndpointsReturnFailoverErrorInsteadOf502(t *testing.T) {
 			wantStatus:    http.StatusPaymentRequired,
 			wantUpstreams: 1,
 		},
+		{
+			name: "throttled_request_records_configured_k1_request_id",
+			upstream: &http.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Header: http.Header{
+					"Request-Id":       []string{"k1-official-error-id"},
+					"X-Request-Id":     []string{"transport-error-id"},
+					"X-K1-Correlation": []string{"k1-configured-correlation-id"},
+				},
+				Body: io.NopCloser(strings.NewReader(`{"message":"slow down"}`)),
+			},
+			wantStatus:       http.StatusTooManyRequests,
+			wantUpstreams:    1,
+			wantOpsRequestID: "k1-configured-correlation-id",
+			accountExtra: map[string]any{
+				AccountExtraUpstreamRequestIDHeader: "X-K1-Correlation",
+			},
+		},
+		{
+			name: "pre_output_eventstream_failover_records_configured_request_id",
+			upstream: &http.Response{
+				StatusCode: http.StatusOK,
+				Header: http.Header{
+					"Content-Type":     []string{"application/vnd.amazon.eventstream"},
+					"Request-Id":       []string{"k1-official-eventstream-id"},
+					"X-K1-Correlation": []string{"k1-configured-correlation-id"},
+				},
+				Body: io.NopCloser(bytes.NewReader(buildKiroExceptionFrameForTest(t, "ThrottlingException"))),
+			},
+			wantStatus:       http.StatusTooManyRequests,
+			wantUpstreams:    1,
+			wantOpsRequestID: "k1-configured-correlation-id",
+			accountExtra: map[string]any{
+				AccountExtraUpstreamRequestIDHeader: "X-K1-Correlation",
+			},
+		},
 	}
 
 	for _, ep := range endpoints {
@@ -78,7 +116,14 @@ func TestKiroCompatEndpointsReturnFailoverErrorInsteadOf502(t *testing.T) {
 				resetKiroCacheTracker()
 				upstream := &httpUpstreamRecorder{}
 				if tc.upstream != nil {
-					upstream.responses = []*http.Response{tc.upstream}
+					response := *tc.upstream
+					if tc.upstream.Body != nil {
+						responseBody, readErr := io.ReadAll(tc.upstream.Body)
+						require.NoError(t, readErr)
+						tc.upstream.Body = io.NopCloser(bytes.NewReader(responseBody))
+						response.Body = io.NopCloser(bytes.NewReader(responseBody))
+					}
+					upstream.responses = []*http.Response{&response}
 				}
 				svc := &GatewayService{
 					httpUpstream:        upstream,
@@ -92,6 +137,7 @@ func TestKiroCompatEndpointsReturnFailoverErrorInsteadOf502(t *testing.T) {
 					Type:        AccountTypeAPIKey,
 					Concurrency: 1,
 					Credentials: map[string]any{"api_key": "ksk_test"},
+					Extra:       tc.accountExtra,
 				}
 				body := []byte(ep.body)
 				rec := httptest.NewRecorder()
@@ -105,8 +151,20 @@ func TestKiroCompatEndpointsReturnFailoverErrorInsteadOf502(t *testing.T) {
 				var failoverErr *UpstreamFailoverError
 				require.True(t, errors.As(err, &failoverErr), "want *UpstreamFailoverError, got %T: %v", err, err)
 				require.Equal(t, tc.wantStatus, failoverErr.StatusCode)
+				if tc.name == "pre_output_eventstream_failover_records_configured_request_id" {
+					require.Equal(t, "k1-configured-correlation-id", failoverErr.ResponseHeaders.Get("X-K1-Correlation"),
+						"pre-output failover must retain raw K1 response headers for diagnostics")
+				}
 				require.False(t, c.Writer.Written(), "must not write a client response before failover; got %d %s", rec.Code, rec.Body.String())
 				require.Len(t, upstream.requests, tc.wantUpstreams)
+				if tc.wantOpsRequestID != "" {
+					raw, ok := c.Get(OpsUpstreamErrorsKey)
+					require.True(t, ok)
+					events, ok := raw.([]*OpsUpstreamErrorEvent)
+					require.True(t, ok)
+					require.NotEmpty(t, events)
+					require.Equal(t, tc.wantOpsRequestID, events[len(events)-1].UpstreamRequestID)
+				}
 			})
 		}
 	}

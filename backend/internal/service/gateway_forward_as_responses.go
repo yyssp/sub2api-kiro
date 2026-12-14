@@ -164,6 +164,7 @@ func (s *GatewayService) ForwardAsResponses(
 	anthropicBody = enforceCacheControlLimit(anthropicBody)
 
 	var resp *http.Response
+	var upstreamHeaders http.Header
 	var compactionRetry func() (*http.Response, error)
 	var reasoningEffort *string
 	if isKiroDirectModeAccount(account) {
@@ -172,16 +173,28 @@ func (s *GatewayService) ForwardAsResponses(
 		// the final converted request body as the billing source instead.
 		reasoningEffort = NormalizeClaudeOutputEffort(gjson.GetBytes(anthropicBody, "output_config.effort").String())
 		reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, anthropicBody, mappedModel)
-		resp, _, err = s.openKiroAnthropicStreamResponse(ctx, account, parsed, anthropicBody, mappedModel, originalModel, c.Request.Header, group, cachePlan)
+		resp, _, upstreamHeaders, err = s.openKiroAnthropicStreamResponse(ctx, account, parsed, anthropicBody, mappedModel, originalModel, c.Request.Header, group, cachePlan)
 		if err == nil && isCompact {
 			compactionRetry = newKiroCompactionRetry(anthropicBody, mappedModel, func(retryBody []byte) (*http.Response, error) {
-				retryResp, _, retryErr := s.openKiroAnthropicStreamResponse(ctx, account, parsed, retryBody, mappedModel, originalModel, c.Request.Header, group, cachePlan)
+				retryResp, _, retryHeaders, retryErr := s.openKiroAnthropicStreamResponse(ctx, account, parsed, retryBody, mappedModel, originalModel, c.Request.Header, group, cachePlan)
+				if retryErr == nil {
+					upstreamHeaders = retryHeaders
+				} else {
+					var retryFailover *UpstreamFailoverError
+					if errors.As(retryErr, &retryFailover) {
+						if len(retryFailover.ResponseHeaders) > 0 {
+							upstreamHeaders = retryFailover.ResponseHeaders.Clone()
+						} else if len(retryHeaders) > 0 {
+							upstreamHeaders = retryHeaders
+						}
+					}
+				}
 				return retryResp, retryErr
 			})
 			resp, err = retryKiroCompactionOnContextLength(resp, compactionRetry)
 		}
 		if err != nil {
-			if failoverErr := kiroFailoverFromOpenErr(c, account, err); failoverErr != nil {
+			if failoverErr := kiroFailoverFromOpenErr(c, account, err, upstreamHeaders); failoverErr != nil {
 				return nil, failoverErr
 			}
 			// behavior=reject 时请求没发出去，不能报成上游故障。见 respondKiroPayloadTooLarge。
@@ -245,6 +258,7 @@ func (s *GatewayService) ForwardAsResponses(
 			}
 			break
 		}
+		upstreamHeaders = resp.Header.Clone()
 
 		// Bill the final Anthropic effort after conversion and account normalization.
 		// For example, OpenAI xhigh is forwarded as output_config.effort=max.
@@ -275,7 +289,7 @@ func (s *GatewayService) ForwardAsResponses(
 				AccountID:          account.ID,
 				AccountName:        account.Name,
 				UpstreamStatusCode: resp.StatusCode,
-				UpstreamRequestID:  resp.Header.Get("x-request-id"),
+				UpstreamRequestID:  compatUpstreamRequestID(account, resp.Header),
 				Kind:               "failover",
 				Message:            upstreamMsg,
 			})
@@ -323,7 +337,7 @@ func (s *GatewayService) ForwardAsResponses(
 				}
 				_ = s.failCompactionWithCode(c, clientStream, mapUpstreamStatusCode(upstreamStatus), code, message, requestID)
 			}
-			return nil, s.handleKiroUpstreamException(ctx, c, account, mappedModel, anthropicBody, exc, resp.Header, writeCompactionError)
+			return nil, s.handleKiroUpstreamException(ctx, c, account, mappedModel, anthropicBody, exc, upstreamHeaders, writeCompactionError)
 		}
 	} else if clientStream {
 		writerSizeBeforeStream := c.Writer.Size()
@@ -332,7 +346,10 @@ func (s *GatewayService) ForwardAsResponses(
 		switch {
 		case errors.As(handleErr, &sseErr):
 			outputStarted := c.Writer.Size() != writerSizeBeforeStream
-			if kiroResult, handled, kiroErr := s.handleKiroStreamErrorEvent(ctx, c, account, resp, anthropicBody, originalModel, mappedModel, mappedModel, startTime, sseErr.RawData, outputStarted, writeKiroResponsesError); handled {
+			if kiroResult, handled, kiroErr := s.handleKiroStreamErrorEvent(ctx, c, account, upstreamHeaders, anthropicBody, originalModel, mappedModel, mappedModel, startTime, sseErr.RawData, outputStarted, writeKiroResponsesError); handled {
+				if kiroResult != nil {
+					kiroResult.UpstreamHeaders = upstreamHeaders.Clone()
+				}
 				return kiroResult, kiroErr
 			}
 			return nil, s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, mappedModel, outputStarted)
@@ -343,8 +360,17 @@ func (s *GatewayService) ForwardAsResponses(
 		result, handleErr = s.handleResponsesBufferedStreamingResponse(resp, c, originalModel, mappedModel, reasoningEffort, startTime, clientToolMapping)
 		if exc := kiroUpstreamExceptionFromError(handleErr); exc != nil {
 			// 非流式客户端还没收到任何字节：与 /v1/messages 非流式一致，按 Kiro HTTP 错误处理。
-			return nil, s.handleKiroUpstreamException(ctx, c, account, mappedModel, anthropicBody, exc, resp.Header, writeKiroResponsesError)
+			return nil, s.handleKiroUpstreamException(ctx, c, account, mappedModel, anthropicBody, exc, upstreamHeaders, writeKiroResponsesError)
 		}
+	}
+	if handleErr != nil {
+		var webSearchErr *kiroWebSearchResponseError
+		if errors.As(handleErr, &webSearchErr) {
+			appendKiroWebSearchStreamError(c, account, webSearchErr)
+		}
+	}
+	if result != nil {
+		result.UpstreamHeaders = upstreamHeaders
 	}
 	return result, handleErr
 }

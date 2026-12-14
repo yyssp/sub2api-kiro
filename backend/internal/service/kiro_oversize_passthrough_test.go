@@ -236,3 +236,40 @@ func TestKiroCompactionFailsWhenRetryStillOverflows(t *testing.T) {
 	require.Contains(t, out, `"code":"context_length_exceeded"`)
 	require.NotContains(t, out, "Input is too long")
 }
+
+func TestKiroResponsesCompactionRetryFailoverUsesRetryRequestID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &httpUpstreamRecorder{responses: []*http.Response{
+		{
+			StatusCode: http.StatusBadRequest,
+			Header:     http.Header{"Content-Type": []string{"application/json"}, "Request-Id": []string{"k1-initial-400-id"}},
+			Body:       io.NopCloser(strings.NewReader(`{"message":"Input is too long.","reason":"CONTENT_LENGTH_EXCEEDS_THRESHOLD"}`)),
+		},
+		{
+			StatusCode: http.StatusOK,
+			Header: http.Header{
+				"Content-Type": []string{"application/vnd.amazon.eventstream"},
+				"Request-Id":   []string{"k1-retry-throttle-id"},
+			},
+			Body: io.NopCloser(bytes.NewReader(buildKiroExceptionFrameForTest(t, "ThrottlingException"))),
+		},
+	}}
+	svc := newKiroErrorReportingTestService(upstream)
+	body := kiroCompactionRequestBody(strings.Repeat("R", 60*1024))
+	c, _ := newKiroErrorReportingTestContext("/v1/responses", body)
+
+	result, err := svc.ForwardAsResponses(context.Background(), c, newKiroErrorReportingTestAccount(), body, &ParsedRequest{})
+	require.Nil(t, result)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, http.StatusTooManyRequests, failoverErr.StatusCode)
+	require.Equal(t, "k1-retry-throttle-id", failoverErr.ResponseHeaders.Get("request-id"),
+		"retry failover must carry the second K1 response headers, not the initial context-length response")
+	raw, ok := c.Get(OpsUpstreamErrorsKey)
+	require.True(t, ok)
+	events, ok := raw.([]*OpsUpstreamErrorEvent)
+	require.True(t, ok)
+	require.NotEmpty(t, events)
+	require.Equal(t, "k1-retry-throttle-id", events[len(events)-1].UpstreamRequestID)
+	require.Len(t, upstream.requests, 2)
+}

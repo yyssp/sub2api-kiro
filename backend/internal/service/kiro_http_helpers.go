@@ -167,6 +167,15 @@ func buildKiroRequestID(resp *http.Response) string {
 	if resp == nil {
 		return ""
 	}
+	// K1 v0.0.324 emits these Anthropic response headers from the same
+	// request ID used by usage_records.id. Prefer them when present, while
+	// retaining the legacy transport IDs for direct AWS Kiro responses.
+	if requestID := strings.TrimSpace(resp.Header.Get("request-id")); requestID != "" {
+		return requestID
+	}
+	if requestID := strings.TrimSpace(resp.Header.Get("anthropic-request-id")); requestID != "" {
+		return requestID
+	}
 	if requestID := strings.TrimSpace(resp.Header.Get("x-request-id")); requestID != "" {
 		return requestID
 	}
@@ -174,6 +183,17 @@ func buildKiroRequestID(resp *http.Response) string {
 		return requestID
 	}
 	return strings.TrimSpace(resp.Header.Get("x-amz-request-id"))
+}
+
+func copyKiroRequestIDHeaders(dst, src http.Header) {
+	if dst == nil || src == nil {
+		return
+	}
+	for _, name := range []string{"request-id", "anthropic-request-id", "x-request-id", "x-amzn-requestid", "x-amz-request-id"} {
+		if value := strings.TrimSpace(src.Get(name)); value != "" {
+			dst.Set(name, value)
+		}
+	}
 }
 
 // isKiroSuspendedBody 识别账号被封禁/锁定的响应体（临时封禁、永久封禁、锁号）。

@@ -131,6 +131,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	anthropicBody = enforceCacheControlLimit(anthropicBody)
 
 	var resp *http.Response
+	var upstreamHeaders http.Header
 	var reasoningEffort *string
 	if isKiroDirectModeAccount(account) {
 		ctx = withKiroAttemptBudget(ctx, c)
@@ -138,9 +139,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		// the final converted request body as the billing source instead.
 		reasoningEffort = NormalizeClaudeOutputEffort(gjson.GetBytes(anthropicBody, "output_config.effort").String())
 		reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, anthropicBody, mappedModel)
-		resp, _, err = s.openKiroAnthropicStreamResponse(ctx, account, parsed, anthropicBody, mappedModel, originalModel, c.Request.Header, group, cachePlan)
+		resp, _, upstreamHeaders, err = s.openKiroAnthropicStreamResponse(ctx, account, parsed, anthropicBody, mappedModel, originalModel, c.Request.Header, group, cachePlan)
 		if err != nil {
-			if failoverErr := kiroFailoverFromOpenErr(c, account, err); failoverErr != nil {
+			if failoverErr := kiroFailoverFromOpenErr(c, account, err, upstreamHeaders); failoverErr != nil {
 				return nil, failoverErr
 			}
 			// behavior=reject 时请求没发出去，不能报成上游故障。见 respondKiroPayloadTooLarge。
@@ -204,6 +205,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 			}
 			break
 		}
+		upstreamHeaders = resp.Header.Clone()
 		// Bill the final Anthropic effort after conversion and account normalization.
 		// For example, OpenAI xhigh is forwarded as output_config.effort=max.
 		reasoningEffort = NormalizeClaudeOutputEffort(gjson.GetBytes(forwardedBody, "output_config.effort").String())
@@ -233,7 +235,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 				AccountID:          account.ID,
 				AccountName:        account.Name,
 				UpstreamStatusCode: resp.StatusCode,
-				UpstreamRequestID:  resp.Header.Get("x-request-id"),
+				UpstreamRequestID:  compatUpstreamRequestID(account, resp.Header),
 				Kind:               "failover",
 				Message:            upstreamMsg,
 			})
@@ -269,7 +271,10 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		switch {
 		case errors.As(handleErr, &sseErr):
 			outputStarted := c.Writer.Size() != writerSizeBeforeStream
-			if kiroResult, handled, kiroErr := s.handleKiroStreamErrorEvent(ctx, c, account, resp, anthropicBody, originalModel, mappedModel, mappedModel, startTime, sseErr.RawData, outputStarted, writeKiroCCError); handled {
+			if kiroResult, handled, kiroErr := s.handleKiroStreamErrorEvent(ctx, c, account, upstreamHeaders, anthropicBody, originalModel, mappedModel, mappedModel, startTime, sseErr.RawData, outputStarted, writeKiroCCError); handled {
+				if kiroResult != nil {
+					kiroResult.UpstreamHeaders = upstreamHeaders.Clone()
+				}
 				return kiroResult, kiroErr
 			}
 			return nil, s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, mappedModel, outputStarted)
@@ -280,10 +285,19 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		result, handleErr = s.handleCCBufferedFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
 		if exc := kiroUpstreamExceptionFromError(handleErr); exc != nil {
 			// 非流式客户端还没收到任何字节：与 /v1/messages 非流式一致，按 Kiro HTTP 错误处理。
-			return nil, s.handleKiroUpstreamException(ctx, c, account, mappedModel, anthropicBody, exc, resp.Header, writeKiroCCError)
+			return nil, s.handleKiroUpstreamException(ctx, c, account, mappedModel, anthropicBody, exc, upstreamHeaders, writeKiroCCError)
+		}
+	}
+	if handleErr != nil {
+		var webSearchErr *kiroWebSearchResponseError
+		if errors.As(handleErr, &webSearchErr) {
+			appendKiroWebSearchStreamError(c, account, webSearchErr)
 		}
 	}
 
+	if result != nil {
+		result.UpstreamHeaders = upstreamHeaders
+	}
 	return result, handleErr
 }
 

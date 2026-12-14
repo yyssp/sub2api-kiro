@@ -67,7 +67,7 @@ func kiroStreamTestBody(t *testing.T) []byte {
 // 首字节前的限流异常必须变成 failover 错误换号，而不是给客户端一个必失败的 200。
 func TestOpenKiroStreamFailsOverOnExceptionBeforeOutput(t *testing.T) {
 	svc, account := newKiroStreamTestService(t, buildKiroExceptionFrameForTest(t, "ThrottlingException"))
-	resp, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
+	resp, _, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
 	require.Nil(t, resp)
 	var failoverErr *UpstreamFailoverError
 	require.True(t, errors.As(err, &failoverErr), "got %v", err)
@@ -77,9 +77,15 @@ func TestOpenKiroStreamFailsOverOnExceptionBeforeOutput(t *testing.T) {
 // 首字节前的输入超长要合成 400，交给既有的 prompt is too long 改写。
 func TestOpenKiroStreamContentLengthBeforeOutputBecomesOversize400(t *testing.T) {
 	svc, account := newKiroStreamTestService(t, buildKiroExceptionFrameForTest(t, "ContentLengthExceededException"))
-	resp, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
+	const upstreamRequestID = "k1-pre-output-error-id"
+	queued := svc.httpUpstream.(*queuedHTTPUpstream)
+	queued.responses[0].Header.Set("request-id", upstreamRequestID)
+	resp, _, upstreamHeaders, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Equal(t, upstreamRequestID, resp.Header.Get("request-id"),
+		"a synthesized pre-output error must keep the original K1 ID for downstream error logging")
+	require.Equal(t, upstreamRequestID, upstreamHeaders.Get("request-id"))
 	body, _ := io.ReadAll(resp.Body)
 	require.Equal(t, kiroErrorBadRequestOversize, classifyKiroHTTPError(resp.StatusCode, string(body)).Category)
 }
@@ -91,7 +97,7 @@ func TestOpenKiroStreamExceptionAfterOutputUsesSSEError(t *testing.T) {
 	_, _ = upstream.Write(buildKiroExceptionFrameForTest(t, "InternalServerException"))
 	svc, account := newKiroStreamTestService(t, upstream.Bytes())
 
-	resp, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
+	resp, _, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	out, _ := io.ReadAll(resp.Body)
@@ -110,7 +116,7 @@ func TestKiroStreamHandoffSuccessfulStream(t *testing.T) {
 	var upstream bytes.Buffer
 	_, _ = upstream.Write(buildKiroEventStreamFrame(t, "assistantResponseEvent", map[string]any{"assistantResponseEvent": map[string]any{"content": "hello"}}))
 	svc, account := newKiroStreamTestService(t, upstream.Bytes())
-	resp, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
+	resp, _, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), account, nil, kiroStreamTestBody(t), "claude-sonnet-4-6", "claude-sonnet-4-6", nil, nil, nil)
 	require.NoError(t, err)
 	out, _ := io.ReadAll(resp.Body)
 	require.True(t, strings.Contains(string(out), "message_stop"))

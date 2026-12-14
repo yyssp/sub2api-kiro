@@ -143,12 +143,17 @@ func kiroContextLengthClientMessage(statusCode int, body []byte) (string, bool) 
 
 // logKiroStreamInterrupted 记录 Kiro 流转换中途失败的真实原因。客户端只收到
 // "stream interrupted"，网关侧只看到 "missing terminal event"，不记这里就无从排查。
-func logKiroStreamInterrupted(ctx context.Context, account *Account, mappedModel, requestModel string, err error) {
+func logKiroStreamInterrupted(ctx context.Context, account *Account, mappedModel, requestModel string, err error, upstreamHeaders ...http.Header) {
+	var upstreamRequestID string
+	if len(upstreamHeaders) > 0 {
+		upstreamRequestID = UpstreamRequestIDFromHeaders(account, upstreamHeaders[0])
+	}
 	logger.FromContext(ctx).Warn("kiro.stream_interrupted",
 		zap.Int64("account_id", account.ID),
 		zap.String("account_name", account.Name),
 		zap.String("mapped_model", mappedModel),
 		zap.String("requested_model", requestModel),
+		zap.String("upstream_request_id", upstreamRequestID),
 		zap.Error(err),
 	)
 }
@@ -167,16 +172,26 @@ func writeKiroMessagesRequestError(c *gin.Context) {
 // kiroFailoverFromOpenErr 识别打开 Kiro 上游时返回的可换号错误（本地冷却闸门、402 额度耗尽），
 // 记一条 failover 事件后原样返回，交给 handler 换号；其它错误返回 nil，由调用方按请求失败处理。
 // Messages / Responses / Chat Completions 三个入口必须共用它，否则冷却中的号会直接回 502 而不换号。
-func kiroFailoverFromOpenErr(c *gin.Context, account *Account, err error) *UpstreamFailoverError {
+func kiroFailoverFromOpenErr(c *gin.Context, account *Account, err error, responseHeaders ...http.Header) *UpstreamFailoverError {
 	var failoverErr *UpstreamFailoverError
 	if !errors.As(err, &failoverErr) {
 		return nil
+	}
+	var upstreamHeaders http.Header
+	if len(failoverErr.ResponseHeaders) > 0 {
+		upstreamHeaders = failoverErr.ResponseHeaders
+	} else if len(responseHeaders) > 0 {
+		upstreamHeaders = responseHeaders[0]
+	}
+	if len(upstreamHeaders) > 0 {
+		failoverErr.ResponseHeaders = upstreamHeaders.Clone()
 	}
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 		Platform:           account.Platform,
 		AccountID:          account.ID,
 		AccountName:        account.Name,
 		UpstreamStatusCode: failoverErr.StatusCode,
+		UpstreamRequestID:  UpstreamRequestIDFromHeaders(account, upstreamHeaders),
 		Kind:               "failover",
 		Message:            sanitizeUpstreamErrorMessage(err.Error()),
 	})
@@ -225,12 +240,12 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 			ctx, c, account, parsed.Group, body, mappedModel,
 			"anthropic_messages", inputTokens,
 		)
-		resp, _, err := s.openKiroAnthropicStreamResponse(
+		resp, _, upstreamHeaders, err := s.openKiroAnthropicStreamResponse(
 			ctx, account, parsed, body, mappedModel, originalModel,
 			c.Request.Header, parsed.Group, cachePlan,
 		)
 		if err != nil {
-			if failoverErr := kiroFailoverFromOpenErr(c, account, err); failoverErr != nil {
+			if failoverErr := kiroFailoverFromOpenErr(c, account, err, upstreamHeaders); failoverErr != nil {
 				return nil, failoverErr
 			}
 			// 必须在通用 502 之前判：behavior=reject 时请求根本没发出去，
@@ -268,12 +283,32 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 		writerSizeBeforeStream := c.Writer.Size()
 		streamResult, err := s.handleStreamingResponse(ctx, resp, c, account, startTime, originalModel, mappedModel, false)
 		if err != nil {
+			var webSearchErr *kiroWebSearchResponseError
+			if errors.As(err, &webSearchErr) {
+				appendKiroWebSearchStreamError(c, account, webSearchErr)
+				if streamResult != nil {
+					if streamResult.usage == nil {
+						streamResult.usage = &ClaudeUsage{}
+					}
+					return &ForwardResult{
+						RequestID:       buildKiroRequestID(&http.Response{Header: upstreamHeaders}),
+						UpstreamHeaders: upstreamHeaders.Clone(),
+						Usage:           *streamResult.usage,
+						Model:           originalModel,
+						UpstreamModel:   upstreamModel,
+						Stream:          true,
+						Duration:        time.Since(startTime),
+						FirstTokenMs:    streamResult.firstTokenMs,
+					}, err
+				}
+				return nil, err
+			}
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
 				// Kiro 上游异常见 handleKiroStreamErrorEvent。其它 error 事件（转换中断时补的
 				// "stream interrupted"）照旧原样返回，由 handler 补写终止错误。
 				outputStarted := c.Writer.Size() != writerSizeBeforeStream
-				if result, handled, kiroErr := s.handleKiroStreamErrorEvent(ctx, c, account, resp, body, originalModel, mappedModel, upstreamModel, startTime, sseErr.RawData, outputStarted, writeKiroMessagesError); handled {
+				if result, handled, kiroErr := s.handleKiroStreamErrorEvent(ctx, c, account, upstreamHeaders, body, originalModel, mappedModel, upstreamModel, startTime, sseErr.RawData, outputStarted, writeKiroMessagesError); handled {
 					return result, kiroErr
 				}
 			}
@@ -285,6 +320,7 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 		requestID := buildKiroRequestID(resp)
 		return &ForwardResult{
 			RequestID:        requestID,
+			UpstreamHeaders:  upstreamHeaders,
 			Usage:            *streamResult.usage,
 			Model:            originalModel,
 			UpstreamModel:    upstreamModel,
@@ -319,17 +355,39 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 			c.Header("request-id", claudeReqID)
 			c.Data(http.StatusOK, "application/json", webSearchResult.ResponseBody)
 			return &ForwardResult{
-				RequestID:     webSearchResult.RequestID,
-				Usage:         webSearchResult.Usage,
-				Model:         originalModel,
-				UpstreamModel: upstreamModel,
-				Stream:        false,
-				Duration:      time.Since(startTime),
+				RequestID:       webSearchResult.RequestID,
+				UpstreamHeaders: webSearchResult.UpstreamHeaders,
+				Usage:           webSearchResult.Usage,
+				Model:           originalModel,
+				UpstreamModel:   upstreamModel,
+				Stream:          false,
+				Duration:        time.Since(startTime),
 			}, nil
 		default:
 			var httpErr *kiroWebSearchHTTPError
 			if errors.As(webSearchErr, &httpErr) && httpErr.Response != nil {
 				return nil, s.handleKiroHTTPError(ctx, httpErr.Response, c, account, mappedModel, body)
+			}
+			var responseErr *kiroWebSearchResponseError
+			if errors.As(webSearchErr, &responseErr) && responseErr != nil {
+				var upstreamExc *kiropkg.KiroUpstreamException
+				if errors.As(webSearchErr, &upstreamExc) {
+					logKiroUpstreamException(ctx, account, mappedModel, originalModel, upstreamExc, false)
+					return nil, s.handleKiroUpstreamException(ctx, c, account, mappedModel, body, upstreamExc, responseErr.ResponseHeaders, writeKiroMessagesError)
+				}
+				safeErr := sanitizeUpstreamErrorMessage(webSearchErr.Error())
+				requestID := UpstreamRequestIDFromHeaders(account, responseErr.ResponseHeaders)
+				appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+					Platform:           account.Platform,
+					AccountID:          account.ID,
+					AccountName:        account.Name,
+					UpstreamStatusCode: responseErr.StatusCode,
+					UpstreamRequestID:  requestID,
+					Kind:               "response_parse_error",
+					Message:            safeErr,
+				})
+				writeKiroMessagesRequestError(c)
+				return nil, fmt.Errorf("kiro web search response parse failed: %s", safeErr)
 			}
 			if failoverErr := kiroFailoverFromOpenErr(c, account, webSearchErr); failoverErr != nil {
 				return nil, failoverErr
@@ -426,12 +484,13 @@ func (s *GatewayService) forwardKiroMessages(ctx context.Context, c *gin.Context
 	upstreamModel := resolveKiroUpstreamModel(mappedModel)
 
 	return &ForwardResult{
-		RequestID:     requestID,
-		Usage:         usage,
-		Model:         originalModel,
-		UpstreamModel: upstreamModel,
-		Stream:        false,
-		Duration:      time.Since(startTime),
+		RequestID:       requestID,
+		UpstreamHeaders: resp.Header.Clone(),
+		Usage:           usage,
+		Model:           originalModel,
+		UpstreamModel:   upstreamModel,
+		Stream:          false,
+		Duration:        time.Since(startTime),
 	}, nil
 }
 
@@ -467,15 +526,15 @@ func rewriteKiroClaudeResponseUsage(body []byte, usage ClaudeUsage) []byte {
 	return body
 }
 
-func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, account *Account, parsed *ParsedRequest, anthropicBody []byte, mappedModel, requestModel string, headers http.Header, group *Group, cachePlanOverride *cacheEmulationPlan) (*http.Response, int, error) {
+func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, account *Account, parsed *ParsedRequest, anthropicBody []byte, mappedModel, requestModel string, headers http.Header, group *Group, cachePlanOverride *cacheEmulationPlan) (*http.Response, int, http.Header, error) {
 	token, tokenType, err := s.GetAccessToken(ctx, account)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	// Kiro 直连 AWS 支持两类 token:OAuth access_token 与 API Key(ksk_*)。
 	// API Key 模式下 GetAccessToken 返回 tokenType "apikey"(无需刷新)。
 	if tokenType != "oauth" && tokenType != "apikey" {
-		return nil, 0, fmt.Errorf("kiro requires oauth or apikey token, got %s", tokenType)
+		return nil, 0, nil, fmt.Errorf("kiro requires oauth or apikey token, got %s", tokenType)
 	}
 
 	// 客户端断开不应取消仍在收集计费用量的上游读取；detachStreamUpstreamContext
@@ -500,11 +559,31 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 		pr, pw := io.Pipe()
 		headers := make(http.Header)
 		headers.Set("Content-Type", "text/event-stream")
+		upstreamHeaders := make(http.Header)
+		streamAttribution := &kiroWebSearchStreamAttribution{}
 		go func() {
-			streamErr := s.streamKiroWebSearchAsAnthropic(upstreamCtx, account, anthropicBody, mappedModel, requestModel, token, inputTokens, headers, pw, plan)
+			// The stream routine writes upstreamHeaders before it closes pw. The
+			// reader only consumes this map after the pipe reaches EOF/error, which
+			// keeps K1 attribution separate from the client-facing headers above.
+			streamErr := s.streamKiroWebSearchAsAnthropic(upstreamCtx, account, anthropicBody, mappedModel, requestModel, token, inputTokens, headers, upstreamHeaders, streamAttribution, pw, plan)
 			if streamErr != nil {
-				logKiroStreamInterrupted(upstreamCtx, account, mappedModel, requestModel, streamErr)
-				_ = pw.CloseWithError(streamErr)
+				logKiroStreamInterrupted(upstreamCtx, account, mappedModel, requestModel, streamErr, upstreamHeaders)
+				cause := streamErr
+				var failoverErr *UpstreamFailoverError
+				if errors.As(streamErr, &failoverErr) {
+					// The synthetic stream already emitted message_start and search
+					// events. Preserve status/headers for Ops, but sever the failover
+					// error chain so the request handler cannot switch accounts now.
+					cause = errors.New(streamAttribution.Message)
+				}
+				responseErr := &kiroWebSearchResponseError{
+					Err:             cause,
+					StatusCode:      streamAttribution.StatusCode,
+					ResponseHeaders: upstreamHeaders.Clone(),
+					Message:         streamAttribution.Message,
+					Kind:            streamAttribution.Kind,
+				}
+				_ = pw.CloseWithError(responseErr)
 				return
 			}
 			_ = pw.Close()
@@ -513,20 +592,23 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 			StatusCode: http.StatusOK,
 			Header:     headers,
 			Body:       pr,
-		}, inputTokens, nil
+		}, inputTokens, upstreamHeaders, nil
 	}
 
 	resp, requestCtx, err := s.executeKiroUpstreamWithParsed(upstreamCtx, account, parsed, anthropicBody, mappedModel, requestModel, token, headers)
 	if err != nil {
 		var failoverErr *UpstreamFailoverError
 		if errors.As(err, &failoverErr) {
-			return nil, inputTokens, err
+			return nil, inputTokens, nil, err
 		}
-		return nil, inputTokens, err
+		return nil, inputTokens, nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp, inputTokens, nil
+		return resp, inputTokens, resp.Header.Clone(), nil
 	}
+	// Preserve the real Kiro response headers before the client-facing stream
+	// wrapper replaces request-id headers with a locally generated Claude ID.
+	upstreamHeaders := resp.Header.Clone()
 	plan := cachePlanOverride
 	if plan == nil {
 		// Cache planning follows k1; billing keeps the metering estimate.
@@ -572,7 +654,7 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 			if exc != nil {
 				_, _ = io.WriteString(pw, kiroUpstreamExceptionSSE(exc))
 			} else {
-				logKiroStreamInterrupted(upstreamCtx, account, mappedModel, requestModel, streamErr)
+				logKiroStreamInterrupted(upstreamCtx, account, mappedModel, requestModel, streamErr, upstreamHeaders)
 				_, _ = io.WriteString(pw, kiroStreamErrorEvent(streamErr))
 			}
 			_ = pw.CloseWithError(streamErr)
@@ -599,14 +681,18 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 	}()
 
 	if failErr := handoff.wait(ctx, kiroFirstOutputWait); failErr != nil {
-		return s.kiroPreOutputFailure(ctx, account, accountKeyForKiroAccount(account), failErr, inputTokens)
+		failureResp, inputCount, openErr := s.kiroPreOutputFailure(ctx, account, accountKeyForKiroAccount(account), failErr, inputTokens)
+		if failureResp != nil {
+			copyKiroRequestIDHeaders(failureResp.Header, upstreamHeaders)
+		}
+		return failureResp, inputCount, upstreamHeaders, openErr
 	}
 
 	return &http.Response{
 		StatusCode: resp.StatusCode,
 		Header:     wrappedHeaders,
 		Body:       pr,
-	}, inputTokens, nil
+	}, inputTokens, upstreamHeaders, nil
 }
 
 // kiroFirstOutputWait 是交给 handler 前等待首个输出字节的上限。
@@ -1548,7 +1634,7 @@ func (s *GatewayService) handleKiroHTTPErrorWith(ctx context.Context, resp *http
 			AccountID:          account.ID,
 			AccountName:        account.Name,
 			UpstreamStatusCode: resp.StatusCode,
-			UpstreamRequestID:  buildKiroRequestID(resp),
+			UpstreamRequestID:  UpstreamRequestIDFromHeaders(account, resp.Header),
 			Kind:               "failover",
 			Message:            upstreamMsg,
 		})
@@ -1575,7 +1661,7 @@ func (s *GatewayService) handleKiroHTTPErrorWith(ctx context.Context, resp *http
 		AccountID:          account.ID,
 		AccountName:        account.Name,
 		UpstreamStatusCode: resp.StatusCode,
-		UpstreamRequestID:  buildKiroRequestID(resp),
+		UpstreamRequestID:  UpstreamRequestIDFromHeaders(account, resp.Header),
 		Kind:               "http_error",
 		Message:            upstreamMsg,
 	})
@@ -1622,7 +1708,7 @@ func (s *GatewayService) buildKiroInvalidModelUpstreamEvent(account *Account, re
 		AccountID:           account.ID,
 		AccountName:         account.Name,
 		UpstreamStatusCode:  resp.StatusCode,
-		UpstreamRequestID:   buildKiroRequestID(resp),
+		UpstreamRequestID:   UpstreamRequestIDFromHeaders(account, resp.Header),
 		Kind:                "failover",
 		Message:             upstreamMsg,
 		RequestedModel:      requestedModel,

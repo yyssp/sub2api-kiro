@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
@@ -157,6 +158,10 @@ func buildKiroExceptionFrame(t *testing.T, exceptionType, payload string) []byte
 }
 
 func forwardKiroWithUpstreamFrames(t *testing.T, stream bool, frames ...[]byte) (*ForwardResult, error, *httptest.ResponseRecorder, *queuedHTTPUpstream) {
+	return forwardKiroWithUpstreamHeaders(t, stream, nil, frames...)
+}
+
+func forwardKiroWithUpstreamHeaders(t *testing.T, stream bool, headers http.Header, frames ...[]byte) (*ForwardResult, error, *httptest.ResponseRecorder, *queuedHTTPUpstream) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
@@ -174,9 +179,16 @@ func forwardKiroWithUpstreamFrames(t *testing.T, stream bool, frames ...[]byte) 
 	for _, f := range frames {
 		_, _ = body.Write(f)
 	}
+	if headers == nil {
+		headers = make(http.Header)
+	}
+	headers = headers.Clone()
+	if headers.Get("Content-Type") == "" {
+		headers.Set("Content-Type", "application/vnd.amazon.eventstream")
+	}
 	upstream := &queuedHTTPUpstream{responses: []*http.Response{{
 		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"application/vnd.amazon.eventstream"}},
+		Header:     headers,
 		Body:       io.NopCloser(body),
 	}}}
 	svc := &GatewayService{
@@ -195,6 +207,56 @@ func forwardKiroWithUpstreamFrames(t *testing.T, stream bool, frames ...[]byte) 
 	require.NoError(t, err)
 	result, err := svc.Forward(context.Background(), c, account, parsed)
 	return result, err, rec, upstream
+}
+
+func TestForwardKiroSuccessPreservesK1RequestIDForUsage(t *testing.T) {
+	const upstreamRequestID = "k1-success-request-123"
+	result, err, _, _ := forwardKiroWithUpstreamHeaders(t, true, http.Header{
+		"Request-Id": []string{upstreamRequestID},
+	},
+		buildKiroEventStreamFrame(t, "assistantResponseEvent", map[string]any{"assistantResponseEvent": map[string]any{"content": "hello"}}),
+		buildKiroEventStreamFrame(t, "contextUsageEvent", map[string]any{"contextUsageEvent": map[string]any{"contextUsagePercentage": 1}}),
+		buildKiroEventStreamFrame(t, "messageStopEvent", map[string]any{"messageStopEvent": map[string]any{"stop_reason": "end_turn"}}),
+	)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, upstreamRequestID, result.UpstreamHeaders.Get("request-id"),
+		"the client-facing stream wrapper replaces request-id; ForwardResult must retain raw Kiro headers")
+	id := usageUpstreamRequestIDPtr(&Account{Platform: PlatformKiro}, result.UpstreamHeaders, false)
+	require.NotNil(t, id)
+	require.Equal(t, upstreamRequestID, *id)
+}
+
+func TestHandleKiroStreamErrorAfterOutputPreservesK1RequestIDForPartialUsage(t *testing.T) {
+	const upstreamRequestID = "k1-partial-refusal-request-456"
+	gin.SetMode(gin.TestMode)
+	c, _ := newKiroExceptionTestContext()
+	account := &Account{ID: 44, Platform: PlatformKiro, Type: AccountTypeOAuth}
+	upstreamHeaders := http.Header{"Anthropic-Request-Id": []string{upstreamRequestID}}
+	exc := &kiropkg.KiroUpstreamException{
+		Type:    "ContentFilteredException",
+		Message: "CONTENT_FILTERED",
+		Payload: []byte(`{"reason":"CONTENT_FILTERED"}`),
+		PartialUsage: &kiropkg.Usage{
+			InputTokens:  10,
+			OutputTokens: 20,
+		},
+	}
+
+	result, handled, err := (&GatewayService{}).handleKiroStreamErrorEvent(
+		context.Background(), c, account, upstreamHeaders, []byte(`{}`),
+		"claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", time.Now(),
+		kiroUpstreamExceptionSSE(exc), true, writeKiroMessagesError,
+	)
+	require.True(t, handled)
+	require.Error(t, err)
+	require.NotNil(t, result, "the partial usage result must survive a post-output upstream refusal")
+	require.Equal(t, upstreamRequestID, result.RequestID)
+	require.Equal(t, upstreamRequestID, result.UpstreamHeaders.Get("anthropic-request-id"))
+	id := usageUpstreamRequestIDPtr(account, result.UpstreamHeaders, false)
+	require.NotNil(t, id)
+	require.Equal(t, upstreamRequestID, *id,
+		"partial usage must retain K1's official ID, never the locally generated wrapper ID")
 }
 
 func TestForwardKiroStreamExceptionBeforeOutputReturns400(t *testing.T) {
