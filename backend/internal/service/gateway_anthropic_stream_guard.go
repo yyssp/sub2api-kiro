@@ -90,7 +90,12 @@ func (s *GatewayService) anthropicPassthroughStreamFailure(ctx context.Context, 
 	}
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{ProxyID: opsUpstreamProxyID(account), ProxyName: opsUpstreamProxyName(account), Platform: account.Platform, AccountID: account.ID, AccountName: account.Name, UpstreamStatusCode: status, UpstreamRequestID: resp.Header.Get("x-request-id"), Kind: "stream_error", Message: sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage([]byte(data)))})
 	if !started {
-		return &UpstreamFailoverError{StatusCode: status, ResponseBody: []byte(data), RetryableOnSameAccount: status == http.StatusBadGateway}
+		policy := account.anthropicStreamRelayPolicy()
+		return &UpstreamFailoverError{
+			StatusCode: status, ResponseBody: []byte(data), RetryableOnSameAccount: status == http.StatusBadGateway,
+			RequestScopedTransient:   status == http.StatusBadGateway && policy.RequestScopedFailures,
+			SafeToFailoverAfterWrite: policy.PreOutputKeepalive,
+		}
 	}
 	// The handler writes one public error. Never forward the upstream error and
 	// append another fallback, or retry after content has reached the client.
@@ -106,6 +111,68 @@ func anthropicStreamDisconnectBody(reason string) string {
 type CacheStreamPolicy struct {
 	PreOutputRetryEnabled     *bool `json:"pre_output_retry_enabled,omitempty"`
 	FirstOutputTimeoutSeconds *int  `json:"first_output_timeout_seconds,omitempty"`
+}
+
+// AnthropicStreamRelayPolicy is an account-local transport policy. It does not
+// bind a cache strategy, create a cache plan, or change usage and billing.
+// Administrators opt in through Account.Extra; existing accounts keep their
+// current stream behavior when the field is absent or invalid.
+type AnthropicStreamRelayPolicy struct {
+	FirstOutputTimeoutSeconds *int `json:"first_output_timeout_seconds,omitempty"`
+	PreOutputKeepalive        bool `json:"pre_output_keepalive"`
+	RequestScopedFailures     bool `json:"request_scoped_failures"`
+}
+
+func (a *Account) anthropicStreamRelayPolicy() AnthropicStreamRelayPolicy {
+	if a == nil || a.Platform != PlatformAnthropic || a.Type != AccountTypeAPIKey || !a.IsAnthropicAPIKeyPassthroughEnabled() {
+		return AnthropicStreamRelayPolicy{}
+	}
+	raw, ok := a.Extra["anthropic_stream_relay_policy"].(map[string]any)
+	if !ok {
+		return AnthropicStreamRelayPolicy{}
+	}
+	var policy AnthropicStreamRelayPolicy
+	body, err := json.Marshal(raw)
+	if err != nil || json.Unmarshal(body, &policy) != nil {
+		return AnthropicStreamRelayPolicy{}
+	}
+	if timeout := policy.FirstOutputTimeoutSeconds; timeout != nil && (*timeout < 1 || *timeout > 1800) {
+		return AnthropicStreamRelayPolicy{}
+	}
+	return policy
+}
+
+func (p *cacheEmulationPlan) streamGuardSettingsForAccount(account *Account) (bool, int) {
+	retry, timeout := p.streamGuardSettings()
+	if override := account.anthropicStreamRelayPolicy().FirstOutputTimeoutSeconds; override != nil {
+		timeout = *override
+	}
+	return retry, timeout
+}
+
+// Only complete SSE heartbeat events may bypass the pre-output staging buffer.
+// Metadata from an unsuccessful attempt must remain private across failover.
+func anthropicStreamHeartbeat(lines []string) bool {
+	seen := false
+	for _, line := range lines {
+		switch {
+		case strings.HasPrefix(line, ":"):
+			seen = true
+		case strings.HasPrefix(line, "event:"):
+			if strings.TrimSpace(strings.TrimPrefix(line, "event:")) != "ping" {
+				return false
+			}
+			seen = true
+		case strings.HasPrefix(line, "data:"):
+			if gjson.Get(strings.TrimSpace(strings.TrimPrefix(line, "data:")), "type").String() != "ping" {
+				return false
+			}
+			seen = true
+		default:
+			return false
+		}
+	}
+	return seen
 }
 
 func (p *cacheEmulationPlan) streamGuardSettings() (bool, int) {

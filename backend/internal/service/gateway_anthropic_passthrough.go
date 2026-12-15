@@ -523,7 +523,8 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	}
 	inPartialEvent := false
 	clientModel := compositeClientModel(ctx, "")
-	preOutputRetry, firstOutputSeconds := cachePlanFromContext(c).streamGuardSettings()
+	preOutputRetry, firstOutputSeconds := cachePlanFromContext(c).streamGuardSettingsForAccount(account)
+	relayPolicy := account.anthropicStreamRelayPolicy()
 	guard := anthropicStreamGuard{limit: int(newSSEQueueBudget(s.cfg).limit), started: !preOutputRetry}
 	var eventLines []string
 	explicitStop := false
@@ -534,11 +535,29 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	if firstOutputSeconds > 0 {
 		firstOutputCh = firstOutputTimer.C
 	}
+	writePreOutputKeepalive := func() {
+		if !clientDisconnected {
+			// A comment keeps the connection alive without committing an attempt's
+			// message_start, usage, headers or semantic output to the client.
+			c.Writer.Header().Del("x-request-id")
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				startDrain()
+			} else {
+				flusher.Flush()
+				lastDataAt = time.Now()
+			}
+		}
+		resetKeepaliveTimer()
+	}
 	processEvent := func() error {
 		if len(eventLines) == 0 {
 			return nil
 		}
 		defer func() { eventLines = nil }()
+		if !guard.started && relayPolicy.PreOutputKeepalive && anthropicStreamHeartbeat(eventLines) {
+			writePreOutputKeepalive()
+			return nil
+		}
 		eventName := ""
 		for _, line := range eventLines {
 			if strings.HasPrefix(line, "event:") {
@@ -717,7 +736,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 
 		case <-keepaliveCh:
 			if !guard.started {
-				resetKeepaliveTimer()
+				if relayPolicy.PreOutputKeepalive {
+					writePreOutputKeepalive()
+				} else {
+					resetKeepaliveTimer()
+				}
 				continue
 			}
 			if clientDisconnected {
