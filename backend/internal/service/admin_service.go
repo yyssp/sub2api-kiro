@@ -747,6 +747,7 @@ type adminServiceImpl struct {
 	userSubRepo          UserSubscriptionRepository
 	privacyClientFactory PrivacyClientFactory
 	runtimeBlocker       AccountRuntimeBlocker
+	tempUnschedCache     TempUnschedCache
 	affiliateService     adminRechargeAffiliateAccruer
 	compositeRouteRepo   CompositeModelRouteRepository
 	compositeResolver    *CompositeRouteResolver
@@ -797,6 +798,7 @@ func NewAdminService(
 	cacheStrategyLookup CacheStrategyRepository,
 	channelCacheInvalidator ChannelCacheInvalidator,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
+	tempUnschedCache TempUnschedCache,
 ) AdminService {
 	return &adminServiceImpl{
 		cfg:                  cfg,
@@ -823,6 +825,7 @@ func NewAdminService(
 		userSubRepo:          userSubRepo,
 		privacyClientFactory: privacyClientFactory,
 		runtimeBlocker:       runtimeBlocker,
+		tempUnschedCache:     tempUnschedCache,
 		affiliateService:     affiliateService,
 		compositeRouteRepo:   compositeRouteRepo,
 		compositeResolver:    compositeResolver,

@@ -533,6 +533,7 @@
       :message="t('admin.accounts.bulkResetStatusConfirm', { count: selIds.length })"
       :confirm-text="t('common.confirm')"
       :cancel-text="t('common.cancel')"
+      :loading="bulkResetLoading"
       @confirm="handleBulkResetStatus"
       @cancel="showBulkResetConfirm = false"
     />
@@ -663,6 +664,7 @@ const includeProxyOnExport = ref(true)
 const showBulkEdit = ref(false)
 const showBulkDeleteConfirm = ref(false)
 const showBulkResetConfirm = ref(false)
+const bulkResetLoading = ref(false)
 const showBulkRefreshTokenConfirm = ref(false)
 const bulkEditTarget = ref<AccountBulkEditTarget | null>(null)
 const showTempUnsched = ref(false)
@@ -2103,23 +2105,25 @@ const handleBulkDelete = async () => {
   }
 }
 const handleBulkResetStatus = async () => {
-  if (!showBulkResetConfirm.value) {
-    showBulkResetConfirm.value = true
-    return
-  }
+  if (bulkResetLoading.value) return
+  const accountIds = [...selIds.value]
+  bulkResetLoading.value = true
   try {
+    const result = await adminAPI.accounts.batchClearError(accountIds)
     showBulkResetConfirm.value = false
-    const result = await adminAPI.accounts.batchClearError(selIds.value)
     if (result.failed > 0) {
       appStore.showError(t('admin.accounts.bulkActions.partialSuccess', { success: result.success, failed: result.failed }))
     } else {
       appStore.showSuccess(t('admin.accounts.bulkActions.resetStatusSuccess', { count: result.success }))
       clearSelection()
     }
-    reload()
+    await reload()
   } catch (error) {
     console.error('Failed to bulk reset status:', error)
     appStore.showError(String(error))
+    showBulkResetConfirm.value = false
+  } finally {
+    bulkResetLoading.value = false
   }
 }
 const handleBulkRefreshToken = async () => {
