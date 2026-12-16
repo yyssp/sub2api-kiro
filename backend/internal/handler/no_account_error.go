@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -35,6 +36,37 @@ type noAccountErrorClassification struct {
 }
 
 var selectionModelRateLimitedPattern = regexp.MustCompile(`(?:model_rate_limited|rate_limited)=(\d+)`)
+
+// Apply only the final classification: the scheduler may refine a provisional
+// 503 to 429. A nil selection error here means selection returned no account.
+func (cls noAccountErrorClassification) applySelectionFailure(c *gin.Context, err error) {
+	if cls.ModelNotFound {
+		return
+	}
+	if err != nil {
+		markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+	} else {
+		markOpsRoutingCapacityLimited(c)
+	}
+	cls.setRetryHeaders(c, err)
+}
+
+func (cls noAccountErrorClassification) setRetryHeaders(c *gin.Context, err error) {
+	if cls.Status != http.StatusServiceUnavailable || c == nil || c.Writer == nil || c.Writer.Written() {
+		return
+	}
+	// Log attribution also recognizes legacy error messages. Only trust
+	// the scheduler's typed exhaustion signal for downstream retry policy.
+	if err != nil && !errors.Is(err, service.ErrNoAvailableAccounts) {
+		return
+	}
+	// Stop immediate replays through sibling accounts; a later request still
+	// goes through normal scheduling once the pool has had time to recover.
+	c.Header("X-Should-Retry", "false")
+	if c.Writer.Header().Get("Retry-After") == "" {
+		c.Header("Retry-After", "5")
+	}
+}
 
 // classifySelectionFailureError preserves the scheduler's compact reason when
 // every model-capable account is temporarily rate limited.

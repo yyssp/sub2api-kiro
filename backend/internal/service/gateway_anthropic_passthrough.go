@@ -140,6 +140,9 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 
 				respBody, _ := s.readUpstreamErrorBody(resp)
 				_ = resp.Body.Close()
+				if failure := anthropicFilteredToolOutput(c, account, resp, resp.StatusCode, respBody); failure != nil {
+					return nil, failure
+				}
 				appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 					ProxyID:            opsUpstreamProxyID(account),
 					ProxyName:          opsUpstreamProxyName(account),
@@ -180,6 +183,9 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		if s.shouldFailoverUpstreamError(resp.StatusCode) {
 			respBody, _ := s.readUpstreamErrorBody(resp)
 			_ = resp.Body.Close()
+			if failure := anthropicFilteredToolOutput(c, account, resp, resp.StatusCode, respBody); failure != nil {
+				return nil, failure
+			}
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
 			logger.LegacyPrintf("service.gateway", "[Anthropic Passthrough] Upstream error (retry exhausted, failover): Account=%d(%s) Status=%d RequestID=%s Body=%s",
@@ -216,6 +222,9 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	if resp.StatusCode >= 400 && s.shouldFailoverUpstreamError(resp.StatusCode) {
 		respBody, _ := s.readUpstreamErrorBody(resp)
 		_ = resp.Body.Close()
+		if failure := anthropicFilteredToolOutput(c, account, resp, resp.StatusCode, respBody); failure != nil {
+			return nil, failure
+		}
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
 		logger.LegacyPrintf("service.gateway", "[Anthropic Passthrough] Upstream error (failover): Account=%d(%s) Status=%d RequestID=%s Body=%s",
@@ -387,11 +396,17 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
+	preOutputRetry, firstOutputSeconds := cachePlanFromContext(c).streamGuardSettingsForAccount(account)
+	relayPolicy := account.anthropicStreamRelayPolicy()
 	if s.rateLimitService != nil {
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 	}
 
-	writeAnthropicPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	// A pre-output ping flushes the response headers. Do not attach attempt-local
+	// upstream metadata until semantic output commits this attempt.
+	if !preOutputRetry || !relayPolicy.PreOutputKeepalive {
+		writeAnthropicPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	}
 
 	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
 	if contentType == "" {
@@ -523,8 +538,6 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	}
 	inPartialEvent := false
 	clientModel := compositeClientModel(ctx, "")
-	preOutputRetry, firstOutputSeconds := cachePlanFromContext(c).streamGuardSettingsForAccount(account)
-	relayPolicy := account.anthropicStreamRelayPolicy()
 	guard := anthropicStreamGuard{limit: int(newSSEQueueBudget(s.cfg).limit), started: !preOutputRetry}
 	var eventLines []string
 	explicitStop := false

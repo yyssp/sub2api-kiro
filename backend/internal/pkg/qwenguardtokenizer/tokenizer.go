@@ -135,8 +135,14 @@ func (h edges) Less(i, j int) bool {
 	return h[i].rank < h[j].rank
 }
 func (h edges) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
-func (h *edges) Push(x any)   { *h = append(*h, x.(edge)) }
-func (h *edges) Pop() any     { a := *h; x := a[len(a)-1]; *h = a[:len(a)-1]; return x }
+func (h *edges) Push(x any) {
+	value, ok := x.(edge)
+	if !ok {
+		panic("qwen guard tokenizer: invalid heap item")
+	}
+	*h = append(*h, value)
+}
+func (h *edges) Pop() any { a := *h; x := a[len(a)-1]; *h = a[:len(a)-1]; return x }
 
 func (t *tokenizer) bpe(ctx context.Context, text string) ([]int, error) {
 	if id, ok := t.vocab[text]; ok {
@@ -174,7 +180,10 @@ func (t *tokenizer) bpe(ctx context.Context, text string) ([]int, error) {
 				return nil, err
 			}
 		}
-		e := heap.Pop(q).(edge)
+		e, ok := heap.Pop(q).(edge)
+		if !ok {
+			return nil, errors.New("qwen guard tokenizer: invalid heap item")
+		}
 		l, r := &nodes[e.left], &nodes[e.right]
 		if !l.alive || !r.alive || l.next != e.right || l.version != e.lv || r.version != e.rv {
 			continue

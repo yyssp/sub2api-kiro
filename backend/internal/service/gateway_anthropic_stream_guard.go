@@ -85,6 +85,11 @@ func (s *GatewayService) anthropicPassthroughStreamFailure(ctx context.Context, 
 	if data == "" {
 		data = `{"type":"error","error":{"type":"upstream_disconnected","message":"upstream stream ended before output"}}`
 	}
+	if !started {
+		if failure := anthropicFilteredToolOutput(c, account, resp, status, []byte(data)); failure != nil {
+			return failure
+		}
+	}
 	if !started && s.rateLimitService != nil {
 		s.rateLimitService.HandleUpstreamError(ctx, account, status, resp.Header, []byte(data), model)
 	}
@@ -93,13 +98,71 @@ func (s *GatewayService) anthropicPassthroughStreamFailure(ctx context.Context, 
 		policy := account.anthropicStreamRelayPolicy()
 		return &UpstreamFailoverError{
 			StatusCode: status, ResponseBody: []byte(data), RetryableOnSameAccount: status == http.StatusBadGateway,
-			RequestScopedTransient:   status == http.StatusBadGateway && policy.RequestScopedFailures,
 			SafeToFailoverAfterWrite: policy.PreOutputKeepalive,
 		}
 	}
 	// The handler writes one public error. Never forward the upstream error and
 	// append another fallback, or retry after content has reached the client.
 	return fmt.Errorf("upstream SSE error after output (status %d)", status)
+}
+
+const filteredToolOutputCode = "local_tool_output_filtered"
+
+// K1 has already applied this request's tool constraints. Only its explicit
+// protocol error is terminal: a generic 502 or a matching message is not enough.
+func anthropicFilteredToolOutput(c *gin.Context, account *Account, resp *http.Response, status int, body []byte) *UpstreamFailoverError {
+	if status != http.StatusBadGateway || account == nil || account.Platform != PlatformAnthropic ||
+		account.Type != AccountTypeAPIKey || resp == nil || len(body) > kiroPublicErrorMaxBodyBytes {
+		return nil
+	}
+	root, ok := kiroPublicErrorObject(body)
+	if !ok || !kiroPublicErrorStringEquals(root["type"], "error") {
+		return nil
+	}
+	fields, ok := kiroPublicErrorObject(root["error"])
+	if !ok || !kiroPublicErrorStringEquals(fields["type"], "api_error") ||
+		!kiroPublicErrorStringEquals(fields["source"], "local") ||
+		!kiroPublicErrorStringEquals(fields["code"], filteredToolOutputCode) || string(fields["status"]) != "502" {
+		return nil
+	}
+	failure := &UpstreamFailoverError{
+		StatusCode: status, ResponseBody: body, Stage: GatewayFailureStageRequestCompatibility,
+		Scope: GatewayFailureScopeRequest, Reason: filteredToolOutputCode, NextAccountAction: NextAccountStop,
+	}
+	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		ProxyID: opsUpstreamProxyID(account), ProxyName: opsUpstreamProxyName(account),
+		Platform: account.Platform, AccountID: account.ID, AccountName: account.Name,
+		UpstreamStatusCode: status, UpstreamRequestID: resp.Header.Get("x-request-id"),
+		Kind: "request_error", Stage: string(failure.Stage), Scope: string(failure.Scope),
+		Reason: filteredToolOutputCode, Passthrough: account.IsAnthropicAPIKeyPassthroughEnabled(),
+		Message: sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage(body)),
+	})
+	MarkOpsRequestScopedError(c, "api_error")
+	return failure
+}
+
+// WriteAnthropicFilteredToolOutput preserves the request-scoped classification
+// across relays without copying arbitrary upstream error text or fields.
+func (e *UpstreamFailoverError) WriteAnthropicFilteredToolOutput(c *gin.Context, streamStarted bool) bool {
+	if e == nil || e.Reason != filteredToolOutputCode || e.Scope != GatewayFailureScopeRequest ||
+		c == nil || c.Request == nil || c.Request.URL == nil || c.Request.URL.Path != "/v1/messages" {
+		return false
+	}
+	const message = "No usable output remained after applying the request's tool constraints."
+	payload := gin.H{"type": "error", "error": gin.H{
+		"type": "api_error", "code": filteredToolOutputCode, "source": "local",
+		"status": http.StatusBadGateway, "message": message,
+	}}
+	if streamStarted || gatewaySSEStarted(c) {
+		MarkOpsStreamError(c, "api_error", message, http.StatusBadGateway)
+		c.SSEvent("error", payload)
+		c.Writer.Flush()
+	} else {
+		c.Header("Content-Type", "application/json; charset=utf-8")
+		c.Header("X-Should-Retry", "false")
+		c.JSON(http.StatusBadGateway, payload)
+	}
+	return true
 }
 
 func anthropicStreamDisconnectBody(reason string) string {
@@ -120,7 +183,6 @@ type CacheStreamPolicy struct {
 type AnthropicStreamRelayPolicy struct {
 	FirstOutputTimeoutSeconds *int `json:"first_output_timeout_seconds,omitempty"`
 	PreOutputKeepalive        bool `json:"pre_output_keepalive"`
-	RequestScopedFailures     bool `json:"request_scoped_failures"`
 }
 
 func (a *Account) anthropicStreamRelayPolicy() AnthropicStreamRelayPolicy {

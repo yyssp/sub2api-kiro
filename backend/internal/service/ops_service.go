@@ -425,6 +425,18 @@ func (s *OpsService) RecordError(ctx context.Context, entry *OpsInsertErrorLogIn
 	return nil
 }
 
+// ErrorLogWriterLimit leaves capacity for authentication, scheduling and admin
+// requests when the asynchronous error queue backs up on a small database.
+func (s *OpsService) ErrorLogWriterLimit() int {
+	if s == nil || s.cfg == nil || s.cfg.Database.MaxOpenConns <= 0 {
+		return 2
+	}
+	if s.cfg.Database.MaxOpenConns < 5 {
+		return 0
+	}
+	return s.cfg.Database.MaxOpenConns / 5
+}
+
 func (s *OpsService) RecordErrorBatch(ctx context.Context, entries []*OpsInsertErrorLogInput) error {
 	if len(entries) == 0 {
 		return nil

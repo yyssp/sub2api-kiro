@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -16,6 +18,30 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestOpsErrorLogConfigLeavesDatabaseCapacityForGatewayWork(t *testing.T) {
+	previous := runtime.GOMAXPROCS(16)
+	t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+	for _, test := range []struct{ maxOpen, wantWorkers int }{
+		{maxOpen: 0, wantWorkers: 2},
+		{maxOpen: 1, wantWorkers: 0},
+		{maxOpen: 3, wantWorkers: 0},
+		{maxOpen: 10, wantWorkers: 2},
+		{maxOpen: 100, wantWorkers: 20},
+	} {
+		cfg := &config.Config{Database: config.DatabaseConfig{MaxOpenConns: test.maxOpen}}
+		ops := service.NewOpsService(nil, nil, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
+		workers, capacity := opsErrorLogConfig(ops)
+		require.Equal(t, test.wantWorkers, workers)
+		if workers == 0 {
+			require.Zero(t, capacity, "disabled writers must not accumulate undrainable logs")
+			continue
+		}
+		require.GreaterOrEqual(t, capacity, opsErrorLogMinQueueSize)
+		require.LessOrEqual(t, capacity, opsErrorLogMaxQueueSize)
+		require.Equal(t, min(runtime.GOMAXPROCS(0)*2, opsErrorLogMaxWorkerCount)*opsErrorLogQueueSizePerWorker, capacity)
+	}
+}
 
 type ingressRejectSettingRepo struct {
 	service.SettingRepository

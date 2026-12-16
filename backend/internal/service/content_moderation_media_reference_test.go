@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -208,7 +209,16 @@ func TestModerationReferenceBeforeExplicitCurrentTaskStillAudits(t *testing.T) {
 					cfg.Protection.CacheEnabled = cache
 					cfg.LocalRules = rules
 					var calls atomic.Int32
-					svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+					svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+						raw, readErr := io.ReadAll(r.Body)
+						assert.NoError(t, readErr)
+						assert.Contains(t, string(raw), "Explain database indexes.")
+						assert.Equal(t, count >= 49, strings.Contains(string(raw), moderationIncompleteLocalInspectionNote))
+						assert.NotContains(t, string(raw), moderationUnresolvedReferenceNote)
+						assert.NotContains(t, string(raw), "unresolved-history")
+						calls.Add(1)
+						writeProtectionScores(w, false)
+					})
 					body := []byte(`{"input":[{"type":"item_reference","id":"unresolved-history"},{"role":"user","content":"Explain database indexes."}]}`)
 					input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAIResponses, Body: body}
 					content, _, err := protectedModerationInput(input, cfg)
@@ -237,7 +247,7 @@ func TestModerationReferenceBeforeExplicitCurrentTaskStillAudits(t *testing.T) {
 					if cache {
 						want = 1
 					}
-					if count >= 49 {
+					if count >= 49 && failure == "block" {
 						want = 0
 					}
 					require.Equal(t, want, calls.Load())
@@ -695,16 +705,25 @@ func TestModerationNativeMCPKeepsNamesAndOutputsWithoutArguments(t *testing.T) {
 		cfg.Protection.InputScope = scope
 		cfg.Protection.FailurePolicy = "allow"
 		var calls atomic.Int32
-		svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
+		svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+			raw, readErr := io.ReadAll(r.Body)
+			assert.NoError(t, readErr)
+			assert.Contains(t, string(raw), "Explain indexes.")
+			assert.Equal(t, scope != "current_user", strings.Contains(string(raw), moderationUnresolvedReferenceNote))
+			assert.NotContains(t, string(raw), "prev-1")
+			calls.Add(1)
+			writeProtectionScores(w, false)
+		})
 		input := ContentModerationCheckInput{UserID: 17, Provider: PlatformOpenAI, Protocol: ContentModerationProtocolOpenAIResponses, Body: []byte(`{"previous_response_id":"prev-1","input":[{"role":"user","content":"Explain indexes."}]}`)}
 		d, err := svc.Check(context.Background(), input)
 		require.NoError(t, err)
 		require.False(t, d.Blocked)
+		require.Equal(t, int32(1), calls.Load(), "visible task still requires moderation under failure-allow")
 		if scope == "current_user" {
-			require.Equal(t, int32(1), calls.Load())
 			require.NotEqual(t, ContentModerationActionError, d.Action)
 		} else {
-			require.Zero(t, calls.Load())
+			require.True(t, d.Allowed)
+			require.False(t, d.Flagged)
 			require.Equal(t, ContentModerationActionError, d.Action)
 		}
 	}

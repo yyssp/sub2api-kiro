@@ -523,7 +523,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 	}
 	result := ContentModerationInput{Text: strings.Join(parts, "\n\n"), Images: images}
 	if result.IsEmpty() {
-		if inspectionErr != nil {
+		if inspectionErr != nil || input.RealtimeEvent {
 			return result, decoded, inspectionErr
 		}
 		return ContentModerationInput{}, decoded, errors.New("no_inspectable_input")
@@ -558,6 +558,7 @@ func moderationProtectionVersion(cfg *ContentModerationConfig) string {
 	data, _ := json.Marshal(cfg)
 	// A rule edit invalidates safe cache entries even when a channel URL stays the same.
 	if path := os.Getenv("GUARD_RULE_EPOCH_FILE"); path != "" {
+		//nolint:gosec // Operator-configured rule epoch path, never request input.
 		epoch, err := os.ReadFile(path)
 		if err != nil {
 			return "unavailable-" + fmt.Sprint(time.Now().UnixNano())

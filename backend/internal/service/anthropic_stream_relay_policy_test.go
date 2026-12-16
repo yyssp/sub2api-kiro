@@ -54,7 +54,7 @@ func (r *relayPolicyUnscheduleRepo) SetTempUnschedulable(context.Context, int64,
 	return nil
 }
 
-func TestAnthropicStreamRelayRequestFailureDoesNotCooldownAccount(t *testing.T) {
+func TestAnthropicStreamRelayTransportFailureStillCoolsAccount(t *testing.T) {
 	for _, optedIn := range []bool{false, true} {
 		repo := &relayPolicyUnscheduleRepo{}
 		svc := &GatewayService{accountRepo: repo}
@@ -64,13 +64,9 @@ func TestAnthropicStreamRelayRequestFailureDoesNotCooldownAccount(t *testing.T) 
 		var failover *UpstreamFailoverError
 		require.ErrorAs(t, err, &failover)
 		require.True(t, failover.RetryableOnSameAccount)
-		require.Equal(t, optedIn, failover.RequestScopedTransient)
+		require.False(t, failover.RequestScopedTransient)
 		svc.TempUnscheduleRetryableError(context.Background(), account.ID, failover)
-		if optedIn {
-			require.Zero(t, repo.calls)
-		} else {
-			require.Equal(t, 1, repo.calls)
-		}
+		require.Equal(t, 1, repo.calls)
 		_, afterOutput := svc.anthropicPassthroughStreamFailure(context.Background(), c, account, &http.Response{Header: http.Header{}}, "model", "", true).(*UpstreamFailoverError)
 		require.False(t, afterOutput, "semantic output must still forbid replay")
 	}
@@ -79,8 +75,8 @@ func TestAnthropicStreamRelayRequestFailureDoesNotCooldownAccount(t *testing.T) 
 func TestAnthropicStreamRelayPingsKeepAliveWithoutResettingDeadline(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	reader, writer := io.Pipe()
-	defer reader.Close()
-	defer writer.Close()
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -102,13 +98,13 @@ func TestAnthropicStreamRelayPingsKeepAliveWithoutResettingDeadline(t *testing.T
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	svc := &GatewayService{cfg: &config.Config{}}
-	account := relayPolicyTestAccount(map[string]any{"first_output_timeout_seconds": 1, "pre_output_keepalive": true, "request_scoped_failures": true})
+	account := relayPolicyTestAccount(map[string]any{"first_output_timeout_seconds": 1, "pre_output_keepalive": true})
 	start := time.Now()
 	_, err := svc.handleStreamingResponseAnthropicAPIKeyPassthrough(context.Background(), &http.Response{Header: http.Header{}, Body: reader}, c, account, start, "model")
 	require.Error(t, err)
 	var failover *UpstreamFailoverError
 	require.ErrorAs(t, err, &failover)
-	require.True(t, failover.RequestScopedTransient)
+	require.False(t, failover.RequestScopedTransient)
 	require.True(t, failover.SafeToFailoverAfterWrite)
 	require.Less(t, time.Since(start), 3*time.Second)
 	require.Contains(t, rec.Body.String(), ": ping\n\n")

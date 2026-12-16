@@ -20,7 +20,12 @@ func TestAnthropicRelayHeartbeatAllowsFailoverWithoutLeakingFailedAttempt(t *tes
 				w.Header().Set("Content-Type", "text/event-stream")
 				if r.Header.Get("x-api-key") == "fail" {
 					_, _ = io.WriteString(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"failed_attempt\",\"usage\":{\"input_tokens\":99999}}}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\n")
-					w.(http.Flusher).Flush()
+					flusher, ok := w.(http.Flusher)
+					if !ok {
+						t.Error("test response writer does not support flushing")
+						return
+					}
+					flusher.Flush()
 					if failure == "first_output_timeout" {
 						<-r.Context().Done()
 						return
@@ -39,7 +44,7 @@ func TestAnthropicRelayHeartbeatAllowsFailoverWithoutLeakingFailedAttempt(t *tes
 				aid := int64(990058 + i)
 				repo.accounts[aid] = service.Account{ID: aid, Name: key, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 2, Priority: i,
 					AccountGroups: []service.AccountGroup{{GroupID: gid}}, Credentials: map[string]any{"api_key": key, "base_url": upstream.URL, "pool_mode": true, "pool_mode_retry_count": 0},
-					Extra: map[string]any{"anthropic_passthrough": true, "anthropic_stream_relay_policy": map[string]any{"first_output_timeout_seconds": 1, "pre_output_keepalive": true, "request_scoped_failures": true}}}
+					Extra: map[string]any{"anthropic_passthrough": true, "anthropic_stream_relay_policy": map[string]any{"first_output_timeout_seconds": 1, "pre_output_keepalive": true}}}
 			}
 			user := &service.User{ID: 999001, Role: service.RoleUser, Status: service.StatusActive, Balance: 100, Concurrency: 4}
 			key := &service.APIKey{ID: 999002, UserID: user.ID, Key: "synthetic", Status: service.StatusActive, User: user, GroupID: &gid, Group: group}

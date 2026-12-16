@@ -286,9 +286,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			}
 			if len(failedAccountIDs) == 0 {
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, requestModel, routingModel, platform)
-				if !cls.ModelNotFound {
-					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
-				}
+				cls.applySelectionFailure(c, err)
 				h.errorResponse(c, cls.Status, cls.ErrType, cls.Message)
 				return
 			}
@@ -306,9 +304,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				return
 			}
 			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, requestModel, routingModel, platform)
-			if !cls.ModelNotFound {
-				markOpsRoutingCapacityLimited(c)
-			}
+			cls.applySelectionFailure(c, nil)
 			h.errorResponse(c, cls.Status, cls.ErrType, cls.Message)
 			return
 		}

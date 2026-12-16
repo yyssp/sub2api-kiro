@@ -203,8 +203,14 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 	// Later starting positions cannot satisfy an absolute BeginText in any
 	// branch. Remove only those impossible paths for the overlap probe; the
 	// original regex and its normal branch priority remain unchanged.
-	overlapTree := localRegexWithoutBeginText(tree)
-	overlapPattern := overlapTree.String()
+	overlapTree, overlapPattern := tree, pattern
+	// Printing a Unicode character class can walk the entire rune range.
+	// Only serialize if an absolute anchor needs pruning or an open \Q
+	// could quote the closing parenthesis of the surrounding group.
+	if localRegexHasBeginText(tree) || strings.Contains(pattern, `\Q`) {
+		overlapTree = localRegexWithoutBeginText(tree)
+		overlapPattern = overlapTree.String()
+	}
 	overlap, err := regexp.Compile(`\A(?s:.)` + "(?:" + overlapPattern + ")")
 	if err != nil {
 		return localCondition{}, err
@@ -227,6 +233,10 @@ func compileLocalCondition(c LocalTextCondition) (localCondition, error) {
 		}
 	}
 	return localCondition{definition: c, regex: re, overlap: overlap, overlapSearch: overlapSearch, maxBytes: localRegexpMaxBytes(tree), overlapMaxBytes: localRegexpMaxBytes(overlapTree), required: required, literalMatcher: newContentModerationKeywordMatcher(required), absoluteStart: localRegexRequiresBeginText(tree), program: program, reverse: localRegexReverseEdges(program), initialLiteral: initialLiteral, initialFold: initialFold, fixedLiteral: fixedLiteral, fixedFoldASCII: fixedFoldASCII}, nil
+}
+
+func localRegexHasBeginText(tree *syntax.Regexp) bool {
+	return tree.Op == syntax.OpBeginText || slices.ContainsFunc(tree.Sub, localRegexHasBeginText)
 }
 
 func localRegexWithoutBeginText(tree *syntax.Regexp) *syntax.Regexp {
@@ -944,6 +954,9 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 	}
 	engine := &localRuleEngine{}
 	ids := map[string]bool{}
+	// Share immutable matchers only within this ruleset. Each occurrence
+	// still counts towards the limit and retains its own inspection budget.
+	compiled := make(map[LocalTextCondition]localCondition)
 	count := 0
 	compileList := func(cs []LocalTextCondition) ([]localCondition, error) {
 		out := make([]localCondition, 0, len(cs))
@@ -952,9 +965,14 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 			if count > 512 {
 				return nil, fmt.Errorf("匹配条件总数超过512")
 			}
-			cc, err := compileLocalCondition(c)
-			if err != nil {
-				return nil, err
+			cc, ok := compiled[c]
+			if !ok {
+				var err error
+				cc, err = compileLocalCondition(c)
+				if err != nil {
+					return nil, err
+				}
+				compiled[c] = cc
 			}
 			out = append(out, cc)
 		}
@@ -1092,7 +1110,7 @@ func validLocalSourceSHA256(value string) bool {
 		return false
 	}
 	for _, r := range value {
-		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return false
 		}
 	}

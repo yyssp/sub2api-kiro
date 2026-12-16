@@ -379,6 +379,8 @@ func TestProxyLiveSidebandForwardsTextAndBinary(t *testing.T) {
 		liveAttestationCipher:     attestationCipher,
 	}
 	proxyResult := make(chan error, 1)
+	audited := make(chan []byte, 2)
+	rejected := errors.New("live context rejected")
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		downstream, err := coderws.Accept(writer, request, nil)
 		if err != nil {
@@ -386,7 +388,13 @@ func TestProxyLiveSidebandForwardsTextAndBinary(t *testing.T) {
 			return
 		}
 		defer func() { _ = downstream.CloseNow() }()
-		proxyResult <- service.ProxyLiveSideband(request.Context(), record, downstream)
+		proxyResult <- service.ProxyLiveSideband(request.Context(), record, downstream, func(_ context.Context, payload []byte) error {
+			if strings.Contains(string(payload), "reject context") {
+				return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "blocked by audit", rejected)
+			}
+			audited <- append([]byte(nil), payload...)
+			return nil
+		})
 	}))
 	defer server.Close()
 
@@ -400,15 +408,25 @@ func TestProxyLiveSidebandForwardsTextAndBinary(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"client.text"}`)))
+	firstContextEvent := []byte(`{"type":"session.update","session":{"instructions":"keep this event"}}`)
+	require.NoError(t, client.Write(ctx, coderws.MessageText, firstContextEvent))
+	require.JSONEq(t, string(firstContextEvent), string(<-audited))
 	clientText := <-upstream.writes
 	require.Equal(t, coderws.MessageText, clientText.messageType)
-	require.JSONEq(t, `{"type":"client.text"}`, string(clientText.payload))
+	require.JSONEq(t, string(firstContextEvent), string(clientText.payload))
 
-	require.NoError(t, client.Write(ctx, coderws.MessageBinary, []byte{1, 2, 3}))
+	jsonBinaryEvent := []byte(`{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"binary-json event"}]}}`)
+	require.NoError(t, client.Write(ctx, coderws.MessageBinary, jsonBinaryEvent))
+	require.JSONEq(t, string(jsonBinaryEvent), string(<-audited))
+	jsonBinary := <-upstream.writes
+	require.Equal(t, coderws.MessageBinary, jsonBinary.messageType)
+	require.JSONEq(t, string(jsonBinaryEvent), string(jsonBinary.payload))
+
+	opaqueBinary := []byte{1, 2, 3}
+	require.NoError(t, client.Write(ctx, coderws.MessageBinary, opaqueBinary))
 	clientBinary := <-upstream.writes
 	require.Equal(t, coderws.MessageBinary, clientBinary.messageType)
-	require.Equal(t, []byte{1, 2, 3}, clientBinary.payload)
+	require.Equal(t, opaqueBinary, clientBinary.payload)
 
 	upstream.reads <- liveTestFrame{messageType: coderws.MessageText, payload: []byte(`{"type":"server.text"}`)}
 	messageType, payload, err := client.Read(ctx)
@@ -426,8 +444,17 @@ func TestProxyLiveSidebandForwardsTextAndBinary(t *testing.T) {
 	require.Equal(t, "Bearer test-access-token", dialer.headers.Get("Authorization"))
 	require.Equal(t, "acct_test", dialer.headers.Get("Chatgpt-Account-Id"))
 	require.Equal(t, `{"v":1,"s":0,"t":"v1.sideband"}`, dialer.headers.Get(liveAttestationHeader))
+	require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"session.update","session":{"instructions":"reject context"}}`)))
+	select {
+	case frame := <-upstream.writes:
+		t.Fatalf("rejected live event was forwarded upstream: %s", frame.payload)
+	case <-time.After(100 * time.Millisecond):
+	}
+	_, _, err = client.Read(ctx)
+	require.Error(t, err)
+
 	upstream.reads <- liveTestFrame{err: coderws.CloseError{Code: coderws.StatusNormalClosure}}
-	require.ErrorIs(t, <-proxyResult, ErrLiveCallNotFound)
+	require.ErrorIs(t, <-proxyResult, rejected)
 }
 
 // TestLiveSessionEndedTreatsLeaseLossAsTerminal 锁定：租约续租失败（ErrLiveUnavailable）

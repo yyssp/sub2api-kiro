@@ -6,6 +6,7 @@ import AccountsView from '../AccountsView.vue'
 const {
   listAccounts,
   listWithEtag,
+  batchClearError,
   batchRefresh,
   getBatchTodayStats,
   getUpstreamBillingProbeSettings,
@@ -15,6 +16,7 @@ const {
 } = vi.hoisted(() => ({
   listAccounts: vi.fn(),
   listWithEtag: vi.fn(),
+  batchClearError: vi.fn(),
   batchRefresh: vi.fn(),
   getBatchTodayStats: vi.fn(),
   getUpstreamBillingProbeSettings: vi.fn(),
@@ -31,7 +33,7 @@ vi.mock('@/api/admin', () => ({
       getBatchTodayStats,
       getUpstreamBillingProbeSettings,
       batchDelete: vi.fn(),
-      batchClearError: vi.fn(),
+      batchClearError,
       batchRefresh,
       bulkUpdate: vi.fn()
     },
@@ -81,7 +83,7 @@ const makeAccounts = (count: number) => Array.from({ length: count }, (_, index)
 
 const AccountBulkActionsBarStub = {
   props: ['selectedIds', 'totalResults', 'selectingAll', 'allResultsSelected'],
-  emits: ['select-all-results', 'select-page', 'clear', 'refresh-token'],
+  emits: ['select-all-results', 'select-page', 'clear', 'refresh-token', 'reset-status'],
   template: `
     <div>
       <span data-test="selected-count">{{ selectedIds.length }}</span>
@@ -91,6 +93,7 @@ const AccountBulkActionsBarStub = {
       <button data-test="select-all-results" @click="$emit('select-all-results')">select all</button>
       <button data-test="clear" @click="$emit('clear')">clear</button>
       <button data-test="refresh-token" @click="$emit('refresh-token')">refresh token</button>
+      <button data-test="reset-status" @click="$emit('reset-status')">reset</button>
     </div>
   `
 }
@@ -102,9 +105,9 @@ const AccountTableFiltersStub = {
 
 const ConfirmDialogStub = {
   name: 'ConfirmDialog',
-  props: ['show', 'title', 'message'],
+  props: ['show', 'title', 'message', 'loading'],
   emits: ['confirm', 'cancel'],
-  template: '<button v-if="show" data-test="confirm-dialog" @click="$emit(\'confirm\')">{{ title }}</button>'
+  template: '<button v-if="show" data-test="confirm-dialog" :aria-busy="loading" @click="$emit(\'confirm\')">{{ title }}</button>'
 }
 
 const mountView = () => mount(AccountsView, {
@@ -152,6 +155,7 @@ describe('admin AccountsView select all filtered results', () => {
     localStorage.clear()
     listAccounts.mockReset()
     listWithEtag.mockReset()
+    batchClearError.mockReset()
     batchRefresh.mockReset()
     getBatchTodayStats.mockReset()
     getUpstreamBillingProbeSettings.mockReset()
@@ -172,6 +176,32 @@ describe('admin AccountsView select all filtered results', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('confirms a bulk reset once and retains only failed rows for retry', async () => {
+    listAccounts.mockResolvedValue({ items: makeAccounts(3), total: 3, page: 1, page_size: 20, pages: 1 })
+    let finish!: () => void
+    batchClearError.mockImplementation(() => new Promise(resolve => {
+      finish = () => resolve({ total: 3, success: 2, failed: 1, errors: [{ account_id: 2, error: 'failed' }] })
+    }))
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-test="select-page"]').trigger('click')
+    await wrapper.get('[data-test="reset-status"]').trigger('click')
+    expect(batchClearError).not.toHaveBeenCalled()
+    const confirm = wrapper.get('[data-test="confirm-dialog"]')
+    expect(confirm.text()).toBe('admin.accounts.bulkResetStatusTitle')
+    await confirm.trigger('click')
+    expect(confirm.attributes('aria-busy')).toBe('true')
+    await confirm.trigger('click')
+    expect(batchClearError).toHaveBeenCalledTimes(1)
+    expect(batchClearError).toHaveBeenCalledWith([1, 2, 3])
+    finish()
+    await flushPromises()
+    expect(wrapper.find('[data-test="confirm-dialog"]').exists()).toBe(false)
+    expect(wrapper.getComponent(AccountBulkActionsBarStub).props('selectedIds')).toEqual([2])
+    expect(listAccounts).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it.each([

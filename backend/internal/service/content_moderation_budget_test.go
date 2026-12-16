@@ -60,7 +60,11 @@ func TestRuleAndPolicyVersionInvalidateSafeCache(t *testing.T) {
 func TestTokenChunkCompleteCoverageAndDeadline(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
+		defer func() {
+			if err := r.Body.Close(); err != nil {
+				t.Errorf("close moderation request body: %v", err)
+			}
+		}()
 		var p struct {
 			Messages []qwenModerationMessage `json:"messages"`
 		}
@@ -120,7 +124,11 @@ func TestBudgetCancellationDoesNotCachePartialSafe(t *testing.T) {
 func TestGuardRequestTimeoutDoesNotFreezeOnlyChannel(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
+		defer func() {
+			if err := r.Body.Close(); err != nil {
+				t.Errorf("close moderation request body: %v", err)
+			}
+		}()
 		if calls.Add(1) == 1 {
 			w.Header().Set("X-Guard-Failure-Reason", "audit_request_timeout")
 			w.WriteHeader(http.StatusServiceUnavailable)

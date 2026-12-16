@@ -374,6 +374,7 @@ type ContentModerationModelFilter struct {
 
 type ContentModerationCheckInput struct {
 	AllowReroute       bool
+	RealtimeEvent      bool // Set by the gateway for normalized realtime client events.
 	protectionDecoded  int
 	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
 	RequestID          string
@@ -1252,6 +1253,12 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		} else if legacyScanError != "" && !strings.Contains(localFault.Error, legacyScanError) {
 			localFault.Error += "; " + legacyScanError
 		}
+		// Extraction faults arise from the local lexical inspector even when
+		// an enabled remote audit engine is named in the policy configuration.
+		if localFault.EngineMeta == nil {
+			localFault.EngineMeta = &ContentModerationEngineMeta{}
+		}
+		localFault.EngineMeta.Engine = "local_rules"
 		// A fault is blocked only if the existing lexical fault branch will
 		// actually reject. Independent risk decisions retain their own logs and
 		// must not turn a non-rejecting inspection fault into a technical block.
@@ -1337,16 +1344,22 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 				}, nil
 			}
 		}
-		if cfg.KeywordBlockingMode == ContentModerationKeywordModeKeywordOnly &&
-			(!protectedModerationEnabled(cfg) || !localInspectionIncomplete) {
-			s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
-			slog.Debug("content_moderation.skip_api_keyword_only",
-				"user_id", input.UserID,
-				"api_key_id", input.APIKeyID,
-				"group_id", contentModerationLogGroupID(input.GroupID),
-				"endpoint", input.Endpoint,
-				"protocol", input.Protocol)
-			return allow, nil
+		if cfg.KeywordBlockingMode == ContentModerationKeywordModeKeywordOnly {
+			// A lexical fault is already logged. When no semantic engine is
+			// configured, do not report the same fault again as a provider error.
+			if incompleteDecision != nil && !cfg.moderationRoutingEnabled() && !cfg.hasModerationCredentials() {
+				return incompleteDecision, nil
+			}
+			if incompleteDecision == nil {
+				s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
+				slog.Debug("content_moderation.skip_api_keyword_only",
+					"user_id", input.UserID,
+					"api_key_id", input.APIKeyID,
+					"group_id", contentModerationLogGroupID(input.GroupID),
+					"endpoint", input.Endpoint,
+					"protocol", input.Protocol)
+				return allow, nil
+			}
 		}
 	}
 	if !protectedModerationEnabled(cfg) && content.IsEmpty() {
@@ -1378,6 +1391,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			} else {
 				incompleteDecision = s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error())
 			}
+		} else if input.RealtimeEvent && content.IsEmpty() {
+			if incompleteDecision != nil {
+				return incompleteDecision, nil
+			}
+			return allow, nil
 		} else if localIncompleteAllowed {
 			annotated := content.Text + "\n\n" + moderationIncompleteLocalInspectionNote
 			if utf8.RuneCountInString(annotated) > cfg.Protection.MaxInputRunes {
@@ -1387,16 +1405,6 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	} else {
 		content.Normalize()
-	}
-	if cfg.synchronous() && cfg.KeywordBlockingMode == ContentModerationKeywordModeKeywordOnly && incompleteDecision == nil {
-		s.recordPreBlockSyncMetric(0, ContentModerationActionAllow)
-		slog.Debug("content_moderation.skip_api_keyword_only",
-			"user_id", input.UserID,
-			"api_key_id", input.APIKeyID,
-			"group_id", contentModerationLogGroupID(input.GroupID),
-			"endpoint", input.Endpoint,
-			"protocol", input.Protocol)
-		return allow, nil
 	}
 	hashText := content.Hash()
 	if incompleteDecision == nil && cfg.PreHashCheckEnabled && s.hashCache != nil {
@@ -2165,25 +2173,31 @@ func (s *ContentModerationService) loadConfig(ctx context.Context) (*ContentMode
 }
 
 func parseContentModerationConfig(raw string) (*ContentModerationConfig, error) {
+	cfg, _, err := parseModerationConfigAndRules(raw)
+	return cfg, err
+}
+
+// Keep the validated engine for the runtime snapshot. Building the same
+// expressions again on a cold request can dominate the whole audit.
+func parseModerationConfigAndRules(raw string) (*ContentModerationConfig, *localRuleEngine, error) {
 	cfg := defaultContentModerationConfig()
-	if strings.TrimSpace(raw) == "" {
-		cfg.normalize()
-		return cfg, nil
-	}
-	if err := json.Unmarshal([]byte(raw), cfg); err != nil {
-		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CONFIG", "内容审计配置不是有效 JSON")
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), cfg); err != nil {
+			return nil, nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CONFIG", "内容审计配置不是有效 JSON")
+		}
 	}
 	cfg.normalize()
 	if err := cfg.Protection.validate(); err != nil {
-		return nil, infraerrors.BadRequest("INVALID_MODERATION_PROTECTION", err.Error())
+		return nil, nil, infraerrors.BadRequest("INVALID_MODERATION_PROTECTION", err.Error())
 	}
-	if _, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions); err != nil {
-		return nil, infraerrors.BadRequest("INVALID_LOCAL_RULES", err.Error())
+	rules, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions)
+	if err != nil {
+		return nil, nil, infraerrors.BadRequest("INVALID_LOCAL_RULES", err.Error())
 	}
 	if !validModerationEngine(cfg.Engine) {
-		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
+		return nil, nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
-	return cfg, nil
+	return cfg, rules, nil
 }
 
 func (s *ContentModerationService) loadRuntimeSnapshot(ctx context.Context) (*contentModerationRuntimeSnapshot, error) {
@@ -2272,15 +2286,11 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 		s.runtimeRefreshRetryAt.Store(0)
 		return snapshot, nil
 	}
-	cfg, err := parseContentModerationConfig(rawConfig)
+	cfg, localRules, err := parseModerationConfigAndRules(rawConfig)
 	if err != nil {
 		return nil, err
 	}
 	cfg = cfg.moderationRuntimeConfig(s.runtimeSnapshot.Load())
-	localRules, err := compileLocalRules(cfg.LocalRules, cfg.KeywordExceptions)
-	if err != nil {
-		return nil, err
-	}
 	localRules.prepareLegacy(cfg.BlockedKeywords)
 	snapshot := &contentModerationRuntimeSnapshot{
 		allowlistedUsers:   allowlistedUsers,

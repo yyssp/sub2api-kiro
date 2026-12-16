@@ -1987,7 +1987,8 @@ func (h *AccountHandler) BatchClearError(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	const maxConcurrency = 10
+	// Leave room in the shared DB pool for other admin operations during an outage.
+	const maxConcurrency = 4
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(maxConcurrency)
 

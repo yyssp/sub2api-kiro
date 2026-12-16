@@ -72,31 +72,34 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
 
+	key := newModelDiagnosisKey(ctx, groupID, requestedModel, platform, s.cfg != nil && s.cfg.RunMode == config.RunModeSimple)
+	return s.modelDiagnosis.lookup(ctx, key, s.loadModelDiagnosis)
+}
+
+func (s *GatewayService) loadModelDiagnosis(ctx context.Context, key modelDiagnosisKey) (ModelAvailabilityDiagnosis, error) {
+	platform := key.platform
 	useMixed := platform == PlatformAnthropic || platform == PlatformGemini
 	platforms := []string{platform}
 	if useMixed {
 		platforms = append(platforms, PlatformAntigravity)
 	}
 
-	queryGroupID := groupID
+	queryGroupID := key.queryGroup()
 	includeGrouped := false
 	if useMixed {
 		// Preserve the generic scheduler's scope rules: an explicit group wins
 		// for mixed scheduling, while group-less simple mode scans all accounts.
-		if groupID == nil && s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+		if queryGroupID == nil && key.simpleMode {
 			includeGrouped = true
 		}
-	} else if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+	} else if key.simpleMode {
 		queryGroupID = nil
 		includeGrouped = true
 	}
 
 	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, queryGroupID, platforms, includeGrouped)
 	if err != nil {
-		// Conservative fallback: pretend everything is fine so the caller
-		// returns 503 (we don't want to flip to 404 just because a lookup
-		// hiccup'd).
-		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+		return ModelAvailabilityDiagnosis{}, err
 	}
 
 	diag := ModelAvailabilityDiagnosis{}
@@ -105,10 +108,10 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 			continue
 		}
 		diag.HasAccountsInPool = true
-		if s.isModelSupportedByAccountWithContext(ctx, &accounts[i], requestedModel) {
+		if s.isModelSupportedByAccountWithContext(ctx, &accounts[i], key.model) {
 			diag.HasModelSupport = true
-			return diag
+			break
 		}
 	}
-	return diag
+	return diag, nil
 }

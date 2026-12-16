@@ -472,6 +472,7 @@ func (h *GatewayHandler) finishFishImagesWithoutAccount(
 	}
 	markOpsRoutingCapacityLimitedIfNoAvailable(c, selectErr)
 	cls := classifyNoAccountErrorFromGin(c, h.openAIGatewayService, apiKey, parsed.Model, parsed.Model, service.PlatformFish)
+	cls.setRetryHeaders(c, selectErr)
 	fishImagesError(c, cls.Status, cls.ErrType, cls.Message)
 }
 

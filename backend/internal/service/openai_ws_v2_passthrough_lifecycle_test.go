@@ -30,6 +30,7 @@ type stagedPassthroughFrame struct {
 type stagedPassthroughConn struct {
 	frames    chan stagedPassthroughFrame
 	writes    chan []byte
+	writeType atomic.Int32
 	closed    chan struct{}
 	closeOnce sync.Once
 }
@@ -73,7 +74,7 @@ func (c *stagedPassthroughConn) ReadFrame(ctx context.Context) (coderws.MessageT
 	}
 }
 
-func (c *stagedPassthroughConn) WriteFrame(ctx context.Context, _ coderws.MessageType, payload []byte) error {
+func (c *stagedPassthroughConn) WriteFrame(ctx context.Context, messageType coderws.MessageType, payload []byte) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -84,6 +85,7 @@ func (c *stagedPassthroughConn) WriteFrame(ctx context.Context, _ coderws.Messag
 		return errOpenAIWSConnClosed
 	default:
 	}
+	c.writeType.Store(int32(messageType))
 	var parsed any
 	if err := json.Unmarshal(payload, &parsed); err != nil {
 		return err
@@ -264,6 +266,158 @@ func TestPassthroughLifecycle_LaterTurnPreOutputRateLimitRequestsReconnect(t *te
 		t.Fatalf("later-turn reconnect must not replay the retained first request: %s", replay)
 	default:
 	}
+}
+
+func TestPassthroughLifecycle_AuditsContextEventBeforeForwardWithoutStartingTurn(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controlCtx, cancelControl := context.WithCancelCause(context.Background())
+	defer cancelControl(context.Canceled)
+	upstream := newStagedPassthroughConn()
+	upstream.Send(`{"type":"response.completed","response":{"id":"resp_first","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	audited := make(chan []byte, 1)
+	rejected := errors.New("context event rejected")
+	server, serverErr := startPassthroughLifecycleServerWithHooks(
+		t, controlCtx, newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream), passthroughLifecycleAccount(),
+		func(*gin.Context) *OpenAIWSIngressHooks {
+			return &OpenAIWSIngressHooks{BeforeContextEvent: func(_ context.Context, payload []byte) error {
+				audited <- append([]byte(nil), payload...)
+				return rejected
+			}}
+		},
+	)
+	defer server.Close()
+	clientConn := dialPassthroughLifecycleClient(t, server)
+	defer func() { _ = clientConn.CloseNow() }()
+	require.Equal(t, "response.create", gjson.GetBytes(requirePassthroughUpstreamWrite(t, upstream, time.Second), "type").String())
+	_, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	event := []byte(`{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"blocked context"}]}}`)
+	writeCtx, cancelWrite := context.WithTimeout(context.Background(), time.Second)
+	err = clientConn.Write(writeCtx, coderws.MessageText, event)
+	cancelWrite()
+	require.NoError(t, err)
+	require.Equal(t, string(event), string(<-audited))
+	select {
+	case forwarded := <-upstream.writes:
+		t.Fatalf("rejected context event was forwarded upstream: %s", forwarded)
+	case <-time.After(100 * time.Millisecond):
+	}
+	_, err = readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.Error(t, err)
+	select {
+	case err := <-serverErr:
+		require.ErrorIs(t, err, rejected)
+	case <-time.After(3 * time.Second):
+		t.Fatal("relay did not stop after rejected context event")
+	}
+}
+
+func TestPassthroughLifecycle_AuditsJSONBinaryContextEventAndForwardsOriginalFrame(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controlCtx, cancelControl := context.WithCancelCause(context.Background())
+	defer cancelControl(context.Canceled)
+	upstream := newStagedPassthroughConn()
+	upstream.Send(`{"type":"response.completed","response":{"id":"resp_first","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	var audited atomic.Int32
+	server, serverErr := startPassthroughLifecycleServerWithHooks(
+		t, controlCtx, newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream), passthroughLifecycleAccount(),
+		func(*gin.Context) *OpenAIWSIngressHooks {
+			return &OpenAIWSIngressHooks{BeforeContextEvent: func(_ context.Context, _ []byte) error {
+				audited.Add(1)
+				return nil
+			}}
+		},
+	)
+	defer server.Close()
+	clientConn := dialPassthroughLifecycleClient(t, server)
+	defer func() { _ = clientConn.CloseNow() }()
+	require.Equal(t, "response.create", gjson.GetBytes(requirePassthroughUpstreamWrite(t, upstream, time.Second), "type").String())
+	_, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	event := []byte(`{"type":"session.update","session":{"instructions":"safe update"}}`)
+	writeCtx, cancelWrite := context.WithTimeout(context.Background(), time.Second)
+	err = clientConn.Write(writeCtx, coderws.MessageBinary, event)
+	cancelWrite()
+	require.NoError(t, err)
+	forwarded := requirePassthroughUpstreamWrite(t, upstream, time.Second)
+	require.JSONEq(t, string(event), string(forwarded))
+	require.EqualValues(t, coderws.MessageBinary, upstream.writeType.Load())
+	require.EqualValues(t, 1, audited.Load())
+	upstream.Send(`{"type":"response.completed","response":{"id":"resp_second","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	_, err = readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
+	select {
+	case <-serverErr:
+	case <-time.After(3 * time.Second):
+		t.Fatal("relay did not exit after client close")
+	}
+}
+
+func TestPassthroughLifecycle_AuditsOriginalOAuthToolNamesOnceBeforeAliasing(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controlCtx, cancelControl := context.WithCancelCause(context.Background())
+	defer cancelControl(context.Canceled)
+	upstream := newStagedPassthroughConn()
+	upstream.Send(`{"type":"response.completed","response":{"id":"resp_first","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	cfg := passthroughLifecycleConfig()
+	cfg.Gateway.OpenAIWS.OAuthEnabled = true
+	account := passthroughLifecycleAccount()
+	account.Type = AccountTypeOAuth
+	account.Credentials = map[string]any{"access_token": "test-access-token", "chatgpt_account_id": "acct_test"}
+	account.Extra = map[string]any{"openai_oauth_responses_websockets_v2_mode": OpenAIWSIngressModePassthrough}
+	var auditCalls atomic.Int32
+	audited := make(chan []byte, 1)
+	requestModels := make(chan string, 1)
+	server, serverErr := startPassthroughLifecycleServerWithHooks(
+		t, controlCtx, newPassthroughLifecycleService(cfg, upstream), account,
+		func(*gin.Context) *OpenAIWSIngressHooks {
+			return &OpenAIWSIngressHooks{
+				BeforeContextEvent: func(_ context.Context, payload []byte) error {
+					auditCalls.Add(1)
+					audited <- append([]byte(nil), payload...)
+					return nil
+				},
+				BeforeRequest: func(_ int, _ []byte, model string) error {
+					requestModels <- model
+					return nil
+				},
+			}
+		},
+	)
+	defer server.Close()
+	clientConn := dialPassthroughLifecycleClient(t, server)
+	defer func() { _ = clientConn.CloseNow() }()
+	require.Equal(t, "response.create", gjson.GetBytes(requirePassthroughUpstreamWrite(t, upstream, time.Second), "type").String())
+	_, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	event := []byte(`{"type":"session.update","session":{"model":"gpt-5.5","instructions":"safe update","tools":[{"type":"function","name":"python","description":"run Python"}]}}`)
+	writeCtx, cancelWrite := context.WithTimeout(context.Background(), time.Second)
+	err = clientConn.Write(writeCtx, coderws.MessageText, event)
+	cancelWrite()
+	require.NoError(t, err)
+	forwarded := requirePassthroughUpstreamWrite(t, upstream, time.Second)
+	require.Equal(t, event, <-audited)
+	require.EqualValues(t, 1, auditCalls.Load())
+	require.Equal(t, "python", gjson.GetBytes(event, "session.tools.0.name").String())
+	require.Equal(t, codexPythonToolAlias, gjson.GetBytes(forwarded, "session.tools.0.name").String())
+	writeCtx, cancelWrite = context.WithTimeout(context.Background(), time.Second)
+	err = clientConn.Write(writeCtx, coderws.MessageText, []byte(`{"type":"response.create","input":"next request"}`))
+	cancelWrite()
+	require.NoError(t, err)
+	followup := requirePassthroughUpstreamWrite(t, upstream, time.Second)
+	require.Equal(t, "gpt-5.5", <-requestModels)
+	require.Equal(t, "gpt-5.5", gjson.GetBytes(followup, "model").String())
+	upstream.Send(`{"type":"response.completed","response":{"id":"resp_second","model":"gpt-5.5","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	_, err = readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
+	select {
+	case <-serverErr:
+	case <-time.After(3 * time.Second):
+		t.Fatal("relay did not exit after client close")
+	}
+	require.EqualValues(t, 1, auditCalls.Load())
 }
 
 func TestPassthroughLifecycle_CyberTerminalEventsMarkBeforeAfterTurn(t *testing.T) {

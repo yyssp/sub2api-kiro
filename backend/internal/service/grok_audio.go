@@ -123,7 +123,7 @@ func (s *OpenAIGatewayService) ForwardGrokVoice(ctx context.Context, c *gin.Cont
 // ProxyGrokRealtime relays JSON Realtime events to xAI's native Voice WS.
 // Audio is carried as base64 inside JSON events, so preserving the JSON bytes
 // is sufficient and avoids translating protocol event types.
-func (s *OpenAIGatewayService) ProxyGrokRealtime(ctx context.Context, c *gin.Context, client *coderws.Conn, account *Account, token, model string) (bool, error) {
+func (s *OpenAIGatewayService) ProxyGrokRealtime(ctx context.Context, c *gin.Context, client *coderws.Conn, account *Account, token, model string, audit RealtimeEventAudit) (bool, error) {
 	if s == nil || client == nil || account == nil {
 		return false, fmt.Errorf("realtime service, client, and account are required")
 	}
@@ -135,10 +135,14 @@ func (s *OpenAIGatewayService) ProxyGrokRealtime(ctx context.Context, c *gin.Con
 		return false, err
 	}
 	defer func() { _ = upstream.Close() }()
-	return s.ProxyGrokRealtimeConn(ctx, c, client, upstream)
+	return s.ProxyGrokRealtimeConn(ctx, c, client, upstream, audit)
 }
 
 type GrokRealtimeUpstream struct{ conn openAIWSClientConn }
+
+type openAIWSFrameWriter interface {
+	WriteFrame(ctx context.Context, msgType coderws.MessageType, payload []byte) error
+}
 
 // GrokRealtimeDialError preserves an HTTP status returned before WebSocket
 // upgrade so handlers can apply the normal Grok account policy.
@@ -198,7 +202,7 @@ func (s *OpenAIGatewayService) HandleGrokRealtimeUpstreamError(ctx context.Conte
 	s.handleGrokAccountUpstreamError(ctx, account, statusCode, nil, body)
 }
 
-func (s *OpenAIGatewayService) ProxyGrokRealtimeConn(ctx context.Context, c *gin.Context, client *coderws.Conn, upstream *GrokRealtimeUpstream) (bool, error) {
+func (s *OpenAIGatewayService) ProxyGrokRealtimeConn(ctx context.Context, c *gin.Context, client *coderws.Conn, upstream *GrokRealtimeUpstream, audit RealtimeEventAudit) (bool, error) {
 	if s == nil || client == nil || upstream == nil || upstream.conn == nil {
 		return false, fmt.Errorf("realtime connection is required")
 	}
@@ -227,7 +231,7 @@ func (s *OpenAIGatewayService) ProxyGrokRealtimeConn(ctx context.Context, c *gin
 		}
 	}()
 
-	// Client → upstream (JSON events only)
+	// Client → upstream. Content-bearing JSON events are audited before forwarding.
 	go func() {
 		for {
 			kind, msg, readErr := client.Read(ctx)
@@ -238,15 +242,38 @@ func (s *OpenAIGatewayService) ProxyGrokRealtimeConn(ctx context.Context, c *gin
 			if kind != coderws.MessageText && kind != coderws.MessageBinary {
 				continue
 			}
+			if validationErr := validateRealtimeEventFields(kind, msg); validationErr != nil {
+				errCh <- validationErr
+				return
+			}
 			if grokRealtimeEventHasAudio(msg) {
 				audioObserved.Store(true)
 			}
-			var raw json.RawMessage
-			if unmarshalErr := json.Unmarshal(msg, &raw); unmarshalErr != nil {
-				errCh <- fmt.Errorf("invalid realtime event: %w", unmarshalErr)
+			isJSON := isRealtimeJSONFrame(kind, msg)
+			if isJSON && audit != nil && isRealtimeAuditableFrame(kind, msg) {
+				if auditErr := audit(ctx, append([]byte(nil), msg...)); auditErr != nil {
+					errCh <- auditErr
+					return
+				}
+			}
+			if kind == coderws.MessageText && !isJSON {
+				errCh <- fmt.Errorf("invalid realtime event: invalid JSON text frame")
 				return
 			}
-			if writeErr := conn.WriteJSON(ctx, raw); writeErr != nil {
+			var writeErr error
+			if frameWriter, ok := conn.(openAIWSFrameWriter); ok {
+				writeErr = frameWriter.WriteFrame(ctx, kind, msg)
+			} else if kind == coderws.MessageText {
+				var raw json.RawMessage
+				if unmarshalErr := json.Unmarshal(msg, &raw); unmarshalErr != nil {
+					writeErr = fmt.Errorf("invalid realtime event: %w", unmarshalErr)
+				} else {
+					writeErr = conn.WriteJSON(ctx, raw)
+				}
+			} else {
+				writeErr = fmt.Errorf("grok realtime upstream does not support binary frames")
+			}
+			if writeErr != nil {
 				errCh <- writeErr
 				return
 			}

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -9,7 +10,9 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	coderws "github.com/coder/websocket"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
 
@@ -241,6 +244,36 @@ func (e *OpenAIWSClientCloseError) Reason() string {
 	return strings.TrimSpace(e.reason)
 }
 
+// RealtimeEventAudit audits a context-changing realtime event before it is
+// forwarded upstream. Payload is borrowed read-only for the duration of call.
+type RealtimeEventAudit func(context.Context, []byte) error
+
+func isRealtimeJSONFrame(messageType coderws.MessageType, payload []byte) bool {
+	return (messageType == coderws.MessageText || messageType == coderws.MessageBinary) && json.Valid(payload)
+}
+
+func validateRealtimeEventFields(messageType coderws.MessageType, payload []byte) error {
+	if !isRealtimeJSONFrame(messageType, payload) {
+		return nil
+	}
+	if field, conflict := requestmodel.ConflictingField("application/json", payload); conflict {
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("websocket request payload declares field %.64q more than once", field), nil)
+	}
+	return nil
+}
+
+func isRealtimeAuditableFrame(messageType coderws.MessageType, payload []byte) bool {
+	if !isRealtimeJSONFrame(messageType, payload) {
+		return false
+	}
+	switch strings.TrimSpace(gjson.GetBytes(payload, "type").String()) {
+	case "response.create", "session.update", "conversation.item.create":
+		return true
+	default:
+		return false
+	}
+}
+
 // OpenAIWSIngressHooks 定义入站 WS 每个 turn 的生命周期回调。
 type OpenAIWSIngressHooks struct {
 	// ClientLifecycleContext is the request context before an ingress lease
@@ -263,6 +296,8 @@ type OpenAIWSIngressHooks struct {
 	TurnStarted             func(turn int, startedAt time.Time)
 	BeforeTurn              func(turn int) error
 	BeforeRequest           func(turn int, payload []byte, originalModel string) error
+	// BeforeContextEvent audits a context-changing event without starting a turn.
+	BeforeContextEvent RealtimeEventAudit
 	// MapRequestModel resolves the current turn's client model to the model
 	// that must be written into the upstream response.create frame.
 	MapRequestModel  func(turn int, originalModel string) (string, error)

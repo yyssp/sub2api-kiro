@@ -493,6 +493,7 @@ func (s *OpenAIGatewayService) ProxyLiveSideband(
 	ctx context.Context,
 	record *LiveCallRecord,
 	downstream *coderws.Conn,
+	audit RealtimeEventAudit,
 ) error {
 	if record == nil || downstream == nil {
 		return ErrLiveCallNotFound
@@ -530,6 +531,16 @@ func (s *OpenAIGatewayService) ProxyLiveSideband(
 			if readErr != nil {
 				errCh <- readErr
 				return
+			}
+			if validationErr := validateRealtimeEventFields(messageType, payload); validationErr != nil {
+				errCh <- validationErr
+				return
+			}
+			if audit != nil && isRealtimeAuditableFrame(messageType, payload) {
+				if auditErr := audit(proxyCtx, append([]byte(nil), payload...)); auditErr != nil {
+					errCh <- auditErr
+					return
+				}
 			}
 			if writeErr := upstream.WriteFrame(proxyCtx, messageType, payload); writeErr != nil {
 				errCh <- writeErr

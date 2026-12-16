@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -1432,7 +1433,14 @@ func (s *adminServiceImpl) RefreshAccountCredentials(ctx context.Context, id int
 	return account, nil
 }
 
-func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Account, error) {
+type accountStateResetter interface {
+	ClearRecoverableAccountState(context.Context, int64) (*Account, error)
+}
+
+func (s *adminServiceImpl) clearAccountState(ctx context.Context, id int64) (*Account, error) {
+	if resetter, ok := s.accountRepo.(accountStateResetter); ok {
+		return resetter.ClearRecoverableAccountState(ctx, id)
+	}
 	if err := s.accountRepo.ClearError(ctx, id); err != nil {
 		return nil, err
 	}
@@ -1448,20 +1456,35 @@ func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Ac
 	if err := s.accountRepo.ClearTempUnschedulable(ctx, id); err != nil {
 		return nil, err
 	}
-	if s.tempUnschedCache != nil {
-		if err := s.tempUnschedCache.DeleteTempUnsched(ctx, id); err != nil {
-			return nil, fmt.Errorf("clear account temporary-unschedulable cache: %w", err)
-		}
-	}
-	account, err := s.accountRepo.GetByID(ctx, id)
+	return s.accountRepo.GetByID(ctx, id)
+}
+
+func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Account, error) {
+	account, err := s.clearAccountState(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	AfterAccountCommit(ctx, func(context.Context) {
+	clearCaches := func(committed context.Context) error {
 		if s.runtimeBlocker != nil {
 			s.runtimeBlocker.ClearAccountSchedulingBlock(id)
 		}
-	})
+		if s.tempUnschedCache != nil {
+			if err := s.tempUnschedCache.DeleteTempUnsched(committed, id); err != nil {
+				return fmt.Errorf("clear account temporary-unschedulable cache: %w", err)
+			}
+		}
+		return nil
+	}
+	if dbent.TxFromContext(ctx) != nil {
+		// Scoped admin writes can still roll back after this method returns.
+		AfterAccountCommit(ctx, func(committed context.Context) {
+			if err := clearCaches(committed); err != nil {
+				logger.LegacyPrintf("service.admin_account", "clear reset account caches failed: account=%d err=%v", id, err)
+			}
+		})
+	} else if err := clearCaches(ctx); err != nil {
+		return nil, err
+	}
 	return account, nil
 }
 

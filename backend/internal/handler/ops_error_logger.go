@@ -113,7 +113,7 @@ var (
 	opsErrorLogDrained      atomic.Bool
 )
 
-func startOpsErrorLogWorkers() {
+func startOpsErrorLogWorkers(ops *service.OpsService) {
 	opsErrorLogMu.Lock()
 	defer opsErrorLogMu.Unlock()
 
@@ -121,7 +121,7 @@ func startOpsErrorLogWorkers() {
 		return
 	}
 
-	workerCount, queueSize := opsErrorLogConfig()
+	workerCount, queueSize := opsErrorLogConfig(ops)
 	opsErrorLogQueue = make(chan opsErrorLogJob, queueSize)
 	opsErrorLogQueueLen.Store(0)
 	opsErrorLogQueueBytes.Store(0)
@@ -239,7 +239,7 @@ func enqueueOpsErrorLog(ops *service.OpsService, entry *service.OpsInsertErrorLo
 		return
 	}
 
-	opsErrorLogOnce.Do(startOpsErrorLogWorkers)
+	opsErrorLogOnce.Do(func() { startOpsErrorLogWorkers(ops) })
 
 	opsErrorLogMu.RLock()
 	defer opsErrorLogMu.RUnlock()
@@ -419,7 +419,7 @@ func estimateOpsErrorLogJobBytes(entry *service.OpsInsertErrorLogInput) int64 {
 	return int64(size)
 }
 
-func opsErrorLogConfig() (workerCount int, queueSize int) {
+func opsErrorLogConfig(ops *service.OpsService) (workerCount int, queueSize int) {
 	workerCount = runtime.GOMAXPROCS(0) * 2
 	if workerCount < opsErrorLogMinWorkerCount {
 		workerCount = opsErrorLogMinWorkerCount
@@ -436,6 +436,12 @@ func opsErrorLogConfig() (workerCount int, queueSize int) {
 		queueSize = opsErrorLogMaxQueueSize
 	}
 
+	workerCount = min(workerCount, ops.ErrorLogWriterLimit())
+	if workerCount == 0 {
+		return 0, 0
+	}
+	// Do not let CPU count determine how many connections can be tied up by
+	// background writes.
 	return workerCount, queueSize
 }
 

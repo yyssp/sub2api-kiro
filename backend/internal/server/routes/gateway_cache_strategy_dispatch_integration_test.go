@@ -95,6 +95,19 @@ func (r *routeCacheAccountRepo) GetByID(_ context.Context, id int64) (*service.A
 	return &copy, nil
 }
 
+func (r *routeCacheAccountRepo) SetTempUnschedulable(_ context.Context, id int64, until time.Time, reason string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	account, ok := r.accounts[id]
+	if !ok {
+		return service.ErrAccountNotFound
+	}
+	account.TempUnschedulableUntil = &until
+	account.TempUnschedulableReason = reason
+	r.accounts[id] = account
+	return nil
+}
+
 func (r *routeCacheAccountRepo) disable(id int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

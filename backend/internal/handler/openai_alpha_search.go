@@ -161,6 +161,7 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 				}
+				cls.setRetryHeaders(c, err)
 				h.errorResponse(c, cls.Status, cls.ErrType, cls.Message)
 				return
 			}

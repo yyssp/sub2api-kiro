@@ -74,21 +74,22 @@ const (
 )
 
 type Request struct {
-	RequestID    string
-	UserID       int64
-	Username     string
-	UserEmail    string
-	APIKeyID     int64
-	APIKeyName   string
-	GroupID      *int64
-	GroupName    string
-	Provider     string
-	Endpoint     string
-	Protocol     string
-	Model        string
-	Body         []byte
-	Stage        string
-	AllowReroute bool
+	RequestID     string
+	UserID        int64
+	Username      string
+	UserEmail     string
+	APIKeyID      int64
+	APIKeyName    string
+	GroupID       *int64
+	GroupName     string
+	Provider      string
+	Endpoint      string
+	Protocol      string
+	Model         string
+	Body          []byte
+	Stage         string
+	AllowReroute  bool
+	RealtimeEvent bool
 	// KeywordScan optionally carries a keyword-scan result the handler already
 	// computed for this exact body; the legacy engine forwards it so moderation
 	// Check can skip re-extracting and re-matching. Immutable once built, so

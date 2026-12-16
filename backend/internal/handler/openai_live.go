@@ -234,8 +234,15 @@ func (h *OpenAIGatewayHandler) LiveSideband(c *gin.Context) {
 		return
 	}
 	defer func() { _ = downstream.CloseNow() }()
-	if err := h.gatewayService.ProxyLiveSideband(c.Request.Context(), record, downstream); err != nil {
-		_ = downstream.Close(coderws.StatusInternalError, "live sideband closed")
+	reqLog := requestLogger(c, "handler.openai_gateway.live_sideband")
+	audit := h.newRealtimeEventAudit(c, reqLog, apiKey, subject, record.Model, downstream)
+	if err := h.gatewayService.ProxyLiveSideband(c.Request.Context(), record, downstream, audit); err != nil {
+		var closeErr *service.OpenAIWSClientCloseError
+		if errors.As(err, &closeErr) {
+			closeOpenAIClientWS(downstream, closeErr.StatusCode(), closeErr.Reason())
+		} else {
+			_ = downstream.Close(coderws.StatusInternalError, "live sideband closed")
+		}
 		return
 	}
 	_ = downstream.Close(coderws.StatusNormalClosure, "")

@@ -616,9 +616,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 					diagPlatform = service.PlatformAntigravity
 				}
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, modelName, modelName, diagPlatform)
-				if !cls.ModelNotFound {
-					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
-				}
+				cls.applySelectionFailure(c, err)
 				message := cls.Message
 				if !cls.ModelNotFound {
 					message = "No available Gemini accounts: " + err.Error()

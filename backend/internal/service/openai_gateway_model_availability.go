@@ -35,22 +35,26 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	}
 
 	platform = NormalizeOpenAICompatiblePlatform(platform)
-	queryGroupID := groupID
+	key := newModelDiagnosisKey(ctx, groupID, requestedModel, platform, s.cfg != nil && s.cfg.RunMode == config.RunModeSimple)
+	return s.modelDiagnosis.lookup(ctx, key, s.loadModelDiagnosis)
+}
+
+func (s *OpenAIGatewayService) loadModelDiagnosis(ctx context.Context, key modelDiagnosisKey) (ModelAvailabilityDiagnosis, error) {
+	requestedModel := key.model
+	queryGroupID := key.queryGroup()
 	includeGrouped := false
-	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+	if key.simpleMode {
 		queryGroupID = nil
 		includeGrouped = true
 	}
 	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(
 		ctx,
 		queryGroupID,
-		[]string{platform},
+		[]string{key.platform},
 		includeGrouped,
 	)
 	if err != nil {
-		// Conservative fallback so the caller keeps returning 503; we do not
-		// want a transient lookup failure to flip into 404 model_not_found.
-		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+		return ModelAvailabilityDiagnosis{}, err
 	}
 
 	diag := ModelAvailabilityDiagnosis{}
@@ -65,8 +69,8 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		// mapping must match.
 		if accounts[i].IsModelSupported(requestedModel) {
 			diag.HasModelSupport = true
-			return diag
+			break
 		}
 	}
-	return diag
+	return diag, nil
 }

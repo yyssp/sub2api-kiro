@@ -181,7 +181,7 @@
           :selecting-all="selectingAllResults"
           :all-results-selected="allResultsSelected"
           @delete="handleBulkDelete"
-          @reset-status="handleBulkResetStatus"
+          @reset-status="showBulkResetConfirm = true"
           @refresh-token="handleBulkRefreshToken"
           @probe-upstream-billing="handleBulkProbeUpstreamBilling"
           @edit-selected="openBulkEditSelected"
@@ -1551,6 +1551,8 @@ const isAnyModalOpen = computed(() => {
     showImportData.value ||
     showExportDataDialog.value ||
     showBulkEdit.value ||
+    showBulkResetConfirm.value ||
+    bulkResetLoading.value ||
     showTempUnsched.value ||
     showDeleteDialog.value ||
     showReAuth.value ||
@@ -2105,7 +2107,7 @@ const handleBulkDelete = async () => {
   }
 }
 const handleBulkResetStatus = async () => {
-  if (bulkResetLoading.value) return
+  if (!showBulkResetConfirm.value || bulkResetLoading.value) return
   const accountIds = [...selIds.value]
   bulkResetLoading.value = true
   try {
@@ -2113,6 +2115,8 @@ const handleBulkResetStatus = async () => {
     showBulkResetConfirm.value = false
     if (result.failed > 0) {
       appStore.showError(t('admin.accounts.bulkActions.partialSuccess', { success: result.success, failed: result.failed }))
+      const failedIds = result.errors?.map(error => error.account_id) ?? []
+      setSelectedIds(failedIds.length > 0 ? failedIds : accountIds)
     } else {
       appStore.showSuccess(t('admin.accounts.bulkActions.resetStatusSuccess', { count: result.success }))
       clearSelection()

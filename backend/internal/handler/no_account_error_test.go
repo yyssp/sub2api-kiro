@@ -61,6 +61,67 @@ func TestClassifyNoAccountError_NilDiagnoser_Falls503(t *testing.T) {
 	require.False(t, cls.ModelNotFound)
 }
 
+func TestNoAccountRetryHeadersOnlyForFinalPoolExhaustion(t *testing.T) {
+	apiKey := &service.APIKey{GroupID: ptrInt64(7)}
+	for _, tt := range []struct {
+		name        string
+		err         error
+		unsupported bool
+		retryAfter  string
+		wantStatus  int
+		wantStop    bool
+	}{
+		{name: "wrapped exhaustion", err: fmt.Errorf("%w supporting model: test", service.ErrNoAvailableAccounts), wantStatus: 503, wantStop: true},
+		{name: "empty selection", retryAfter: "30", wantStatus: 503, wantStop: true},
+		{name: "rate limited", err: fmt.Errorf("%w (model_rate_limited=2)", service.ErrNoAvailableAccounts), wantStatus: 429},
+		{name: "unsupported model", err: service.ErrNoAvailableAccounts, unsupported: true, wantStatus: 404},
+		{name: "database timeout", err: context.DeadlineExceeded, wantStatus: 503},
+		{name: "untyped error", err: fmt.Errorf("lookup failed: no available accounts"), wantStatus: 503},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			c.Request.Header.Set("X-Should-Retry", "false")
+			if tt.retryAfter != "" {
+				c.Header("Retry-After", tt.retryAfter)
+			}
+			fd := &fakeDiagnoser{resp: service.ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: !tt.unsupported}}
+			cls := classifyNoAccountErrorFromGin(c, fd, apiKey, "test", "test", service.PlatformAnthropic)
+			cls = classifySelectionFailureError(tt.err, cls)
+			cls.applySelectionFailure(c, tt.err)
+			(&GatewayHandler{}).handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, false)
+			response := recorder.Result()
+			defer response.Body.Close()
+			require.Equal(t, tt.wantStatus, response.StatusCode)
+			if tt.wantStop {
+				require.Equal(t, []string{"false"}, response.Header.Values("X-Should-Retry"))
+				wantDelay := tt.retryAfter
+				if wantDelay == "" {
+					wantDelay = "5"
+				}
+				require.Equal(t, wantDelay, response.Header.Get("Retry-After"))
+				require.True(t, isOpsRoutingCapacityLimited(c))
+			} else {
+				require.Empty(t, response.Header.Values("X-Should-Retry"))
+				require.Empty(t, response.Header.Values("Retry-After"))
+			}
+		})
+	}
+}
+
+func TestNoAccountRetryHeadersSkipCommittedOrMissingWriter(t *testing.T) {
+	cls := classifyNoAccountErrorFromGin(nil, nil, nil, "", "", service.PlatformAnthropic)
+	cls.applySelectionFailure(nil, service.ErrNoAvailableAccounts)
+	cls.applySelectionFailure(&gin.Context{}, service.ErrNoAvailableAccounts)
+	c := newTestGinContextWithRequest()
+	c.Writer.Flush()
+	cls.applySelectionFailure(c, service.ErrNoAvailableAccounts)
+	require.Empty(t, c.Writer.Header().Get("X-Should-Retry"))
+	require.Empty(t, c.Writer.Header().Get("Retry-After"))
+	require.True(t, isOpsRoutingCapacityLimited(c))
+}
+
 func TestClassifySelectionFailureError_RateLimitedPool(t *testing.T) {
 	fallback := noAccountErrorClassification{Status: http.StatusServiceUnavailable, ErrType: "api_error", Message: "Service temporarily unavailable"}
 
