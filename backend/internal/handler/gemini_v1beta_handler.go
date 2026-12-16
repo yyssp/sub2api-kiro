@@ -886,6 +886,7 @@ func (h *GatewayHandler) handleGeminiFailoverExhausted(c *gin.Context, failoverE
 		googleError(c, http.StatusBadGateway, "Upstream request failed")
 		return
 	}
+	writeFailoverRetryHeaders(c, failoverErr)
 
 	statusCode := failoverErr.StatusCode
 	responseBody := failoverErr.ResponseBody

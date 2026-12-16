@@ -942,29 +942,14 @@ func localRegexNullable(tree *syntax.Regexp) bool {
 	return true
 }
 func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) (*localRuleEngine, error) {
-	if len(rules) > 64 || len(exceptions) > 256 {
-		return nil, fmt.Errorf("最多64条规则和256条例外")
-	}
-	encoded, _ := json.Marshal(struct {
-		R []LocalContentRule
-		E []KeywordException
-	}{rules, exceptions})
-	if len(encoded) > 128*1024 {
-		return nil, fmt.Errorf("本地规则总量超过128KiB")
-	}
 	engine := &localRuleEngine{}
 	ids := map[string]bool{}
-	// Share immutable matchers only within this ruleset. Each occurrence
-	// still counts towards the limit and retains its own inspection budget.
+	// Share immutable matchers within the ruleset while each occurrence keeps
+	// its own inspection budget.
 	compiled := make(map[LocalTextCondition]localCondition)
-	count := 0
 	compileList := func(cs []LocalTextCondition) ([]localCondition, error) {
 		out := make([]localCondition, 0, len(cs))
 		for _, c := range cs {
-			count++
-			if count > 512 {
-				return nil, fmt.Errorf("匹配条件总数超过512")
-			}
 			cc, ok := compiled[c]
 			if !ok {
 				var err error
@@ -996,7 +981,7 @@ func compileLocalRules(rules []LocalContentRule, exceptions []KeywordException) 
 			return nil, fmt.Errorf("规则 %s 匹配范围无效", r.ID)
 		}
 		fingerprintRule := r.SourceSHA256 != "" || r.RequireCurrentUserSHA256 != "" || r.FingerprintProtocol != ""
-		if r.WindowChars < 0 || r.WindowChars > 4096 || !fingerprintRule && len(r.Conditions) == 0 || len(r.Conditions) > 16 || len(r.Not) > 16 || len(r.Exceptions) > 16 || len(r.RequireCurrentUser) > 16 || len(r.Scopes) == 0 || len(r.Scopes) > 6 {
+		if r.WindowChars < 0 || r.WindowChars > 4096 || !fingerprintRule && len(r.Conditions) == 0 || len(r.Scopes) == 0 || len(r.Scopes) > 6 {
 			return nil, fmt.Errorf("规则 %s 条件/范围/窗口超出上限", r.ID)
 		}
 		if fingerprintRule && (!validLocalSourceSHA256(r.SourceSHA256) || !validLocalSourceSHA256(r.RequireCurrentUserSHA256) || r.FingerprintProtocol != ContentModerationProtocolAnthropicMessages || len(r.Scopes) != 1 || r.Scopes[0] != "system" || r.Unit != "message" || r.Match != "all" || r.WindowChars != 0 || len(r.Conditions)+len(r.Not)+len(r.Exceptions)+len(r.RequireCurrentUser) != 0 || r.LatestUserHistoryOnly) {

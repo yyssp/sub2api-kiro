@@ -742,6 +742,11 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 		if err != nil {
 			return nil, s.handleUpstreamTransportError(ctx, c, account, err)
 		}
+		if upstreamStopsRetry(account, resp) {
+			respBody := s.readUpstreamErrorBody(resp)
+			_ = resp.Body.Close()
+			return nil, upstreamNoRetryError(c, account, resp, respBody)
+		}
 
 		// Special-case: signature/thought_signature validation errors are not transient, but may be fixed by
 		// downgrading Claude thinking/tool history to plain text (conservative two-stage retry).
@@ -1318,6 +1323,11 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 				}, nil
 			}
 			return nil, transportErr
+		}
+		if upstreamStopsRetry(account, resp) {
+			respBody := s.readUpstreamErrorBody(resp)
+			_ = resp.Body.Close()
+			return nil, upstreamNoRetryError(c, account, resp, respBody)
 		}
 
 		// 引用缓存不存在、上游网关持有缓存的账号不可用先于错误策略识别：错误策略会写临时不可调度，

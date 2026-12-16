@@ -147,6 +147,11 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsChatCompletions(
 		if err != nil {
 			return nil, s.handleUpstreamTransportError(ctx, c, account, err)
 		}
+		if upstreamStopsRetry(account, resp) {
+			respBody := s.readUpstreamErrorBody(resp)
+			_ = resp.Body.Close()
+			return nil, upstreamNoRetryError(c, account, resp, respBody)
+		}
 
 		checked, rebuilt := s.checkErrorPolicyInLoop(ctx, account, resp, mappedModel)
 		resp = rebuilt

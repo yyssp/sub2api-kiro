@@ -2033,15 +2033,28 @@ type openAIHTTPPassthroughFailoverUpstream struct {
 	service.HTTPUpstream
 	mu         sync.Mutex
 	accountIDs []int64
+	statusCode int
+	header     http.Header
 }
 
 func (u *openAIHTTPPassthroughFailoverUpstream) Do(_ *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
 	u.mu.Lock()
 	u.accountIDs = append(u.accountIDs, accountID)
 	u.mu.Unlock()
+	statusCode := u.statusCode
+	if statusCode == 0 {
+		statusCode = http.StatusBadGateway
+	}
+	header := make(http.Header, len(u.header)+1)
+	for name, values := range u.header {
+		header[name] = append([]string(nil), values...)
+	}
+	if header.Get("Content-Type") == "" {
+		header.Set("Content-Type", "application/json")
+	}
 	return &http.Response{
-		StatusCode: http.StatusBadGateway,
-		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		StatusCode: statusCode,
+		Header:     header,
 		Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"temporary upstream failure"}}`)),
 	}, nil
 }
@@ -2227,7 +2240,8 @@ func (s *openAIWSUsageHandlerChannelRepoStub) GetGroupPlatforms(ctx context.Cont
 	return out, nil
 }
 
-func TestOpenAIResponses_APIKeyPassthroughPool5xxRetriesThenExhaustsMaxSwitches(t *testing.T) {
+func newOpenAIResponsesPoolFailoverTest(t *testing.T, upstream *openAIHTTPPassthroughFailoverUpstream, clientNoRetry bool) (*OpenAIGatewayHandler, *gin.Context, *httptest.ResponseRecorder) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	groupID := int64(4203)
 	accounts := []service.Account{
@@ -2259,7 +2273,6 @@ func TestOpenAIResponses_APIKeyPassthroughPool5xxRetriesThenExhaustsMaxSwitches(
 	cfg.Gateway.MaxAccountSwitches = 1
 
 	accountRepo := &openAIWSFailoverHandlerAccountRepoStub{accounts: accounts}
-	upstream := &openAIHTTPPassthroughFailoverUpstream{}
 	billingCacheSvc := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingCacheSvc.Stop)
 	gatewaySvc := service.NewOpenAIGatewayService(
@@ -2303,6 +2316,9 @@ func TestOpenAIResponses_APIKeyPassthroughPool5xxRetriesThenExhaustsMaxSwitches(
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/openai/v1/responses", strings.NewReader(`{"model":"gpt-5.2","input":"hello","stream":false}`))
 	c.Request.Header.Set("Content-Type", "application/json")
+	if clientNoRetry {
+		c.Request.Header.Set("X-Should-Retry", "false")
+	}
 	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{
 		ID: 1803, GroupID: &groupID,
 		User:  &service.User{ID: 1703, Status: service.StatusActive},
@@ -2310,12 +2326,49 @@ func TestOpenAIResponses_APIKeyPassthroughPool5xxRetriesThenExhaustsMaxSwitches(
 	})
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1703, Concurrency: 0})
 
+	return h, c, rec
+}
+
+func TestOpenAIResponses_APIKeyPassthroughPool5xxRetriesThenExhaustsMaxSwitches(t *testing.T) {
+	upstream := &openAIHTTPPassthroughFailoverUpstream{}
+	h, c, rec := newOpenAIResponsesPoolFailoverTest(t, upstream, true)
+
 	h.Responses(c)
 
 	require.Equal(t, []int64{9910, 9910, 9911}, upstream.calls())
 	require.Equal(t, http.StatusBadGateway, rec.Code)
 	require.Equal(t, "upstream_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").String())
 	require.Equal(t, "Upstream service temporarily unavailable", gjson.GetBytes(rec.Body.Bytes(), "error.message").String())
+	require.Empty(t, rec.Header().Get("X-Should-Retry"), "a client-supplied request header is not an upstream retry decision")
+}
+
+func TestOpenAIResponses_TrustedUpstreamNoRetryStopsSameAndOtherAccounts(t *testing.T) {
+	upstream := &openAIHTTPPassthroughFailoverUpstream{
+		statusCode: http.StatusServiceUnavailable,
+		header: http.Header{
+			"X-Should-Retry": {"false"},
+			"Retry-After":    {"2"},
+		},
+	}
+	h, c, rec := newOpenAIResponsesPoolFailoverTest(t, upstream, false)
+
+	h.Responses(c)
+
+	require.Equal(t, []int64{9910}, upstream.calls())
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
+	require.Equal(t, "2", rec.Header().Get("Retry-After"))
+}
+
+func TestOpenAIResponses_ClientNoRetryHeaderDoesNotStopUpstreamRetries(t *testing.T) {
+	upstream := &openAIHTTPPassthroughFailoverUpstream{}
+	h, c, rec := newOpenAIResponsesPoolFailoverTest(t, upstream, true)
+
+	h.Responses(c)
+
+	require.Equal(t, []int64{9910, 9910, 9911}, upstream.calls())
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Empty(t, rec.Header().Get("X-Should-Retry"))
 }
 
 func TestOpenAIResponses_APIKeyPassthroughPoolAuthFailureRetriesThenSwitchesToHealthyAccount(t *testing.T) {

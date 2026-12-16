@@ -9,7 +9,7 @@
       </label>
       <button type="button" class="btn btn-secondary px-2" :aria-label="t('common.delete')" :disabled="disabled" @click="$emit('update:modelValue', modelValue.filter((_, i) => i !== index))">{{ t('common.delete') }}</button>
     </div>
-    <button v-if="!single" type="button" class="text-sm font-medium text-primary-600 hover:text-primary-700 disabled:opacity-50" :disabled="disabled || modelValue.length >= 16" @click="$emit('update:modelValue', [...modelValue, { type: 'contains', value: '', case_sensitive: false }])">{{ t('admin.riskControl.localRules.addCondition') }}</button>
+    <button v-if="!single" type="button" class="text-sm font-medium text-primary-600 hover:text-primary-700 disabled:opacity-50" :disabled="disabled" @click="$emit('update:modelValue', [...modelValue, { type: 'contains', value: '', case_sensitive: false }])">{{ t('admin.riskControl.localRules.addCondition') }}</button>
   </div>
 </template>
 

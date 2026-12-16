@@ -7,7 +7,7 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary" data-test="load-recommended-rules" :disabled="disabled || loadingRecommended" @click="loadRecommendedRules">{{ t(loadingRecommended ? 'common.loading' : 'admin.riskControl.localRules.loadRecommended') }}</button>
-        <button type="button" class="btn btn-secondary" data-test="add-local-rule" :disabled="disabled || rules.length >= 64" @click="addRule">{{ t('admin.riskControl.localRules.addRule') }}</button>
+        <button type="button" class="btn btn-secondary" data-test="add-local-rule" :disabled="disabled" @click="addRule">{{ t('admin.riskControl.localRules.addRule') }}</button>
       </div>
     </div>
     <p class="text-xs leading-5 text-gray-500">{{ t('admin.riskControl.localRules.recommendedHint') }}</p>
@@ -69,7 +69,7 @@
     <div class="space-y-3 border-t border-gray-100 pt-5 dark:border-dark-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h4 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.localRules.keywordExceptions') }}</h4>
-        <button type="button" class="text-sm font-medium text-primary-600 disabled:opacity-50" data-test="add-keyword-exception" :disabled="disabled || keywordExceptions.length >= 256" @click="addKeywordException">{{ t('admin.riskControl.localRules.addException') }}</button>
+        <button type="button" class="text-sm font-medium text-primary-600 disabled:opacity-50" data-test="add-keyword-exception" :disabled="disabled" @click="addKeywordException">{{ t('admin.riskControl.localRules.addException') }}</button>
       </div>
       <p class="text-xs leading-5 text-gray-500">{{ t('admin.riskControl.localRules.keywordExceptionHint') }}</p>
       <div v-for="(exception, index) in keywordExceptions" :key="index" class="space-y-2" data-test="keyword-exception">
@@ -194,10 +194,6 @@ async function loadRecommendedRules() {
       keys.add(key)
       return true
     })
-    if (currentRules.length + additions.length > 64 || currentExceptions.length + exceptionAdditions.length > 256) {
-      recommendedError.value = t('admin.riskControl.localRules.recommendedLimit')
-      return
-    }
     if (additions.length) emit('update:rules', [...currentRules, ...additions])
     if (exceptionAdditions.length) emit('update:keywordExceptions', [...currentExceptions, ...exceptionAdditions])
     recommendedSummary.value = { added: additions.length, existing, exceptions: exceptionAdditions.length, version: recommended.version }

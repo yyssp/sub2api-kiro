@@ -309,6 +309,67 @@ func (s *OpenAIGatewayService) shouldFailoverUpstreamError(statusCode int) bool 
 	}
 }
 
+const upstreamNoRetryReason = "upstream_retry_disabled"
+
+func upstreamStopsRetry(account *Account, resp *http.Response) bool {
+	if account == nil || account.Type != AccountTypeAPIKey || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+		return false
+	}
+
+	found := false
+	for name, values := range resp.Header {
+		if !strings.EqualFold(name, "X-Should-Retry") {
+			continue
+		}
+		if found || len(values) != 1 || strings.Trim(values[0], " \t") != "false" {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+func upstreamNoRetryError(c *gin.Context, account *Account, resp *http.Response, body []byte) *UpstreamFailoverError {
+	if resp == nil {
+		return &UpstreamFailoverError{StatusCode: http.StatusServiceUnavailable, NextAccountAction: NextAccountStop}
+	}
+	if account != nil {
+		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+			ProxyID:            opsUpstreamProxyID(account),
+			ProxyName:          opsUpstreamProxyName(account),
+			Platform:           account.Platform,
+			AccountID:          account.ID,
+			AccountName:        account.Name,
+			UpstreamStatusCode: resp.StatusCode,
+			UpstreamRequestID:  resp.Header.Get("x-request-id"),
+			Kind:               "http_error",
+			Message:            sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage(body)),
+		})
+	}
+	headers := make(http.Header)
+	headers.Set("X-Should-Retry", "false")
+	if retryAfter := resp.Header.Get("Retry-After"); retryAfter != "" {
+		headers.Set("Retry-After", retryAfter)
+	}
+	return &UpstreamFailoverError{
+		StatusCode:        resp.StatusCode,
+		ResponseHeaders:   headers,
+		ResponseBody:      body,
+		NextAccountAction: NextAccountStop,
+		Stage:             GatewayFailureStageRequestCompatibility,
+		Scope:             GatewayFailureScopeRequest,
+		Reason:            upstreamNoRetryReason,
+	}
+}
+
+func (e *UpstreamFailoverError) ShouldSignalNoRetry() bool {
+	if e == nil || e.NextAccountAction != NextAccountStop || e.StatusCode != http.StatusServiceUnavailable {
+		return false
+	}
+	return len(e.ResponseHeaders.Values("X-Should-Retry")) == 1 &&
+		strings.Trim(e.ResponseHeaders.Get("X-Should-Retry"), " \t") == "false"
+}
+
 func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Account, statusCode int, upstreamMsg string, upstreamBody []byte) bool {
 	// cyber_policy is request-scoped even when an intermediary wraps the
 	// provider response in a retryable 5xx status. Never punish or rotate the

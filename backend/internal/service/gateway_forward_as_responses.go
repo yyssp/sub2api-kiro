@@ -258,6 +258,11 @@ func (s *GatewayService) ForwardAsResponses(
 			}
 			break
 		}
+		if upstreamStopsRetry(account, resp) {
+			respBody, _ := s.readUpstreamErrorBody(resp)
+			_ = resp.Body.Close()
+			return nil, upstreamNoRetryError(c, account, resp, respBody)
+		}
 		upstreamHeaders = resp.Header.Clone()
 
 		// Bill the final Anthropic effort after conversion and account normalization.

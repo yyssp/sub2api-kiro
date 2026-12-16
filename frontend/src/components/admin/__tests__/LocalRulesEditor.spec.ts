@@ -3,6 +3,7 @@ import { defineComponent, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import Select from '@/components/common/Select.vue'
 import LocalRulesEditor from '../LocalRulesEditor.vue'
+import LocalRuleConditions from '../LocalRuleConditions.vue'
 import { normalizeLocalRules } from '@/utils/localModerationRules'
 import type { KeywordException, LocalContentRule } from '@/api/admin/riskControl'
 
@@ -136,15 +137,43 @@ describe('LocalRulesEditor', () => {
     wrapper.unmount()
   })
 
-  it('does not load any portion of a recommendation that exceeds the rule limit', async () => {
+  it('allows adding and importing rules and exceptions beyond the former totals', async () => {
     const initial = Array.from({ length: 64 }, (_, index) => ({ ...rule(), id: `existing-${index}` }))
-    getRecommendedLocalRules.mockResolvedValue({ version: 'v1', description: '', local_rules: [rule()], keyword_exceptions: [{ keyword: '洗钱', condition: { type: 'contains', value: '反洗钱', case_sensitive: false } }] })
-    const wrapper = host(initial)
+    const exceptions = Array.from({ length: 256 }, (_, index) => ({
+      keyword: '洗钱', condition: { type: 'contains' as const, value: `例外-${index}`, case_sensitive: false }
+    }))
+    const suggestion = { keyword: '洗钱', condition: { type: 'contains', value: '反洗钱', case_sensitive: false } }
+    getRecommendedLocalRules.mockResolvedValue({ version: 'v1', description: '', local_rules: [rule()], keyword_exceptions: [suggestion] })
+    const wrapper = host(initial, exceptions)
+    const editor = wrapper.getComponent(LocalRulesEditor)
     await wrapper.get('[data-test="load-recommended-rules"]').trigger('click')
     await flushPromises()
-    expect(wrapper.getComponent(LocalRulesEditor).props('rules')).toHaveLength(64)
-    expect(wrapper.getComponent(LocalRulesEditor).props('keywordExceptions')).toEqual([])
-    expect(wrapper.get('[data-test="recommended-error"]').text()).toContain('admin.riskControl.localRules.recommendedLimit')
+    expect(editor.props('rules')).toEqual([...initial, rule()])
+    expect(editor.props('keywordExceptions')).toEqual([...exceptions, suggestion])
+    expect(wrapper.find('[data-test="recommended-error"]').exists()).toBe(false)
+    await wrapper.get('[data-test="add-local-rule"]').trigger('click')
+    await wrapper.get('[data-test="add-keyword-exception"]').trigger('click')
+    expect(editor.props('rules')).toHaveLength(66)
+    expect(editor.props('keywordExceptions')).toHaveLength(258)
+    expect(updateConfig).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('allows adding beyond sixteen in every condition list', async () => {
+    const conditions = Array.from({ length: 16 }, (_, index) => ({ type: 'contains' as const, value: `condition-${index}`, case_sensitive: false }))
+    const initial = { ...rule(), conditions, not: [...conditions], exceptions: [...conditions], require_current_user: [...conditions] }
+    const wrapper = host([initial])
+    const editor = wrapper.getComponent(LocalRulesEditor)
+    for (const list of editor.findAllComponents(LocalRuleConditions)) {
+      const addCondition = list.findAll('button').find(button => button.text() === 'admin.riskControl.localRules.addCondition')!
+      expect(addCondition.attributes('disabled')).toBeUndefined()
+      await addCondition.trigger('click')
+    }
+    const edited = editor.props('rules')[0]!
+    expect(edited.conditions).toHaveLength(17)
+    expect(edited.not).toHaveLength(17)
+    expect(edited.exceptions).toHaveLength(17)
+    expect(edited.require_current_user).toHaveLength(17)
     wrapper.unmount()
   })
 

@@ -589,7 +589,6 @@ const translations = {
         loadRecommended: '载入建议规则（草稿）',
         recommendedHint: '建议规则针对本项目的角色对话、破限指令、明确敏感生成和蒸馏采集政策；无法保证语义识别完全准确。载入只修改当前草稿，请先试测并检查动作，再点击“保存配置”生效。相同 ID 的现有规则保留，不会覆盖已编辑内容。',
         recommendedSummary: '已载入 {version}：新增 {added} 条规则，已存在 {existing} 条（不覆盖），新增 {exceptions} 条关键词例外。尚未保存。',
-        recommendedLimit: '合并后会超过 64 条规则或 256 条关键词例外，本次未载入；请先整理当前草稿。',
         recommendedFailed: '建议规则加载失败，请稍后重试。',
         empty: '还没有组合规则，现有关键词继续按原方式检查。',
         name: '规则名称',

@@ -589,7 +589,6 @@ const translations = {
         loadRecommended: 'Load suggested rules (draft)',
         recommendedHint: 'Suggested rules implement this project’s policies for roleplay, jailbreak instructions, explicit sensitive generation, and distillation collection. Semantic detection cannot be guaranteed. Loading changes this draft only: preview it, review the actions, then click “Save config” to apply. Existing rules with the same ID retain your edits.',
         recommendedSummary: 'Loaded {version}: {added} new rules, {existing} already present (kept), and {exceptions} new keyword exceptions. Not saved yet.',
-        recommendedLimit: 'The merged draft would exceed 64 rules or 256 keyword exceptions. Nothing was loaded; organize the current draft first.',
         recommendedFailed: 'Unable to load suggested rules. Try again later.',
         empty: 'No combined rules yet. Existing keywords retain their current behavior.',
         name: 'Rule name',

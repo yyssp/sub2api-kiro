@@ -19,6 +19,109 @@ func localPreview(t *testing.T, rules []LocalContentRule, text string) *LocalRul
 	require.NoError(t, err)
 	return v
 }
+
+func TestLocalRulesLargeConfigPersistsAndMatches(t *testing.T) {
+	condition := LocalTextCondition{Type: "contains", Value: strings.Repeat("x", 512), CaseSensitive: true}
+	rules := make([]LocalContentRule, 65)
+	for i := range rules {
+		rules[i] = LocalContentRule{
+			ID:         fmt.Sprintf("rule-%03d", i),
+			Name:       fmt.Sprintf("Rule %03d", i),
+			Action:     "observe",
+			Scopes:     []string{"current_user"},
+			Match:      "all",
+			Unit:       "message",
+			Conditions: []LocalTextCondition{condition, condition, condition, condition},
+		}
+	}
+	rules[64].Action = "block"
+	rules[64].Conditions = []LocalTextCondition{{Type: "contains", Value: "last-rule-match"}}
+	exceptions := make([]KeywordException, 257)
+	for i := range exceptions {
+		exceptions[i] = KeywordException{Keyword: fmt.Sprintf("keyword-%03d", i), Condition: condition}
+	}
+	exceptions[256] = KeywordException{Keyword: "RISK", Condition: LocalTextCondition{Type: "contains", Value: "low RISK"}}
+
+	conditionCount := len(exceptions)
+	for _, rule := range rules {
+		conditionCount += len(rule.Conditions)
+	}
+	require.Greater(t, conditionCount, 512)
+	ctx := context.Background()
+	cfg := defaultContentModerationConfig()
+	cfg.Enabled = true
+	cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+	cfg.BlockedKeywords = []string{"RISK"}
+	svc := localRulesService(t, cfg)
+	_, err := svc.UpdateConfig(ctx, UpdateContentModerationConfigInput{LocalRules: &rules, KeywordExceptions: &exceptions})
+	require.NoError(t, err)
+	raw, err := svc.settingRepo.GetValue(ctx, SettingKeyContentModerationConfig)
+	require.NoError(t, err)
+	require.Greater(t, len(raw), 128*1024)
+
+	reloaded := &ContentModerationService{settingRepo: svc.settingRepo, repo: &contentModerationTestRepo{}}
+	view, err := reloaded.GetConfig(ctx)
+	require.NoError(t, err)
+	require.Len(t, view.LocalRules, 65)
+	require.Len(t, view.KeywordExceptions, 257)
+	require.True(t, reloaded.KeywordSessionPolicy(ctx, localIntegrationInput("last-rule-match")).WouldBlock)
+	require.True(t, reloaded.KeywordSessionPolicy(ctx, localIntegrationInput("RISK")).WouldBlock)
+	require.False(t, reloaded.KeywordSessionPolicy(ctx, localIntegrationInput("low RISK")).WouldBlock)
+}
+
+func TestLocalRulesConditionListsCanExceedFormerPerRuleLimit(t *testing.T) {
+	for _, field := range []string{"conditions", "not", "exceptions", "require_current_user"} {
+		t.Run(field, func(t *testing.T) {
+			conditions := make([]LocalTextCondition, 17)
+			for i := range conditions {
+				conditions[i] = LocalTextCondition{Type: "contains", Value: fmt.Sprintf("absent-%02d", i)}
+			}
+			conditions[16] = LocalTextCondition{Type: "contains", Value: "match beyond sixteen"}
+			rule := LocalContentRule{
+				ID: "many-conditions", Name: "Many conditions", Action: "block",
+				Scopes: []string{"current_user"}, Match: "any", Unit: "message",
+				Conditions: []LocalTextCondition{{Type: "contains", Value: "match beyond sixteen"}},
+			}
+			wantBlocked := true
+			switch field {
+			case "conditions":
+				rule.Conditions = conditions
+			case "not":
+				rule.Not, wantBlocked = conditions, false
+			case "exceptions":
+				rule.Exceptions, wantBlocked = conditions, false
+			case "require_current_user":
+				rule.RequireCurrentUser = conditions
+			}
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = true
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			svc := localRulesService(t, cfg)
+			rules := []LocalContentRule{rule}
+			_, err := svc.UpdateConfig(context.Background(), UpdateContentModerationConfigInput{LocalRules: &rules})
+			require.NoError(t, err)
+			reloaded := &ContentModerationService{settingRepo: svc.settingRepo, repo: &contentModerationTestRepo{}}
+			view, err := reloaded.GetConfig(context.Background())
+			require.NoError(t, err)
+			actual := view.LocalRules[0]
+			require.Equal(t, rule.ID, actual.ID)
+			require.Equal(t, rule.Conditions, actual.Conditions)
+			switch field {
+			case "conditions":
+				require.Len(t, actual.Conditions, 17)
+			case "not":
+				require.Equal(t, conditions, actual.Not)
+			case "exceptions":
+				require.Equal(t, conditions, actual.Exceptions)
+			case "require_current_user":
+				require.Equal(t, conditions, actual.RequireCurrentUser)
+			}
+			result := reloaded.KeywordSessionPolicy(context.Background(), localIntegrationInput("match beyond sixteen"))
+			require.Equal(t, wantBlocked, result.WouldBlock)
+		})
+	}
+}
+
 func TestLocalRulesCombinationAndMessageBoundaries(t *testing.T) {
 	rule := localFixtureRule()
 	for _, tc := range []struct {
