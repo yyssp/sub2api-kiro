@@ -5,8 +5,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const shouldRetryResponseHeader = "X-Should-Retry"
-
 func writeFailoverRetryHeaders(c *gin.Context, failoverErr *service.UpstreamFailoverError) {
 	if c == nil || c.Writer == nil || failoverErr == nil {
 		return

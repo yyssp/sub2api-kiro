@@ -44,7 +44,7 @@ func TestWriteFailoverRetryHeadersOnlyEmitsTrustedNoRetrySignal(t *testing.T) {
 			c, _ := gin.CreateTestContext(recorder)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 			writeFailoverRetryHeaders(c, tt.failover)
-			require.Equal(t, tt.wantNoRetry, recorder.Header().Get(shouldRetryResponseHeader) == "false")
+			require.Equal(t, tt.wantNoRetry, recorder.Header().Get("X-Should-Retry") == "false")
 			if tt.failover != nil {
 				require.Equal(t, "3", recorder.Header().Get("Retry-After"))
 			} else {
@@ -111,7 +111,7 @@ func TestWriteFailoverRetryHeadersDoesNotModifyCommittedResponse(t *testing.T) {
 
 	writeFailoverRetryHeaders(c, retryHeaderFailover(true))
 
-	require.Empty(t, recorder.Header().Get(shouldRetryResponseHeader))
+	require.Empty(t, recorder.Header().Get("X-Should-Retry"))
 	require.Empty(t, recorder.Header().Get("Retry-After"))
 }
 
@@ -171,7 +171,7 @@ func TestFailoverExhaustedHTTPHandlersPreserveTrustedNoRetrySignal(t *testing.T)
 			c, _ := gin.CreateTestContext(recorder)
 			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
 			tc.render(c, retryHeaderFailover(true))
-			require.Equal(t, "false", recorder.Header().Get(shouldRetryResponseHeader))
+			require.Equal(t, "false", recorder.Header().Get("X-Should-Retry"))
 			require.Equal(t, "3", recorder.Header().Get("Retry-After"))
 			require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
 			require.Empty(t, recorder.Header().Get("Set-Cookie"))
