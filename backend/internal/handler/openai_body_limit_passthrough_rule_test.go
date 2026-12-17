@@ -90,6 +90,49 @@ func TestOpenAIBodyLimitFailoverExhausted_PassthroughRuleOverridesBuiltInMapping
 	require.NotContains(t, rec.Body.String(), "must-not-leak")
 }
 
+func TestNoRetryFailoverTakesPrecedenceOverPassthroughStatusOverride(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	teapot := http.StatusTeapot
+	customMessage := "rewritten upstream error"
+	rule := &model.ErrorPassthroughRule{
+		ID: 2, Name: "rewrite 503", Enabled: true, Priority: 1,
+		ErrorCodes: []int{http.StatusServiceUnavailable}, MatchMode: model.MatchModeAny,
+		Platforms: []string{model.PlatformOpenAI}, PassthroughCode: false,
+		ResponseCode: &teapot, PassthroughBody: false, CustomMessage: &customMessage,
+	}
+	passthrough := service.NewErrorPassthroughService(&errorPassthroughRepoStub{rules: []*model.ErrorPassthroughRule{rule}}, nil)
+	terminalError := func() *service.UpstreamFailoverError {
+		return &service.UpstreamFailoverError{
+			StatusCode:        http.StatusServiceUnavailable,
+			ResponseBody:      []byte(`{"error":{"message":"capacity exhausted"}}`),
+			ResponseHeaders:   http.Header{"X-Should-Retry": {"false"}},
+			NextAccountAction: service.NextAccountStop,
+		}
+	}
+
+	t.Run("gateway", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		h := &GatewayHandler{errorPassthroughService: passthrough}
+		h.handleFailoverExhausted(c, terminalError(), service.PlatformOpenAI, false)
+		require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+		require.Equal(t, "false", recorder.Header().Get("X-Should-Retry"))
+		require.NotContains(t, recorder.Body.String(), customMessage)
+	})
+
+	t.Run("openai", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		h := &OpenAIGatewayHandler{errorPassthroughService: passthrough}
+		h.handleFailoverExhausted(c, terminalError(), false)
+		require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+		require.Equal(t, "false", recorder.Header().Get("X-Should-Retry"))
+		require.NotContains(t, recorder.Body.String(), customMessage)
+	})
+}
+
 // The override must also apply once the SSE stream has already started.
 func TestOpenAIBodyLimitFailoverExhausted_PassthroughRuleAppliesToStartedStream(t *testing.T) {
 	gin.SetMode(gin.TestMode)

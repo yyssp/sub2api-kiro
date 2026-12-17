@@ -2355,7 +2355,7 @@ func TestOpenAIResponses_TrustedUpstreamNoRetryStopsSameAndOtherAccounts(t *test
 	h.Responses(c)
 
 	require.Equal(t, []int64{9910}, upstream.calls())
-	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
 	require.Equal(t, "2", rec.Header().Get("Retry-After"))
 }

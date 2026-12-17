@@ -262,3 +262,19 @@ func TestWriteGeminiCachedContentUpstreamError_RateLimitMappedUnlessUpstreamGate
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.Contains(t, rec.Body.String(), "too small", "请求校验类错误仍原样回写")
 }
+
+func TestWriteGeminiCachedContentUpstreamNoRetry503PreservesRetrySignal(t *testing.T) {
+	h := &GatewayHandler{}
+	apiKey := geminiCachedContentTestAPIKey(service.PlatformGemini)
+	c, rec := newGeminiCachedContentTestContext(http.MethodPost, "/v1beta/cachedContents", apiKey)
+	h.writeGeminiCachedContentUpstreamError(c, &service.GeminiCachedContentUpstreamError{
+		StatusCode:      http.StatusServiceUnavailable,
+		Body:            []byte(`{"error":{"message":"shared upstream unavailable"}}`),
+		ResponseHeaders: http.Header{"X-Should-Retry": {"false"}, "Retry-After": {"17"}},
+		NoRetry:         true,
+	})
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
+	require.Equal(t, "17", rec.Header().Get("Retry-After"))
+	require.NotContains(t, rec.Body.String(), "shared upstream unavailable")
+}

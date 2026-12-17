@@ -429,6 +429,11 @@ func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *serv
 		return
 	}
 	writeFailoverRetryHeaders(c, lastErr)
+	if lastErr != nil && lastErr.ShouldSignalNoRetry() {
+		service.SetOpsUpstreamError(c, lastErr.StatusCode, service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(lastErr.ResponseBody)), "")
+		h.chatCompletionsErrorResponse(c, http.StatusServiceUnavailable, "server_error", "Upstream service temporarily unavailable")
+		return
+	}
 	if lastErr != nil && lastErr.IsCredentialFailure() {
 		status, message := credentialFailoverClientResponse(lastErr)
 		h.chatCompletionsErrorResponse(c, status, "server_error", message)

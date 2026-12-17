@@ -591,8 +591,10 @@ type GeminiCachedContentUpstream struct {
 
 // GeminiCachedContentUpstreamError 是上游返回的非 2xx 响应。
 type GeminiCachedContentUpstreamError struct {
-	StatusCode int
-	Body       []byte
+	StatusCode      int
+	Body            []byte
+	ResponseHeaders http.Header
+	NoRetry         bool
 	// UpstreamGateway 表示响应来自声明实现显式缓存的上游网关账号：限流 / 不可用反映的是持有缓存的上游账号状态。
 	UpstreamGateway bool
 }
@@ -622,7 +624,7 @@ func (e *GeminiCachedContentMalformedResponseError) Unwrap() error {
 
 // RetryableOnOtherAccount 判断创建失败是否值得换一个账号重试（账号凭据、配额或上游可用性问题）。
 func (e *GeminiCachedContentUpstreamError) RetryableOnOtherAccount() bool {
-	if e == nil {
+	if e == nil || e.NoRetry {
 		return false
 	}
 	switch e.StatusCode {
@@ -1108,7 +1110,11 @@ func (s *GeminiCachedContentService) doUpstream(ctx context.Context, account *Ac
 		return nil, err
 	}
 	if !success {
-		return nil, &GeminiCachedContentUpstreamError{StatusCode: resp.StatusCode, Body: respBody, UpstreamGateway: account.GeminiExplicitCacheUpstreamEnabled()}
+		return nil, &GeminiCachedContentUpstreamError{
+			StatusCode: resp.StatusCode, Body: respBody, ResponseHeaders: resp.Header.Clone(),
+			NoRetry:         IsTrustedUpstreamNoRetryResponse(account, resp.StatusCode, resp.Header),
+			UpstreamGateway: account.GeminiExplicitCacheUpstreamEnabled(),
+		}
 	}
 	return respBody, nil
 }

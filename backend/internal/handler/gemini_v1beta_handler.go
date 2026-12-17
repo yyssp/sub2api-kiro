@@ -887,6 +887,11 @@ func (h *GatewayHandler) handleGeminiFailoverExhausted(c *gin.Context, failoverE
 		return
 	}
 	writeFailoverRetryHeaders(c, failoverErr)
+	if failoverErr.ShouldSignalNoRetry() {
+		service.SetOpsUpstreamError(c, failoverErr.StatusCode, service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(failoverErr.ResponseBody)), "")
+		googleError(c, http.StatusServiceUnavailable, "Upstream service temporarily unavailable")
+		return
+	}
 
 	statusCode := failoverErr.StatusCode
 	responseBody := failoverErr.ResponseBody

@@ -1658,6 +1658,11 @@ func (h *OpenAIGatewayHandler) anthropicStreamingAwareError(c *gin.Context, stat
 // handleAnthropicFailoverExhausted maps upstream failover errors to Anthropic format.
 func (h *OpenAIGatewayHandler) handleAnthropicFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, streamStarted bool) {
 	writeFailoverRetryHeaders(c, failoverErr)
+	if failoverErr != nil && failoverErr.ShouldSignalNoRetry() {
+		service.SetOpsUpstreamError(c, failoverErr.StatusCode, service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(failoverErr.ResponseBody)), "")
+		h.anthropicStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "Upstream service temporarily unavailable", streamStarted)
+		return
+	}
 	if failoverErr != nil && failoverErr.IsCredentialFailure() {
 		status, message := credentialFailoverClientResponse(failoverErr)
 		h.anthropicStreamingAwareError(c, status, "api_error", message, streamStarted)
@@ -3646,6 +3651,12 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 		return
 	}
 	writeFailoverRetryHeaders(c, failoverErr)
+	if failoverErr.ShouldSignalNoRetry() {
+		upstreamMessage := service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(failoverErr.ResponseBody))
+		service.SetOpsUpstreamError(c, failoverErr.StatusCode, upstreamMessage, "")
+		h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "upstream_error", "Upstream service temporarily unavailable", streamStarted)
+		return
+	}
 	if failoverErr.IsOpenAIRequestBodyTooLarge() {
 		// An operator-configured passthrough rule wins over the built-in body
 		// limit mapping below. Failover on 413 exists because different
@@ -3720,7 +3731,6 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 	if h.applyOpenAIFailoverPassthroughRule(c, statusCode, responseBody, streamStarted) {
 		return
 	}
-
 	// 记录原始上游状态码，以便 ops 错误日志捕获真实的上游错误
 	upstreamMsg := service.ExtractUpstreamErrorMessage(responseBody)
 	service.SetOpsUpstreamError(c, statusCode, upstreamMsg, "")
@@ -3781,36 +3791,6 @@ func credentialFailoverClientResponse(failoverErr *service.UpstreamFailoverError
 		return http.StatusBadGateway, service.AntigravityCredentialRejectedClientMessage
 	}
 	return http.StatusServiceUnavailable, service.GrokCredentialUnavailableClientMessage
-}
-
-func copyFailoverRetryAfter(c *gin.Context, headers http.Header) {
-	if c == nil || headers == nil {
-		return
-	}
-	retryAfter := strings.TrimSpace(headers.Get("Retry-After"))
-	if retryAfter == "" || len(retryAfter) > 128 || strings.ContainsAny(retryAfter, "\r\n") || !isSafeRetryAfter(retryAfter) {
-		return
-	}
-	c.Header("Retry-After", retryAfter)
-}
-
-func isSafeRetryAfter(value string) bool {
-	digitsOnly := true
-	for _, char := range value {
-		if char < '0' || char > '9' {
-			digitsOnly = false
-			break
-		}
-	}
-	if digitsOnly {
-		seconds, err := strconv.ParseUint(value, 10, 32)
-		return err == nil && seconds <= uint64((7*24*time.Hour)/time.Second)
-	}
-	retryAt, err := http.ParseTime(value)
-	if err != nil {
-		return false
-	}
-	return !retryAt.After(time.Now().Add(7 * 24 * time.Hour))
 }
 
 // handleFailoverExhaustedSimple 简化版本，用于没有响应体的情况

@@ -99,6 +99,13 @@ func (s *OpenAIGatewayService) ForwardResponsesInputTokens(
 	}
 
 	if resp.StatusCode >= 400 {
+		if upstreamStopsRetry(account, resp) {
+			failoverErr := upstreamNoRetryError(c, account, resp, respBody)
+			WriteUpstreamFailoverRetryHeaders(c, failoverErr)
+			setOpsUpstreamError(c, resp.StatusCode, sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage(respBody)), "")
+			writeOpenAIResponsesInputTokensError(c, http.StatusServiceUnavailable, "upstream_error", "Upstream service temporarily unavailable")
+			return fmt.Errorf("responses input_tokens: upstream retries disabled")
+		}
 		if isOpenAIResponsesInputTokensUnsupported(account, resp.StatusCode, respBody) {
 			writeOpenAIResponsesInputTokensFallback(c, account, prepared, resp.StatusCode, "upstream_unsupported")
 			return nil
@@ -340,6 +347,13 @@ func (s *OpenAIGatewayService) ForwardCountTokensAsAnthropic(
 
 	if resp.StatusCode >= 400 {
 		upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody)))
+		if upstreamStopsRetry(account, resp) {
+			failoverErr := upstreamNoRetryError(c, account, resp, respBody)
+			WriteUpstreamFailoverRetryHeaders(c, failoverErr)
+			setOpsUpstreamError(c, resp.StatusCode, upstreamMsg, "")
+			writeAnthropicCountTokensError(c, http.StatusServiceUnavailable, "upstream_error", "Upstream service temporarily unavailable")
+			return fmt.Errorf("input_tokens upstream retries disabled")
+		}
 		if account.Type == AccountTypeOAuth && isOpenAIOAuthInputTokensUnsupported(resp.StatusCode, respBody) {
 			writeOpenAIOAuthInputTokensFallback(c, account, prepared, resp.StatusCode)
 			return nil

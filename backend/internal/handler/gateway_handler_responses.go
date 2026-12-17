@@ -420,7 +420,10 @@ func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastEr
 		statusCode = lastErr.StatusCode
 	}
 	status, code, message := statusCode, "server_error", "All available accounts exhausted"
-	if lastErr != nil && lastErr.IsCredentialFailure() {
+	if lastErr != nil && lastErr.ShouldSignalNoRetry() {
+		service.SetOpsUpstreamError(c, statusCode, service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(lastErr.ResponseBody)), "")
+		status, code, message = http.StatusServiceUnavailable, "server_error", "Upstream service temporarily unavailable"
+	} else if lastErr != nil && lastErr.IsCredentialFailure() {
 		status, message = credentialFailoverClientResponse(lastErr)
 	} else if lastErr != nil && lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {
 		status = lastErr.ClientStatusCode

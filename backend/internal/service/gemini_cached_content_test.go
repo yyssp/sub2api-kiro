@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -612,4 +613,25 @@ func TestGeminiCachedContentCreateUpstreamGateway(t *testing.T) {
 	resource, err := geminiCachedContentResourceURL(account, geminiCachedContentAPIBase(account), upstream.Name)
 	require.NoError(t, err)
 	require.Equal(t, "https://upstream.example.com/gw/v1beta/cachedContents/gatewayid0001", resource)
+}
+
+func TestGeminiCachedContentCreateNoRetry503StopsAccountRetry(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	body := `{"error":{"code":503,"message":"shared upstream unavailable","status":"UNAVAILABLE"}}`
+	service, upstream := newGeminiCachedContentServiceForTest(t, http.StatusServiceUnavailable, body)
+	upstream.response.Header.Set("X-Should-Retry", "false")
+	upstream.response.Header.Set("Retry-After", "17")
+	account := &Account{ID: 42, Platform: PlatformGemini, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fixture"}}
+	request, err := ParseGeminiCachedContentCreateRequest([]byte(`{"model":"gemini-3.8-flash","contents":[{"role":"user","parts":[{"text":"data"}]}]}`), time.Now(), time.Hour)
+	require.NoError(t, err)
+
+	_, err = service.CreateUpstream(context.Background(), account, request, "gemini-3.8-flash", "public-id", time.Minute)
+
+	var upstreamErr *GeminiCachedContentUpstreamError
+	require.ErrorAs(t, err, &upstreamErr)
+	require.True(t, upstreamErr.NoRetry)
+	require.False(t, upstreamErr.RetryableOnOtherAccount())
+	require.Equal(t, []string{"false"}, upstreamErr.ResponseHeaders.Values("X-Should-Retry"))
+	require.Equal(t, []string{"17"}, upstreamErr.ResponseHeaders.Values("Retry-After"))
+	require.Equal(t, 1, upstream.calls)
 }

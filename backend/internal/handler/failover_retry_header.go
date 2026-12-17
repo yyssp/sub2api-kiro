@@ -8,12 +8,14 @@ import (
 const shouldRetryResponseHeader = "X-Should-Retry"
 
 func writeFailoverRetryHeaders(c *gin.Context, failoverErr *service.UpstreamFailoverError) {
-	if c == nil || c.Writer == nil || failoverErr == nil || c.Writer.Written() {
+	if c == nil || c.Writer == nil || failoverErr == nil {
 		return
 	}
-	if failoverErr.ShouldSignalNoRetry() &&
-		!service.StopOpenAICompactSSEKeepaliveCommitted(c) {
-		c.Header(shouldRetryResponseHeader, "false")
+	if failoverErr.ShouldSignalNoRetry() && service.StopOpenAICompactSSEKeepaliveCommitted(c) {
+		return
 	}
-	copyFailoverRetryAfter(c, failoverErr.ResponseHeaders)
+	if c.Writer.Written() {
+		return
+	}
+	service.WriteUpstreamFailoverRetryHeaders(c, failoverErr)
 }

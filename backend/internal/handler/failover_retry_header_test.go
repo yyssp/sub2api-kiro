@@ -55,6 +55,52 @@ func TestWriteFailoverRetryHeadersOnlyEmitsTrustedNoRetrySignal(t *testing.T) {
 	}
 }
 
+func TestNoRetryFailoverKeeps503WhenBodyMatchesSilentRefusal(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name   string
+		render func(*gin.Context, *service.UpstreamFailoverError)
+	}{
+		{
+			name: "gateway",
+			render: func(c *gin.Context, err *service.UpstreamFailoverError) {
+				(&GatewayHandler{}).handleFailoverExhausted(c, err, service.PlatformOpenAI, false)
+			},
+		},
+		{
+			name: "responses",
+			render: func(c *gin.Context, err *service.UpstreamFailoverError) {
+				(&GatewayHandler{}).handleResponsesFailoverExhausted(c, err, false)
+			},
+		},
+		{
+			name: "chat completions",
+			render: func(c *gin.Context, err *service.UpstreamFailoverError) {
+				(&GatewayHandler{}).handleCCFailoverExhausted(c, err, false)
+			},
+		},
+		{
+			name: "openai",
+			render: func(c *gin.Context, err *service.UpstreamFailoverError) {
+				(&OpenAIGatewayHandler{}).handleFailoverExhausted(c, err, false)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			err := retryHeaderFailover(true)
+			err.ResponseBody = []byte(`{"error":{"code":"openai_silent_refusal","message":"upstream refused"}}`)
+
+			tc.render(c, err)
+
+			require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+			require.Equal(t, "false", recorder.Header().Get("X-Should-Retry"))
+		})
+	}
+}
+
 func TestWriteFailoverRetryHeadersDoesNotModifyCommittedResponse(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
@@ -127,6 +173,7 @@ func TestFailoverExhaustedHTTPHandlersPreserveTrustedNoRetrySignal(t *testing.T)
 			tc.render(c, retryHeaderFailover(true))
 			require.Equal(t, "false", recorder.Header().Get(shouldRetryResponseHeader))
 			require.Equal(t, "3", recorder.Header().Get("Retry-After"))
+			require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
 			require.Empty(t, recorder.Header().Get("Set-Cookie"))
 		})
 	}

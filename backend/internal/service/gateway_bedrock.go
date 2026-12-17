@@ -213,6 +213,11 @@ func (s *GatewayService) executeBedrockUpstream(
 				UpstreamURL: safeUpstreamURL(upstreamReq.URL.String()),
 			})
 		}
+		if upstreamStopsRetry(account, resp) {
+			respBody, _ := s.readUpstreamErrorBody(resp)
+			_ = resp.Body.Close()
+			return nil, upstreamNoRetryError(c, account, resp, respBody)
+		}
 
 		if resp.StatusCode >= 400 && resp.StatusCode != 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
 			if attempt < maxRetryAttempts {
@@ -281,6 +286,9 @@ func (s *GatewayService) handleBedrockUpstreamErrors(
 		respBody, _ := s.readUpstreamErrorBody(resp)
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
+		if upstreamStopsRetry(account, resp) {
+			return nil, upstreamNoRetryError(c, account, resp, respBody)
+		}
 		if isBedrockContentFilterError(resp.StatusCode, respBody) {
 			return s.handleErrorResponse(ctx, resp, c, account, modelKey)
 		}

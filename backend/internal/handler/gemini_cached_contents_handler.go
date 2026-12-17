@@ -773,6 +773,16 @@ func writeGeminiCachedContentBillingError(c *gin.Context, err error) {
 // 账号凭据或权限类错误不是客户端问题，统一改为 502；限流 / 不可用按普通 Gemini 路径处理（透传规则、通用映射），
 // 只有上游网关账号的这类响应反映持有缓存的上游账号状态，原样回写。
 func (h *GatewayHandler) writeGeminiCachedContentUpstreamError(c *gin.Context, upErr *service.GeminiCachedContentUpstreamError) {
+	if upErr.NoRetry {
+		service.WriteUpstreamFailoverRetryHeaders(c, &service.UpstreamFailoverError{
+			StatusCode:        http.StatusServiceUnavailable,
+			ResponseHeaders:   upErr.ResponseHeaders,
+			NextAccountAction: service.NextAccountStop,
+		})
+		service.SetOpsUpstreamError(c, upErr.StatusCode, service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(upErr.Body)), "")
+		googleError(c, http.StatusServiceUnavailable, "Upstream service temporarily unavailable")
+		return
+	}
 	status := upErr.StatusCode
 	message := strings.TrimSpace(extractGoogleErrorMessage(upErr.Body))
 	service.SetOpsUpstreamError(c, status, message, "")

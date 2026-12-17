@@ -312,21 +312,7 @@ func (s *OpenAIGatewayService) shouldFailoverUpstreamError(statusCode int) bool 
 const upstreamNoRetryReason = "upstream_retry_disabled"
 
 func upstreamStopsRetry(account *Account, resp *http.Response) bool {
-	if account == nil || account.Type != AccountTypeAPIKey || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
-		return false
-	}
-
-	found := false
-	for name, values := range resp.Header {
-		if !strings.EqualFold(name, "X-Should-Retry") {
-			continue
-		}
-		if found || len(values) != 1 || strings.Trim(values[0], " \t") != "false" {
-			return false
-		}
-		found = true
-	}
-	return found
+	return resp != nil && IsTrustedUpstreamNoRetryResponse(account, resp.StatusCode, resp.Header)
 }
 
 func upstreamNoRetryError(c *gin.Context, account *Account, resp *http.Response, body []byte) *UpstreamFailoverError {
@@ -359,6 +345,55 @@ func upstreamNoRetryError(c *gin.Context, account *Account, resp *http.Response,
 		Stage:             GatewayFailureStageRequestCompatibility,
 		Scope:             GatewayFailureScopeRequest,
 		Reason:            upstreamNoRetryReason,
+	}
+}
+
+// IsTrustedUpstreamNoRetryResponse accepts only one literal false signal from
+// an API-key account on HTTP 503. Request headers and ambiguous duplicates never
+// reach this predicate because it inspects the upstream response directly.
+func IsTrustedUpstreamNoRetryResponse(account *Account, statusCode int, headers http.Header) bool {
+	if account == nil || account.Type != AccountTypeAPIKey || statusCode != http.StatusServiceUnavailable || headers == nil {
+		return false
+	}
+	found := false
+	for name, values := range headers {
+		if !strings.EqualFold(name, "X-Should-Retry") {
+			continue
+		}
+		if found || len(values) != 1 || strings.Trim(values[0], " \t") != "false" {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// WriteUpstreamFailoverRetryHeaders writes only gateway-owned retry signals and
+// a validated Retry-After value from a failover error.
+func WriteUpstreamFailoverRetryHeaders(c *gin.Context, failoverErr *UpstreamFailoverError) {
+	if c == nil || c.Writer == nil || failoverErr == nil || c.Writer.Written() {
+		return
+	}
+	if failoverErr.ShouldSignalNoRetry() {
+		c.Header("X-Should-Retry", "false")
+	}
+	values := failoverErr.ResponseHeaders.Values("Retry-After")
+	if len(values) != 1 {
+		return
+	}
+	value := strings.TrimSpace(values[0])
+	if value == "" || len(value) > 128 || strings.ContainsAny(value, "\r\n") {
+		return
+	}
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		if seconds <= uint64((7*24*time.Hour)/time.Second) {
+			c.Header("Retry-After", value)
+		}
+		return
+	}
+	retryAt, err := http.ParseTime(value)
+	if err == nil && !retryAt.After(time.Now().Add(7*24*time.Hour)) {
+		c.Header("Retry-After", value)
 	}
 }
 
