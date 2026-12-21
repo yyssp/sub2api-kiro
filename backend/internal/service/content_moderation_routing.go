@@ -332,6 +332,12 @@ func (s *ContentModerationService) moderationChannelHasKey(cfg *ContentModeratio
 }
 
 func (s *ContentModerationService) selectModerationRoute(routes []*moderationRoute, images []string) *moderationRoute {
+	selected, _ := s.tryModerationRoute(routes, images)
+	return selected
+}
+
+func (s *ContentModerationService) tryModerationRoute(routes []*moderationRoute, images []string) (*moderationRoute, bool) {
+	busy := false
 	aliyunImages := slices.IndexFunc(images, func(image string) bool { return !aliyunGuardrailImageURL(image) }) < 0
 	now := time.Now().UnixNano()
 	for len(routes) > 0 {
@@ -344,7 +350,11 @@ func (s *ContentModerationService) selectModerationRoute(routes []*moderationRou
 			canAuditImages := route.Engine == ContentModerationEngineOpenAI ||
 				(route.Engine == ContentModerationEngineAliyun && route.config.Model == aliyunGuardrailImageService && aliyunImages)
 			if len(images) > 0 && !canAuditImages || route.state.cooldownUntil.Load() > now ||
-				(route.MaxConcurrency > 0 && route.state.active.Load() >= route.MaxConcurrency) || !s.moderationChannelHasKey(route.config) {
+				!s.moderationChannelHasKey(route.config) {
+				continue
+			}
+			if route.MaxConcurrency > 0 && route.state.active.Load() >= route.MaxConcurrency {
+				busy = true
 				continue
 			}
 			eligible[count] = route
@@ -360,14 +370,57 @@ func (s *ContentModerationService) selectModerationRoute(routes []*moderationRou
 			}
 			route := eligible[index]
 			if route.reserve() {
-				return route
+				return route, false
 			}
+			busy = true
 			weight -= route.Weight
 			count--
 			eligible[index] = eligible[count]
 		}
 	}
-	return nil
+	return nil, busy
+}
+
+// Try all eligible priorities before waiting. A cold, uncredentialed or
+// incompatible channel cannot make progress on a slot release.
+func (s *ContentModerationService) acquireModerationRoute(ctx context.Context, cfg *ContentModerationConfig, routes []*moderationRoute, images []string) (*moderationRoute, error) {
+	route, busy := s.tryModerationRoute(routes, images)
+	if route != nil || !busy || !protectedModerationEnabled(cfg) {
+		return route, nil
+	}
+	queueCtx, cancel := context.WithTimeout(ctx, moderationQueueWait(cfg))
+	defer cancel()
+	for {
+		if queueCtx.Err() != nil {
+			return nil, moderationQueueError(ctx)
+		}
+		// Subscribe before rechecking so a concurrent release cannot be lost.
+		s.routeWaitMu.Lock()
+		if s.routeAvailable == nil {
+			s.routeAvailable = make(chan struct{})
+		}
+		available := s.routeAvailable
+		s.routeWaitMu.Unlock()
+		route, busy = s.tryModerationRoute(routes, images)
+		if route != nil || !busy {
+			return route, nil
+		}
+		select {
+		case <-available:
+		case <-queueCtx.Done():
+			return nil, moderationQueueError(ctx)
+		}
+	}
+}
+
+func (s *ContentModerationService) releaseModerationRoute(route *moderationRoute) {
+	route.state.active.Add(-1)
+	s.routeWaitMu.Lock()
+	if s.routeAvailable != nil {
+		close(s.routeAvailable)
+		s.routeAvailable = nil
+	}
+	s.routeWaitMu.Unlock()
 }
 
 func (route *moderationRoute) reserve() bool {
@@ -388,29 +441,33 @@ func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *Con
 	var result *moderationAPIResult
 	lastErr := errNoModerationChannel
 	for len(routes) > 0 && ctx.Err() == nil {
-		route := s.selectModerationRoute(routes, images)
+		route, waitErr := s.acquireModerationRoute(ctx, cfg, routes, images)
+		if waitErr != nil {
+			return result, waitErr
+		}
 		if route == nil {
 			break
 		}
 		routes = slices.DeleteFunc(routes, func(candidate *moderationRoute) bool { return candidate == route })
 		var err error
 		result, err = func() (*moderationAPIResult, error) {
-			defer route.state.active.Add(-1)
+			defer s.releaseModerationRoute(route)
 			value, err := evaluate(ctx, route.config)
 			if err != nil {
 				route.state.errors.Add(1)
 				route.coolDownIfUnavailable(ctx, err)
-				return &moderationAPIResult{EngineMeta: &ContentModerationEngineMeta{
-					Engine: route.Engine, Model: route.config.Model, ChannelID: route.ID, ChannelName: route.Name,
-				}}, err
+				if value == nil {
+					value = &moderationAPIResult{}
+				}
+			} else {
+				route.state.succeeded.Add(1)
 			}
-			route.state.succeeded.Add(1)
 			if value.EngineMeta == nil {
 				value.EngineMeta = &ContentModerationEngineMeta{Engine: route.Engine, Model: route.config.Model}
 			}
 			value.EngineMeta.ChannelID, value.EngineMeta.ChannelName = route.ID, route.Name
 			value.evaluationConfig = route.config
-			return value, nil
+			return value, err
 		}()
 		if err == nil {
 			return result, nil

@@ -24,6 +24,12 @@ import (
 
 var errModerationUnresolvedItemReference = errors.New("unresolved_item_reference")
 
+const (
+	defaultModerationInputRunes = 8 * 1024 * 1024
+	maxModerationRequestBytes   = 16 * 1024 * 1024
+	maxProtectedInputRunes      = 16 * 1024 * 1024
+)
+
 const moderationUnresolvedReferenceNote = "[inspection incomplete: referenced conversation content is unavailable]"
 const moderationIncompleteLocalInspectionNote = "[inspection incomplete: some input structure could not be fully inspected]"
 
@@ -60,7 +66,7 @@ type ContentModerationSemanticRule struct {
 
 func defaultModerationProtection() ContentModerationProtectionConfig {
 	return ContentModerationProtectionConfig{FailurePolicy: "allow", NonRetryable: true,
-		InputScope: "current_user", DecodeBase64: true, MaxInputRunes: 128000,
+		InputScope: "current_user", DecodeBase64: true, MaxInputRunes: defaultModerationInputRunes,
 		ChunkRunes: 12000, DeadlineMS: 10000, CacheTTLSec: 60, CacheMaxEntries: 2048,
 		QueueWaitMS:   250,
 		MinBlockScore: 0.90,
@@ -78,7 +84,7 @@ func (p *ContentModerationProtectionConfig) normalize() {
 		p.InputScope = "current_user"
 	}
 	if p.MaxInputRunes == 0 {
-		p.MaxInputRunes = 128000
+		p.MaxInputRunes = defaultModerationInputRunes
 	}
 	if p.ChunkRunes == 0 {
 		p.ChunkRunes = 12000
@@ -118,7 +124,7 @@ func (p ContentModerationProtectionConfig) validate() error {
 	if p.InputScope != "current_user" && p.InputScope != "user_context" && p.InputScope != "with_tools" {
 		return errors.New("审核输入范围无效")
 	}
-	if p.MaxInputRunes < 512 || p.MaxInputRunes > 512000 || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
+	if p.MaxInputRunes < 512 || p.MaxInputRunes > maxProtectedInputRunes || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
 		p.DeadlineMS < 500 || p.DeadlineMS > 60000 || p.CacheTTLSec < 1 || p.CacheTTLSec > 300 ||
 		p.CacheMaxEntries < 1 || p.CacheMaxEntries > 10000 {
 		return errors.New("审核保护的长度、时限或缓存配置超出范围")
@@ -444,7 +450,7 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 }
 
 func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentModerationConfig) (ContentModerationInput, int, error) {
-	if len(input.Body) > 16*1024*1024 {
+	if len(input.Body) > maxModerationRequestBytes {
 		return ContentModerationInput{}, 0, errors.New("request_inspection_limit")
 	}
 	if !utf8.Valid(input.Body) || !gjson.ValidBytes(input.Body) {
@@ -486,13 +492,15 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 			continue
 		}
 		labelled := fmt.Sprintf("[%s message %d]\n%s", source.scope, source.messageIndex, text)
-		runes += utf8.RuneCountInString(labelled) + 2
+		if len(parts) > 0 {
+			runes += 2 // separator between selected sources
+		}
+		runes += utf8.RuneCountInString(labelled)
 		if runes > cfg.Protection.MaxInputRunes {
 			return ContentModerationInput{}, decoded, errors.New("input_inspection_limit")
 		}
 		parts = append(parts, labelled)
 	}
-	legacy := extractContentModerationInput(input.Protocol, input.Body, false)
 	images := normalizeModerationImages(media.images)
 	if len(images) > 16 {
 		return ContentModerationInput{}, decoded, errors.New("image_inspection_limit")
@@ -507,8 +515,8 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		root := gjson.ParseBytes(input.Body)
 		conversation = conversation || root.Get("messages").Exists() || root.Get("input").Exists() || root.Get("response.input").Exists() || root.Get("contents").Exists() || root.Get("traces").Exists()
 	}
-	if len(parts) == 0 && legacy.Text != "" && !conversation {
-		text := legacy.Text
+	if len(parts) == 0 && !conversation {
+		text := extractContentModerationInput(input.Protocol, input.Body, false).Text
 		if cfg.Protection.DecodeBase64 {
 			var err error
 			text, decoded, err = moderationDecodedView(text)
@@ -516,7 +524,9 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 				return ContentModerationInput{}, decoded, err
 			}
 		}
-		parts = append(parts, text)
+		if text != "" {
+			parts = append(parts, text)
+		}
 	}
 	if inspectionErr != nil && (len(parts) > 0 || len(images) > 0) {
 		parts = append(parts, moderationUnresolvedReferenceNote)
@@ -647,7 +657,7 @@ func (c *moderationResultCache) evaluate(ctx context.Context, key string, p Cont
 	defer c.mu.Unlock()
 	delete(c.flights, key)
 	flight.result, flight.err = cloneModerationResult(result), err
-	if err == nil && result != nil {
+	if err == nil && result != nil && (result.EngineMeta == nil || result.EngineMeta.InspectionComplete) {
 		for len(c.entries) >= p.CacheMaxEntries {
 			oldest, at := "", time.Time{}
 			for k, entry := range c.entries {
@@ -718,23 +728,32 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 	if !protectedModerationEnabled(cfg) {
 		return s.callModeration(ctx, cfg, content.ModerationInput(), track)
 	}
+	if cfg.Protection.DeadlineMS <= 0 {
+		cfg.Protection.normalize()
+	}
 	ctx, cancelBudget := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
 	defer cancelBudget()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if cfg.moderationRoutingEnabled() {
-		ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
-		defer cancel()
 		return s.routeModeration(ctx, cfg, content.Images, func(ctx context.Context, channel *ContentModerationConfig) (*moderationAPIResult, error) {
-			return s.callProtectedModeration(ctx, input, channel, content, track)
+			return s.evaluateProtectedChannel(ctx, input, channel, content, track)
 		})
 	}
+	return s.evaluateProtectedChannel(ctx, input, cfg, content, track)
+}
+
+// A channel inherits the same remote deadline across queueing, retries,
+// image checks and failover. Only the per-attempt timeout is renewed.
+func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput, track bool) (*moderationAPIResult, error) {
 	key := moderationProtectionKey(input, cfg, content)
 	result, hit, err := s.protectionCache.evaluate(ctx, key, cfg.Protection, func() (*moderationAPIResult, error) {
 		var chunks []string
 		var err error
-		if cfg.Engine == ContentModerationEngineQwenGuard && cfg.Protection.ChunkTokens > 0 {
+		if cfg.Engine == ContentModerationEngineAliyun {
+			chunks = []string{content.Text}
+		} else if cfg.Engine == ContentModerationEngineQwenGuard && cfg.Protection.ChunkTokens > 0 {
 			chunks, err = qwenguardtokenizer.Split(ctx, content.Text, cfg.Protection.ChunkTokens, cfg.Protection.MaxChunks, cfg.Protection.OverlapTokens)
 		} else {
 			chunks, err = moderationChunks(content.Text, cfg.Protection.ChunkRunes)
@@ -742,15 +761,28 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 		if err != nil {
 			return nil, err
 		}
-		deadline, cancel := context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
-		defer cancel()
 		combined := &moderationAPIResult{CategoryScores: map[string]float64{}}
 		// The legacy API input selects one image. Give every protected image its
 		// own evaluation instead of silently sampling or rejecting two screenshots.
 		total := max(len(chunks), len(content.Images))
+		combined.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, Model: cfg.Model, TotalChunks: total}
+		incomplete := func(err error) (*moderationAPIResult, error) {
+			meta := combined.EngineMeta
+			meta.InspectionComplete = false
+			meta.FinalAssessment = "incomplete"
+			meta.FailureReason = moderationFailureReason(err)
+			if flagged, _, _ := protectedModerationResult(cfg, combined); flagged {
+				// A subsequent failure must not erase evidence or allow a
+				// reroute when a remaining image could require a hard block.
+				combined.requireBlock = true
+				meta.FinalAssessment = "blocked_partial"
+				return combined, nil
+			}
+			return combined, err
+		}
 		for index := 0; index < total; index++ {
-			if err := deadline.Err(); err != nil {
-				return nil, err
+			if err := ctx.Err(); err != nil {
+				return incomplete(err)
 			}
 			text := ""
 			if index < len(chunks) {
@@ -760,13 +792,9 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 			if index < len(content.Images) {
 				chunk.Images = content.Images[index : index+1]
 			}
-			part, err := s.callModeration(deadline, cfg, chunk.ModerationInput(), track)
+			part, err := s.callModeration(ctx, cfg, chunk.ModerationInput(), track)
 			if err != nil {
-				if cfg.Engine == ContentModerationEngineAliyun && combined.Flagged {
-					combined.requireBlock = true
-					return combined, nil
-				}
-				return nil, err
+				return incomplete(err)
 			}
 			for category, value := range part.CategoryScores {
 				if value > combined.CategoryScores[category] {
@@ -783,9 +811,6 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 				meta := *part.EngineMeta
 				combined.EngineMeta = &meta
 			}
-			if combined.EngineMeta == nil {
-				combined.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine}
-			}
 			combined.EngineMeta.InspectedChunks = index + 1
 			combined.EngineMeta.TotalChunks = total
 			combined.EngineMeta.InspectionComplete = index+1 == total
@@ -799,11 +824,13 @@ func (s *ContentModerationService) callProtectedModeration(ctx context.Context, 
 				break
 			}
 		}
-		if err := deadline.Err(); err != nil {
-			return nil, err
-		}
-		if flagged, _, _ := protectedModerationResult(cfg, combined); !flagged && combined.EngineMeta != nil && !combined.EngineMeta.InspectionComplete {
-			return nil, errors.New("inspection_incomplete")
+		if flagged, _, _ := protectedModerationResult(cfg, combined); !flagged {
+			if err := ctx.Err(); err != nil {
+				return incomplete(err)
+			}
+			if !combined.EngineMeta.InspectionComplete {
+				return incomplete(errors.New("inspection_incomplete"))
+			}
 		}
 		return combined, nil
 	})

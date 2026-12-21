@@ -96,7 +96,7 @@ func TestModerationProtectionConfigCompatibilityAndValidation(t *testing.T) {
 	for _, mutate := range []func(*ContentModerationProtectionConfig){
 		func(p *ContentModerationProtectionConfig) { p.FailurePolicy = "unknown" },
 		func(p *ContentModerationProtectionConfig) { p.InputScope = "unknown" },
-		func(p *ContentModerationProtectionConfig) { p.MaxInputRunes = 513000 },
+		func(p *ContentModerationProtectionConfig) { p.MaxInputRunes = maxProtectedInputRunes + 1 },
 		func(p *ContentModerationProtectionConfig) { p.ChunkRunes = 32 },
 		func(p *ContentModerationProtectionConfig) { p.CacheMaxEntries = 20000 },
 		func(p *ContentModerationProtectionConfig) {

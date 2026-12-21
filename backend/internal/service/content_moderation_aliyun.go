@@ -19,7 +19,6 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
-const aliyunGuardrailMaxRunes = 2000
 const aliyunGuardrailImageService = "text_img_security_check"
 const aliyunGuardrailRiskCategory = "content_risk"
 
@@ -96,10 +95,6 @@ func (s *ContentModerationService) callAliyunGuardrail(ctx context.Context, cfg 
 	if strings.TrimSpace(text) == "" && imageURL == "" {
 		return nil, errGuardrailInputUnsupported
 	}
-	chunks, err := moderationChunks(text, aliyunGuardrailMaxRunes)
-	if err != nil {
-		return nil, errGuardrailInputUnsupported
-	}
 	client, err := s.moderationHTTPClient(ctx, cfg)
 	if err != nil {
 		return nil, errGuardrailTransport
@@ -113,41 +108,30 @@ func (s *ContentModerationService) callAliyunGuardrail(ctx context.Context, cfg 
 		EngineMeta: &ContentModerationEngineMeta{Engine: cfg.Engine, Model: cfg.Model},
 	}
 	endpoint := strings.TrimRight(cfg.BaseURL, "/") + "/"
-	for _, chunk := range chunks {
-		params := struct {
-			Content   string   `json:"content,omitempty"`
-			ImageURLs []string `json:"imageUrls,omitempty"`
-		}{Content: chunk}
-		if imageURL != "" {
-			params.ImageURLs = []string{imageURL}
-			imageURL = ""
-		}
-		raw, _ := json.Marshal(params)
-		form := url.Values{"Service": {cfg.Model}, "ServiceParameters": {string(raw)}}
-		suggestion, err := requestAliyunGuardrail(ctx, &signedClient, endpoint, accessID, secret, form.Encode(), httpStatus)
-		if err != nil {
-			if result.Flagged {
-				result.requireBlock = true
-				if httpStatus != nil {
-					*httpStatus = http.StatusOK
-				}
-				return result, nil
-			}
-			return nil, err
-		}
-		switch suggestion {
-		case "watch":
-			result.reviewSuggested = true
-			result.EngineMeta.ReviewSuggested = true
-		case "block", "mask":
-			result.Flagged = true
-			result.HighestCategory, result.HighestScore = aliyunGuardrailRiskCategory, 1
-			result.CategoryScores = map[string]float64{aliyunGuardrailRiskCategory: 1}
-			result.requireBlock = suggestion == "mask"
-			if result.requireBlock {
-				return result, nil
-			}
-		}
+	// Submit the selected text as a single signed form. The protected
+	// caller schedules any additional images separately.
+	params := struct {
+		Content   string   `json:"content,omitempty"`
+		ImageURLs []string `json:"imageUrls,omitempty"`
+	}{Content: text}
+	if imageURL != "" {
+		params.ImageURLs = []string{imageURL}
+	}
+	raw, _ := json.Marshal(params)
+	form := url.Values{"Service": {cfg.Model}, "ServiceParameters": {string(raw)}}
+	suggestion, err := requestAliyunGuardrail(ctx, &signedClient, endpoint, accessID, secret, form.Encode(), httpStatus)
+	if err != nil {
+		return nil, err
+	}
+	switch suggestion {
+	case "watch":
+		result.reviewSuggested = true
+		result.EngineMeta.ReviewSuggested = true
+	case "block", "mask":
+		result.Flagged = true
+		result.HighestCategory, result.HighestScore = aliyunGuardrailRiskCategory, 1
+		result.CategoryScores = map[string]float64{aliyunGuardrailRiskCategory: 1}
+		result.requireBlock = suggestion == "mask"
 	}
 	return result, nil
 }
@@ -197,6 +181,9 @@ func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, 
 		Data struct{ Suggestion string }
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&envelope); err != nil || envelope.Code == 0 {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", errGuardrailBadResponse
 	}
 	if envelope.Code != http.StatusOK {
@@ -216,7 +203,7 @@ func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, 
 
 func aliyunGuardrailStatusError(status int, retryAfter string) *moderationProviderError {
 	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden, http.StatusBadRequest, http.StatusTooManyRequests, http.StatusRequestEntityTooLarge:
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusBadRequest, http.StatusTooManyRequests, 529, http.StatusRequestEntityTooLarge:
 		return &moderationProviderError{Status: status, RetryAfter: moderationRetryAfter(retryAfter, time.Now())}
 	default:
 		return &moderationProviderError{Status: http.StatusServiceUnavailable}

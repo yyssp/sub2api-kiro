@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 )
@@ -116,6 +115,7 @@ func TestContentModerationAliyunGuardrailInspectsLongTextAndOneImageURL(t *testi
 	cfg.Engine = ContentModerationEngineAliyun
 	cfg.applyEngineProfile(moderationEngineDefaults(cfg.Engine))
 	cfg.Model = aliyunGuardrailImageService
+	text := strings.Repeat("文", 2000) + "结束"
 	calls := 0
 	svc := &ContentModerationService{httpClient: &http.Client{Transport: aliyunGuardrailTestTransport(func(req *http.Request) (*http.Response, error) {
 		require.NoError(t, req.ParseForm())
@@ -124,24 +124,19 @@ func TestContentModerationAliyunGuardrailInspectsLongTextAndOneImageURL(t *testi
 			ImageURLs []string
 		}
 		require.NoError(t, json.Unmarshal([]byte(req.PostForm.Get("ServiceParameters")), &params))
-		require.LessOrEqual(t, utf8.RuneCountInString(params.Content), aliyunGuardrailMaxRunes)
+		require.Equal(t, text, params.Content)
 		calls++
-		if calls == 1 {
-			require.Equal(t, []string{"https://example.com/review.png"}, params.ImageURLs)
-		} else {
-			require.Empty(t, params.ImageURLs)
-			require.True(t, strings.HasSuffix(params.Content, "结束"))
-		}
+		require.Equal(t, []string{"https://example.com/review.png"}, params.ImageURLs)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"Code":200,"Data":{"Suggestion":"pass"}}`))}, nil
 	})}}
-	input := ContentModerationInput{Text: strings.Repeat("文", 2000) + "结束", Images: []string{"https://example.com/review.png"}}
+	input := ContentModerationInput{Text: text, Images: []string{"https://example.com/review.png"}}
 	_, err := svc.callAliyunGuardrail(context.Background(), cfg, "TestAccess123:TestSecret123", input.ModerationInput(), nil)
 	require.NoError(t, err)
-	require.Equal(t, 2, calls)
+	require.Equal(t, 1, calls)
 	input.Images[0] = "data:image/png;base64,AA=="
 	_, err = svc.callAliyunGuardrail(context.Background(), cfg, "TestAccess123:TestSecret123", input.ModerationInput(), nil)
 	require.ErrorIs(t, err, errGuardrailInputUnsupported)
-	require.Equal(t, 2, calls)
+	require.Equal(t, 1, calls)
 }
 
 func TestContentModerationAliyunGuardrailChannelCredentialsAreWriteOnly(t *testing.T) {

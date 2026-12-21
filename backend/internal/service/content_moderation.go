@@ -67,7 +67,7 @@ const (
 	defaultContentModerationModel     = "omni-moderation-latest"
 	defaultContentModerationTimeoutMS = 3000
 	maxContentModerationTimeoutMS     = 30000
-	maxModerationInputRunes           = 12000
+	maxModerationInputRunes           = defaultModerationInputRunes
 	maxModerationExcerptRunes         = 240
 
 	defaultContentModerationWorkerCount          = 4
@@ -662,6 +662,8 @@ type ContentModerationHashCache interface {
 type ContentModerationService struct {
 	configUpdateMu           sync.Mutex
 	moderationAdmission      moderationAdmissionController
+	routeWaitMu              sync.Mutex
+	routeAvailable           chan struct{}
 	protectionCache          moderationResultCache
 	settingRepo              SettingRepository
 	repo                     ContentModerationRepository
@@ -1115,11 +1117,6 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	}()
 	cfg := runtimeSnapshot.config
-	if protectedModerationEnabled(cfg) {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
-		defer cancel()
-	}
 	inGroupScope := cfg.includesGroup(input.GroupID)
 	inModelScope := cfg.includesModel(input.Model)
 	slog.Debug("content_moderation.config_loaded",
@@ -1408,7 +1405,14 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	}
 	hashText := content.Hash()
 	if incompleteDecision == nil && cfg.PreHashCheckEnabled && s.hashCache != nil {
-		matched, err := s.hashCache.HasFlaggedInputHash(ctx, hashText)
+		// Bound this optional lookup separately. The remote budget starts
+		// after local inspection and still inherits the caller's deadline.
+		hashCtx, cancel := ctx, func() {}
+		if protectedModerationEnabled(cfg) {
+			hashCtx, cancel = context.WithTimeout(ctx, time.Duration(cfg.Protection.DeadlineMS)*time.Millisecond)
+		}
+		matched, err := s.hashCache.HasFlaggedInputHash(hashCtx, hashText)
+		cancel()
 		if err != nil {
 			slog.Warn("content_moderation.hash_check_failed", "user_id", input.UserID, "endpoint", input.Endpoint, "error", err)
 		}
@@ -2561,7 +2565,12 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 		}
 		s.markAPIKeyError(key, moderationFailureReason(err), latency, keyStatus, keyScope)
 		lastErr = err
-		if moderationRequestFailure(err) {
+		// A per-attempt timeout can be retried. Caller cancellation and
+		// explicit request-level overload/timeout responses are terminal.
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if moderationRequestFailure(err) && !errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
 		}
 		if (protectedModerationEnabled(cfg) || cfg.moderationChannelID != "") && (httpStatus == http.StatusTooManyRequests || httpStatus == 529) {
@@ -2577,6 +2586,10 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 			break
 		}
 		wait := time.Duration(100*(attempt+1)) * time.Millisecond
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= wait {
+			// Leave the remaining time to an eligible fallback route.
+			break
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -3903,11 +3916,17 @@ func trimRunes(text string, max int) string {
 	if max <= 0 {
 		return ""
 	}
-	runes := []rune(text)
-	if len(runes) <= max {
+	if len(text) <= max {
 		return text
 	}
-	return string(runes[:max])
+	count := 0
+	for pos := range text {
+		if count == max {
+			return strings.Clone(text[:pos])
+		}
+		count++
+	}
+	return text
 }
 
 func maskSecretTail(secret string) string {

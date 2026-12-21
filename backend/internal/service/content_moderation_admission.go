@@ -152,6 +152,21 @@ func (c *moderationAdmissionController) stateLocked(cfg *ContentModerationConfig
 	return state
 }
 
+func moderationQueueWait(cfg *ContentModerationConfig) time.Duration {
+	wait := time.Duration(cfg.Protection.QueueWaitMS) * time.Millisecond
+	if wait <= 0 {
+		wait = 250 * time.Millisecond
+	}
+	return wait
+}
+
+func moderationQueueError(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return moderationAdmissionError("audit_capacity_exceeded")
+}
+
 func (s *ContentModerationService) acquireModerationPermit(ctx context.Context, cfg *ContentModerationConfig) (func(), error) {
 	noop := func() {}
 	if !protectedModerationEnabled(cfg) {
@@ -165,11 +180,7 @@ func (s *ContentModerationService) acquireModerationPermit(ctx context.Context, 
 	if paused {
 		return nil, moderationAdmissionError("audit_provider_cooldown")
 	}
-	wait := time.Duration(cfg.Protection.QueueWaitMS) * time.Millisecond
-	if wait <= 0 {
-		wait = 250 * time.Millisecond
-	}
-	queueCtx, cancel := context.WithTimeout(ctx, wait)
+	queueCtx, cancel := context.WithTimeout(ctx, moderationQueueWait(cfg))
 	defer cancel()
 	release := noop
 	if slots != nil {
@@ -177,13 +188,13 @@ func (s *ContentModerationService) acquireModerationPermit(ctx context.Context, 
 		case slots <- struct{}{}:
 			release = func() { <-slots }
 		case <-queueCtx.Done():
-			return nil, moderationAdmissionError("audit_capacity_exceeded")
+			return nil, moderationQueueError(ctx)
 		}
 	}
 	if limiter != nil {
 		if err := limiter.Wait(queueCtx); err != nil {
 			release()
-			return nil, moderationAdmissionError("audit_capacity_exceeded")
+			return nil, moderationQueueError(ctx)
 		}
 	}
 	c.mu.Lock()

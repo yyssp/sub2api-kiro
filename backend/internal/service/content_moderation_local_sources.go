@@ -283,11 +283,21 @@ func (c *localRuleSourceCollector) userScope(index, current int) string {
 	}
 	return "user_history"
 }
+
+// Semantic extraction has its own request and character limits. Do not
+// inherit the smaller regex budget when collecting text for a remote audit.
+func (c *localRuleSourceCollector) textByteLimit() int {
+	if c.media != nil {
+		return maxModerationRequestBytes + 8*1024*1024
+	}
+	return maxLocalRuleTextBytes
+}
+
 func (c *localRuleSourceCollector) add(scope string, index int, text string) {
 	if c.limited || !c.accepts(scope) || strings.TrimSpace(text) == "" {
 		return
 	}
-	if len(c.sources) >= maxLocalRuleSources || len(text) > maxLocalRuleTextBytes-c.bytes {
+	if len(c.sources) >= maxLocalRuleSources || len(text) > c.textByteLimit()-c.bytes {
 		c.limited = true
 		return
 	}
@@ -450,7 +460,7 @@ func (c *localRuleSourceCollector) appendString(builder *strings.Builder, value 
 	if builder.Len() > 0 {
 		separator = 1
 	}
-	if len(text)+separator > maxLocalRuleTextBytes-c.bytes-builder.Len() {
+	if len(text)+separator > c.textByteLimit()-c.bytes-builder.Len() {
 		c.limited = true
 		return
 	}

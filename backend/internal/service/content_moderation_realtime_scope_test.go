@@ -106,7 +106,7 @@ func TestRealtimeModerationEmptySemanticScopePreservesLocalBlocks(t *testing.T) 
 }
 
 func TestRealtimeModerationEmptyScopeDoesNotBypassInspectionFaults(t *testing.T) {
-	largeSource, err := json.Marshal(map[string]any{"input": strings.Repeat("a", maxLocalRuleTextBytes+1)})
+	largeSource, err := json.Marshal(map[string]any{"input": make([]string, maxLocalRuleTextNodes+1)})
 	require.NoError(t, err)
 	for _, test := range []struct{ name, scope, body, fault string }{
 		{"json", "current_user", `{"instructions":`, "invalid_input_json"},
@@ -114,7 +114,7 @@ func TestRealtimeModerationEmptyScopeDoesNotBypassInspectionFaults(t *testing.T)
 		{"source_limit", "current_user", string(largeSource), "source_extraction_limit"},
 		{"unsupported_media", "current_user", `{"input":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}`, "unsupported_media_input"},
 		{"unresolved", "current_user", `{"input":[{"type":"item_reference","id":"opaque"}]}`, "unresolved_item_reference"},
-		{"decode_limit", "current_user", `{"input":"` + strings.Repeat("a", 256*1024+4) + `TAIL_MARKER"}`, "encoded_inspection_limit"},
+		{"decode_limit", "current_user", `{"input":"base64:` + strings.Repeat("a", 256*1024+4) + `TAIL_MARKER"}`, "encoded_inspection_limit"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := protectedTestConfig()

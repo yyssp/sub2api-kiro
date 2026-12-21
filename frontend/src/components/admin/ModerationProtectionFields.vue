@@ -36,7 +36,7 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
       <p class="text-xs text-gray-500">{{ label('stopHint') }}</p>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.decode_base64" @change="patch('decode_base64', ($event.target as HTMLInputElement).checked)" />{{ label('decode') }}</label>
       <div class="grid gap-4 md:grid-cols-3">
-        <label>{{ label('max') }}<input class="input mt-1" type="number" min="512" max="512000" :value="modelValue.max_input_runes" @input="number('max_input_runes', $event)" /></label>
+        <label>{{ label('max') }}<input class="input mt-1" type="number" min="512" max="16777216" :value="modelValue.max_input_runes" @input="number('max_input_runes', $event)" /></label>
         <label>{{ label('chunk') }}<input class="input mt-1" type="number" min="512" max="12000" :value="modelValue.chunk_runes" @input="number('chunk_runes', $event)" /></label>
         <label>{{ label('deadline') }}<input class="input mt-1" type="number" min="500" max="60000" :value="modelValue.deadline_ms" @input="number('deadline_ms', $event)" /></label>
       </div>
