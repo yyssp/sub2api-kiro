@@ -271,7 +271,18 @@ const translations = {
         "stop": "终止网关自动重试（返回 400）",
         "stopHint": "审核不可用使用独立错误码，不记违规、不封用户；400 可避免上一层把审核故障当作账号错误换号。",
         "scope": "语义审核范围",
+        "scopeHint": "选中的文本会发送到当前配置的审核引擎。默认只检查当前用户内容；系统说明、历史消息和工具相关内容可分别启用。",
         "current": "当前用户指令（工具续接保留原指令）",
+        "scopes": {
+          "current": "当前用户内容",
+          "system": "System / Developer 指令",
+          "userHistory": "历史用户消息",
+          "assistantHistory": "历史助手消息",
+          "toolNames": "工具或函数名称",
+          "toolDefinitions": "工具定义、描述与参数结构",
+          "toolArguments": "工具调用参数",
+          "toolResults": "工具执行结果"
+        },
         "context": "系统指令、当前用户和用户历史",
         "tools": "上述范围及工具结果",
         "decode": "检查 Base64 解码文本",

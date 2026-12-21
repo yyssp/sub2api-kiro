@@ -1,14 +1,30 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
-import type { ModerationProtectionConfig } from '@/api/admin/riskControl'
+import type { ModerationInputScope, ModerationProtectionConfig } from '@/api/admin/riskControl'
 
 const props = defineProps<{ modelValue: ModerationProtectionConfig; engine: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: ModerationProtectionConfig] }>()
 const { t } = useI18n()
 const label = (key: string) => t(`admin.riskControl.protection.${key}`)
+const scopeOptions: { value: ModerationInputScope; label: string }[] = [
+  { value: 'current_user', label: 'current' },
+  { value: 'system', label: 'system' },
+  { value: 'user_history', label: 'userHistory' },
+  { value: 'assistant_history', label: 'assistantHistory' },
+  { value: 'tool_names', label: 'toolNames' },
+  { value: 'tool_definitions', label: 'toolDefinitions' },
+  { value: 'tool_arguments', label: 'toolArguments' },
+  { value: 'tool_results', label: 'toolResults' },
+]
 function patch<K extends keyof ModerationProtectionConfig>(key: K, value: ModerationProtectionConfig[K]) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
+}
+function toggleScope(scope: ModerationInputScope, enabled: boolean) {
+  const selected = props.modelValue.input_scopes ?? ['current_user']
+  if (!enabled && selected.length <= 1) return
+  const next = enabled ? [...new Set([...selected, scope])] : selected.filter(value => value !== scope)
+  patch('input_scopes', next)
 }
 function number(key: 'max_input_runes' | 'chunk_runes' | 'deadline_ms' | 'cache_ttl_sec' | 'cache_max_entries' | 'requests_per_minute' | 'max_concurrency' | 'queue_wait_ms' | 'min_block_score', e: Event) {
   patch(key, Number((e.target as HTMLInputElement).value))
@@ -28,8 +44,17 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
     <div v-if="modelValue.enabled" class="space-y-4">
       <div class="grid gap-4 md:grid-cols-2">
         <label>{{ label('failure') }}<Select class="mt-1" :model-value="modelValue.failure_policy" :options="[{value: 'block', label: label('block')}, {value: 'allow', label: label('allow')}]" @update:model-value="patch('failure_policy', $event as 'allow' | 'block')" /></label>
-        <label>{{ label('scope') }}<Select class="mt-1" :model-value="modelValue.input_scope" :options="[{value: 'current_user', label: label('current')}, {value: 'user_context', label: label('context')}, {value: 'with_tools', label: label('tools')}]" @update:model-value="patch('input_scope', $event as ModerationProtectionConfig['input_scope'])" /></label>
       </div>
+      <fieldset class="space-y-2" data-test="protection-scopes">
+        <legend class="text-sm font-medium">{{ label('scope') }}</legend>
+        <p class="text-xs text-gray-500">{{ label('scopeHint') }}</p>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <label v-for="option in scopeOptions" :key="option.value" class="flex items-start gap-2">
+            <input type="checkbox" :checked="(modelValue.input_scopes ?? ['current_user']).includes(option.value)" :disabled="(modelValue.input_scopes ?? ['current_user']).length === 1 && (modelValue.input_scopes ?? ['current_user']).includes(option.value)" :data-test="`scope-${option.value}`" @change="toggleScope(option.value, ($event.target as HTMLInputElement).checked)" />
+            <span>{{ label(`scopes.${option.label}`) }}</span>
+          </label>
+        </div>
+      </fieldset>
       <label>{{ label('scoreFloor') }}<input class="input mt-1" data-test="protection-score-floor" type="number" min="0.01" max="1" step="0.01" :value="modelValue.min_block_score" @input="number('min_block_score', $event)" /></label>
       <p class="text-xs text-gray-500">{{ label('scoreFloorHint') }}</p>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.non_retryable" @change="patch('non_retryable', ($event.target as HTMLInputElement).checked)" />{{ label('stop') }}</label>

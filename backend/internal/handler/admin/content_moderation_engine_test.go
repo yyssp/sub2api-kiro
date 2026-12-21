@@ -68,17 +68,19 @@ func TestContentModerationProtectionHandlerPersistsAndValidates(t *testing.T) {
 		router.ServeHTTP(w, req)
 		return w
 	}
-	w := put(`{"protection":{"enabled":true,"failure_policy":"block","non_retryable":true,"input_scope":"with_tools","decode_base64":true,"cache_enabled":true,"semantic_rules":[{"id":"policy","instruction":"An explicit unsafe instruction is present.","threshold":0.85}]}}`)
+	w := put(`{"protection":{"enabled":true,"failure_policy":"block","non_retryable":true,"input_scopes":["current_user","tool_arguments"],"decode_base64":true,"cache_enabled":true,"semantic_rules":[{"id":"policy","instruction":"An explicit unsafe instruction is present.","threshold":0.85}]}}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var saved service.ContentModerationConfig
 	require.NoError(t, json.Unmarshal([]byte(settings.value), &saved))
 	require.True(t, saved.Protection.Enabled)
-	require.Equal(t, "with_tools", saved.Protection.InputScope)
+	require.Equal(t, "custom", saved.Protection.InputScope)
+	require.Equal(t, []string{"current_user", "tool_arguments"}, saved.Protection.InputScopes)
 	require.Len(t, saved.Protection.SemanticRules, 1)
 	require.Equal(t, []string{"existing-secret"}, saved.APIKeys)
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/config", nil))
-	require.Contains(t, w.Body.String(), `"input_scope":"with_tools"`)
+	require.Contains(t, w.Body.String(), `"input_scope":"custom"`)
+	require.Contains(t, w.Body.String(), `"input_scopes":["current_user","tool_arguments"]`)
 	require.Contains(t, w.Body.String(), `"threshold":0.85`)
 	require.NotContains(t, w.Body.String(), "existing-secret")
 	before := settings.value

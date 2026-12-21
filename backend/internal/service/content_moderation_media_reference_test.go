@@ -80,7 +80,7 @@ func TestModerationToolArgumentsAreNotMediaAttachments(t *testing.T) {
 		input.Body = []byte(body)
 		input.Protocol = []string{ContentModerationProtocolAnthropicMessages, ContentModerationProtocolOpenAIResponses, ContentModerationProtocolGemini}[index]
 		cfg := protectedTestConfig()
-		cfg.Protection.InputScope = "with_tools"
+		protectedTestSetScope(&cfg.Protection, "with_tools")
 		_, _, err := protectedModerationInput(input, cfg)
 		require.ErrorContains(t, err, "unsupported_media_input")
 	}
@@ -204,7 +204,7 @@ func TestModerationReferenceBeforeExplicitCurrentTaskStillAudits(t *testing.T) {
 				t.Run(fmt.Sprintf("%d/%s/cache=%v", count, failure, cache), func(t *testing.T) {
 					cfg := protectedTestConfig()
 					cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
-					cfg.Protection.InputScope = "current_user"
+					protectedTestSetScope(&cfg.Protection, "current_user")
 					cfg.Protection.FailurePolicy = failure
 					cfg.Protection.CacheEnabled = cache
 					cfg.LocalRules = rules
@@ -277,7 +277,7 @@ func TestModerationStructuredToolOutputMediaIsIncomplete(t *testing.T) {
 							require.NoError(t, err)
 							cfg := protectedTestConfig()
 							cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
-							cfg.Protection.InputScope = "with_tools"
+							protectedTestSetScope(&cfg.Protection, "with_tools")
 							cfg.Protection.FailurePolicy = failure
 							if proof == "local" {
 								cfg.LocalRules = []LocalContentRule{{ID: "proof", Name: "proof", Action: "block", Scopes: []string{"current_user"}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "DEFINITE_PROOF"}}}}
@@ -331,7 +331,7 @@ func TestModerationAllTaskMediaTypesHaveExplicitInspectionCapability(t *testing.
 						require.NoError(t, err)
 						cfg := protectedTestConfig()
 						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
-						cfg.Protection.InputScope = "with_tools"
+						protectedTestSetScope(&cfg.Protection, "with_tools")
 						cfg.Protection.FailurePolicy = failure
 						cfg.Protection.CacheEnabled = cache
 						var calls atomic.Int32
@@ -410,7 +410,7 @@ func TestModerationMediaUsesSelectedTaskScope(t *testing.T) {
 							selected := placement == "current" || placement == "history" && scope != "current_user" || placement == "tool" && scope == "with_tools"
 							cfg := protectedTestConfig()
 							cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
-							cfg.Protection.InputScope = scope
+							protectedTestSetScope(&cfg.Protection, scope)
 							cfg.Protection.FailurePolicy = failure
 							cfg.Protection.CacheEnabled = cache
 							var calls atomic.Int32
@@ -530,7 +530,7 @@ func TestModerationSelectedImagesMatchTextTaskScope(t *testing.T) {
 			}
 			body, _ := json.Marshal(map[string]any{"messages": items})
 			cfg := protectedTestConfig()
-			cfg.Protection.InputScope = scope
+			protectedTestSetScope(&cfg.Protection, scope)
 			input := protectedTestInput("")
 			input.Body = body
 			content, _, err := protectedModerationInput(input, cfg)
@@ -669,7 +669,7 @@ func TestModerationNativeMCPKeepsNamesAndOutputsWithoutArguments(t *testing.T) {
 			for _, cache := range []bool{false, true} {
 				cfg := protectedTestConfig()
 				cfg.KeywordBlockingMode = ContentModerationKeywordModeAPIOnly
-				cfg.Protection.InputScope = "with_tools"
+				protectedTestSetScope(&cfg.Protection, "with_tools")
 				cfg.Protection.CacheEnabled = cache
 				var calls atomic.Int32
 				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
@@ -702,7 +702,7 @@ func TestModerationNativeMCPKeepsNamesAndOutputsWithoutArguments(t *testing.T) {
 	for _, scope := range []string{"current_user", "user_context", "with_tools"} {
 		cfg := protectedTestConfig()
 		cfg.KeywordBlockingMode = ContentModerationKeywordModeAPIOnly
-		cfg.Protection.InputScope = scope
+		protectedTestSetScope(&cfg.Protection, scope)
 		cfg.Protection.FailurePolicy = "allow"
 		var calls atomic.Int32
 		svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
@@ -759,7 +759,7 @@ func TestModerationImageOnlyCurrentTaskNeverBorrowsCodexHistory(t *testing.T) {
 						cfg := protectedTestConfig()
 						cfg.LocalRules = policy.LocalRules[:count]
 						cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
-						cfg.Protection.InputScope = "current_user"
+						protectedTestSetScope(&cfg.Protection, "current_user")
 						cfg.Protection.FailurePolicy = failure
 						cfg.Protection.CacheEnabled = cache
 						var calls atomic.Int32
@@ -808,7 +808,7 @@ func TestModerationEncryptedReasoningKeepsKnownAssistantIdentity(t *testing.T) {
 				wire, _ := json.Marshal(body)
 				cfg := protectedTestConfig()
 				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
-				cfg.Protection.InputScope = scope
+				protectedTestSetScope(&cfg.Protection, scope)
 				cfg.Protection.FailurePolicy = failure
 				var calls atomic.Int32
 				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); writeProtectionScores(w, false) })
@@ -865,7 +865,7 @@ func TestModerationNativeAssistantToolsKeepCurrentTaskIdentity(t *testing.T) {
 				cfg := protectedTestConfig()
 				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
 				cfg.LocalRules = policy.LocalRules
-				cfg.Protection.InputScope = "current_user"
+				protectedTestSetScope(&cfg.Protection, "current_user")
 				cfg.Protection.FailurePolicy = failure
 				cfg.Protection.CacheEnabled = cache
 				var calls atomic.Int32
@@ -1561,7 +1561,7 @@ func TestModerationLargeMediaOnlyTaskRetainsVisualAudit(t *testing.T) {
 		for _, failure := range []string{"allow", "block"} {
 			cfg := protectedTestConfig()
 			cfg.KeywordBlockingMode = ContentModerationKeywordModeAPIOnly
-			cfg.Protection.InputScope = "current_user"
+			protectedTestSetScope(&cfg.Protection, "current_user")
 			cfg.Protection.FailurePolicy = failure
 			var calls atomic.Int32
 			svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {

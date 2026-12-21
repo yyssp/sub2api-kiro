@@ -29,7 +29,7 @@ func TestRealtimeModerationAllowsValidatedEmptySelectedScope(t *testing.T) {
 		for _, realtime := range []bool{false, true} {
 			t.Run(body+"/realtime="+strconv.FormatBool(realtime), func(t *testing.T) {
 				cfg := protectedTestConfig()
-				cfg.Protection.InputScope = "current_user"
+				protectedTestSetScope(&cfg.Protection, "current_user")
 				cfg.Protection.CacheEnabled = false
 				var calls atomic.Int32
 				svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, _ *http.Request) {
@@ -67,7 +67,7 @@ func TestRealtimeModerationSelectedSystemAndToolSourcesStillReachRemoteAudit(t *
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := protectedTestConfig()
-			cfg.Protection.InputScope = test.scope
+			protectedTestSetScope(&cfg.Protection, test.scope)
 			cfg.Protection.CacheEnabled = false
 			var calls atomic.Int32
 			svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,7 @@ func TestRealtimeModerationEmptySemanticScopePreservesLocalBlocks(t *testing.T) 
 	} {
 		t.Run(test.scope, func(t *testing.T) {
 			cfg := protectedTestConfig()
-			cfg.Protection.InputScope = "current_user"
+			protectedTestSetScope(&cfg.Protection, "current_user")
 			cfg.LocalRules = []LocalContentRule{{ID: "local-risk", Name: "local-risk", Action: "block", Scopes: []string{test.scope}, Match: "any", Unit: "message", Conditions: []LocalTextCondition{{Type: "contains", Value: "LOCAL_RISK"}}}}
 			svc := localRulesService(t, cfg)
 			decision, err := svc.Check(context.Background(), realtimeScopeTestInput(test.body))
@@ -118,7 +118,7 @@ func TestRealtimeModerationEmptyScopeDoesNotBypassInspectionFaults(t *testing.T)
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := protectedTestConfig()
-			cfg.Protection.InputScope = test.scope
+			protectedTestSetScope(&cfg.Protection, test.scope)
 			input := realtimeScopeTestInput(test.body)
 			_, _, inspectErr := protectedModerationInput(input, cfg)
 			require.ErrorContains(t, inspectErr, test.fault)

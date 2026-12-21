@@ -271,7 +271,18 @@ const translations = {
         "stop": "Stop automatic gateway retries (HTTP 400)",
         "stopHint": "Audit unavailability has its own error code and never counts as a violation or bans a user. HTTP 400 prevents upstream gateways from rotating accounts for this audit failure.",
         "scope": "Semantic audit scope",
+        "scopeHint": "Selected text is sent to the configured audit engine. Current user content is selected by default. System instructions, history, and tool data can be enabled separately.",
         "current": "Current user instruction, preserved across tool continuations",
+        "scopes": {
+          "current": "Current user content",
+          "system": "System / developer instructions",
+          "userHistory": "Historical user messages",
+          "assistantHistory": "Historical assistant messages",
+          "toolNames": "Tool or function names",
+          "toolDefinitions": "Tool definitions, descriptions, and parameter schema",
+          "toolArguments": "Tool-call arguments",
+          "toolResults": "Tool execution results"
+        },
         "context": "System instructions, current user and user history",
         "tools": "The above plus tool results",
         "decode": "Inspect decoded Base64 text",

@@ -49,6 +49,7 @@ export interface ModerationEngineMeta {
   uncertain_categories?: Record<string, number>
   min_block_score?: number
   input_scope?: string
+  input_scopes?: ModerationInputScope[]
   input_runes?: number
   inspected_chunks?: number
   total_chunks?: number
@@ -135,7 +136,8 @@ export interface ModerationProtectionConfig {
   enabled: boolean
   failure_policy: 'allow' | 'block'
   non_retryable: boolean
-  input_scope: 'current_user' | 'user_context' | 'with_tools'
+  input_scope: 'current_user' | 'user_context' | 'with_tools' | 'custom'
+  input_scopes?: ModerationInputScope[]
   decode_base64: boolean
   max_input_runes: number
   chunk_runes: number
@@ -150,10 +152,28 @@ export interface ModerationProtectionConfig {
   semantic_rules: { id: string; instruction: string; threshold: number }[]
 }
 
+export type ModerationInputScope = 'current_user' | 'system' | 'user_history' | 'assistant_history' | 'tool_names' | 'tool_definitions' | 'tool_arguments' | 'tool_results'
+
 export function defaultModerationProtection(): ModerationProtectionConfig {
-  return { enabled: false, failure_policy: 'allow', non_retryable: true, input_scope: 'current_user',
+  return { enabled: false, failure_policy: 'allow', non_retryable: true, input_scope: 'current_user', input_scopes: ['current_user'],
     decode_base64: true, max_input_runes: 8388608, chunk_runes: 12000, deadline_ms: 10000,
     cache_enabled: false, cache_ttl_sec: 60, cache_max_entries: 2048, requests_per_minute: 0, max_concurrency: 0, queue_wait_ms: 250, min_block_score: 0.9, semantic_rules: [] }
+}
+
+export function normalizeModerationProtection(config?: Partial<ModerationProtectionConfig>): ModerationProtectionConfig {
+  const defaults = defaultModerationProtection()
+  const legacyScopes: Record<string, ModerationInputScope[]> = {
+    current_user: ['current_user'],
+    user_context: ['current_user', 'system', 'user_history'],
+    with_tools: ['current_user', 'system', 'user_history', 'tool_results'],
+  }
+  const inputScope = config?.input_scope ?? defaults.input_scope
+  return {
+    ...defaults,
+    ...config,
+    input_scope: inputScope,
+    input_scopes: config?.input_scopes ?? legacyScopes[inputScope] ?? defaults.input_scopes,
+  }
 }
 
 export interface ContentModerationConfig {

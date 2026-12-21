@@ -69,6 +69,7 @@ type ContentModerationEngineMeta struct {
 	UncertainCategories map[string]float64              `json:"uncertain_categories,omitempty"`
 	MinBlockScore       float64                         `json:"min_block_score,omitempty"`
 	InputScope          string                          `json:"input_scope,omitempty"`
+	InputScopes         []string                        `json:"input_scopes,omitempty"`
 	InputRunes          int                             `json:"input_runes,omitempty"`
 	InspectedChunks     int                             `json:"inspected_chunks,omitempty"`
 	TotalChunks         int                             `json:"total_chunks,omitempty"`

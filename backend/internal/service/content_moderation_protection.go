@@ -40,6 +40,7 @@ type ContentModerationProtectionConfig struct {
 	FailurePolicy     string                          `json:"failure_policy"`
 	NonRetryable      bool                            `json:"non_retryable"`
 	InputScope        string                          `json:"input_scope"`
+	InputScopes       []string                        `json:"input_scopes,omitempty"`
 	DecodeBase64      bool                            `json:"decode_base64"`
 	MaxInputRunes     int                             `json:"max_input_runes"`
 	ChunkRunes        int                             `json:"chunk_runes"`
@@ -83,6 +84,11 @@ func (p *ContentModerationProtectionConfig) normalize() {
 	if p.InputScope == "" {
 		p.InputScope = "current_user"
 	}
+	if p.InputScopes == nil {
+		p.InputScopes = legacyModerationInputScopes(p.InputScope)
+	}
+	p.InputScopes = normalizeModerationInputScopes(p.InputScopes)
+	p.InputScope = legacyModerationInputScope(p.InputScopes)
 	if p.MaxInputRunes == 0 {
 		p.MaxInputRunes = defaultModerationInputRunes
 	}
@@ -121,8 +127,14 @@ func (p ContentModerationProtectionConfig) validate() error {
 	if p.FailurePolicy != "allow" && p.FailurePolicy != "block" {
 		return errors.New("审核故障策略必须为 allow 或 block")
 	}
-	if p.InputScope != "current_user" && p.InputScope != "user_context" && p.InputScope != "with_tools" {
-		return errors.New("审核输入范围无效")
+	scopes := effectiveModerationInputScopes(p)
+	if len(moderationInputScopeSet(scopes)) == 0 {
+		return errors.New("至少选择一个审核输入范围")
+	}
+	for _, scope := range scopes {
+		if !moderationInputScopeAllowed(scope) {
+			return errors.New("审核输入范围无效")
+		}
 	}
 	if p.MaxInputRunes < 512 || p.MaxInputRunes > maxProtectedInputRunes || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
 		p.DeadlineMS < 500 || p.DeadlineMS > 60000 || p.CacheTTLSec < 1 || p.CacheTTLSec > 300 ||
@@ -144,6 +156,77 @@ func (p ContentModerationProtectionConfig) validate() error {
 		seen[r.ID] = true
 	}
 	return nil
+}
+
+var moderationInputScopeOrder = []string{
+	"current_user", "system", "user_history", "assistant_history", "tool_names", "tool_definitions", "tool_arguments", "tool_results",
+}
+
+func moderationInputScopeAllowed(scope string) bool {
+	for _, allowed := range moderationInputScopeOrder {
+		if scope == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func moderationInputScopeSet(scopes []string) map[string]bool {
+	selected := make(map[string]bool, len(scopes))
+	for _, scope := range scopes {
+		selected[scope] = true
+	}
+	return selected
+}
+
+func effectiveModerationInputScopes(p ContentModerationProtectionConfig) []string {
+	if p.InputScopes != nil {
+		return p.InputScopes
+	}
+	return legacyModerationInputScopes(p.InputScope)
+}
+
+func normalizeModerationInputScopes(scopes []string) []string {
+	selected := moderationInputScopeSet(scopes)
+	out := make([]string, 0, len(scopes))
+	for _, scope := range moderationInputScopeOrder {
+		if selected[scope] {
+			out = append(out, scope)
+		}
+	}
+	for _, scope := range scopes {
+		if !moderationInputScopeAllowed(scope) {
+			out = append(out, scope)
+		}
+	}
+	return out
+}
+
+func legacyModerationInputScopes(scope string) []string {
+	switch scope {
+	case "user_context":
+		return []string{"current_user", "system", "user_history"}
+	case "with_tools":
+		return []string{"current_user", "system", "user_history", "tool_results"}
+	case "current_user", "":
+		return []string{"current_user"}
+	default:
+		return []string{scope}
+	}
+}
+
+func legacyModerationInputScope(scopes []string) string {
+	selected := moderationInputScopeSet(scopes)
+	switch {
+	case len(selected) == 1 && selected["current_user"]:
+		return "current_user"
+	case len(selected) == 3 && selected["current_user"] && selected["system"] && selected["user_history"]:
+		return "user_context"
+	case len(selected) == 4 && selected["current_user"] && selected["system"] && selected["user_history"] && selected["tool_results"]:
+		return "with_tools"
+	default:
+		return "custom"
+	}
 }
 
 func protectedModerationEnabled(cfg *ContentModerationConfig) bool {
@@ -181,7 +264,7 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 
 func (s *ContentModerationService) buildProtectionFailureLog(input ContentModerationCheckInput, cfg *ContentModerationConfig, reason string) *ContentModerationLog {
 	log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, "", nil, nil, reason)
-	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, PolicyVersion: moderationProtectionVersion(cfg), FailureReason: reason, FailureDisposition: "allowed", InspectionComplete: false, FinalAssessment: "incomplete"}
+	log.EngineMeta = &ContentModerationEngineMeta{Engine: cfg.Engine, InputScope: cfg.Protection.InputScope, InputScopes: effectiveModerationInputScopes(cfg.Protection), PolicyVersion: moderationProtectionVersion(cfg), FailureReason: reason, FailureDisposition: "allowed", InspectionComplete: false, FinalAssessment: "incomplete"}
 	return log
 }
 
@@ -456,13 +539,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 	if !utf8.Valid(input.Body) || !gjson.ValidBytes(input.Body) {
 		return ContentModerationInput{}, 0, errors.New("invalid_input_json")
 	}
-	scopes := map[string]bool{"current_user": true}
-	if cfg.Protection.InputScope != "current_user" {
-		scopes["system"], scopes["user_history"] = true, true
-	}
-	if cfg.Protection.InputScope == "with_tools" {
-		scopes["tool_results"] = true
-	}
+	scopes := moderationInputScopeSet(effectiveModerationInputScopes(cfg.Protection))
 	media := &moderationMediaInspection{}
 	sources := collectLocalRuleSourcesForScopes(input.Protocol, input.Body, scopes, media)
 	if media.unsupported {
@@ -515,7 +592,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		root := gjson.ParseBytes(input.Body)
 		conversation = conversation || root.Get("messages").Exists() || root.Get("input").Exists() || root.Get("response.input").Exists() || root.Get("contents").Exists() || root.Get("traces").Exists()
 	}
-	if len(parts) == 0 && !conversation {
+	if len(parts) == 0 && !conversation && scopes["current_user"] {
 		text := extractContentModerationInput(input.Protocol, input.Body, false).Text
 		if cfg.Protection.DecodeBase64 {
 			var err error
@@ -840,6 +917,7 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 		}
 		result.EngineMeta.CacheHit = hit
 		result.EngineMeta.InputScope = cfg.Protection.InputScope
+		result.EngineMeta.InputScopes = append([]string(nil), effectiveModerationInputScopes(cfg.Protection)...)
 		result.EngineMeta.InputRunes = utf8.RuneCountInString(content.Text)
 		result.EngineMeta.PolicyVersion = moderationProtectionVersion(cfg)
 	}

@@ -1380,7 +1380,7 @@
           </div>
 
           <div v-if="inputDetailRow.engine_meta?.input_scope" class="rounded border p-3 text-xs dark:border-dark-700" data-test="audit-protection-metadata">
-            {{ t('admin.riskControl.protection.auditMeta', { scope: inputDetailRow.engine_meta.input_scope, chars: inputDetailRow.engine_meta.input_runes ?? 0, inspected: inputDetailRow.engine_meta.inspected_chunks ?? 0, total: inputDetailRow.engine_meta.total_chunks ?? 0, decoded: inputDetailRow.engine_meta.decoded_segments ?? 0, cached: String(inputDetailRow.engine_meta.cache_hit ?? false) }) }}
+            {{ t('admin.riskControl.protection.auditMeta', { scope: moderationScopeText(inputDetailRow.engine_meta.input_scopes, inputDetailRow.engine_meta.input_scope), chars: inputDetailRow.engine_meta.input_runes ?? 0, inspected: inputDetailRow.engine_meta.inspected_chunks ?? 0, total: inputDetailRow.engine_meta.total_chunks ?? 0, decoded: inputDetailRow.engine_meta.decoded_segments ?? 0, cached: String(inputDetailRow.engine_meta.cache_hit ?? false) }) }}
             <p class="mt-1 break-all">{{ inputDetailRow.engine_meta.policy_version }}</p>
 			<p v-if="inputDetailRow.engine_meta.failure_disposition" class="mt-1" data-test="audit-failure-disposition">
 			  {{ t(`admin.riskControl.protection.failure${inputDetailRow.engine_meta.failure_disposition === 'allowed' ? 'Allowed' : 'Blocked'}`) }} · {{ inputDetailRow.engine_meta.failure_reason }}
@@ -1502,7 +1502,7 @@ import type {
   UpdateContentModerationConfig,
 } from '@/api/admin/riskControl'
 import ModerationProtectionFields from '@/components/admin/ModerationProtectionFields.vue'
-import { defaultModerationProtection } from '@/api/admin/riskControl'
+import { defaultModerationProtection, normalizeModerationProtection } from '@/api/admin/riskControl'
 import type { AdminGroup, Proxy, SecurityPolicyKeyword, SelectOption } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
@@ -1561,6 +1561,20 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const { copied: detailCopied, copyToClipboard, resetCopied } = useClipboard()
 const defaultBlockMessage = () => t('admin.riskControl.defaultBlockMessage')
+const moderationScopeLabelKeys: Record<string, string> = {
+  current_user: 'current',
+  system: 'system',
+  user_history: 'userHistory',
+  assistant_history: 'assistantHistory',
+  tool_names: 'toolNames',
+  tool_definitions: 'toolDefinitions',
+  tool_arguments: 'toolArguments',
+  tool_results: 'toolResults',
+}
+function moderationScopeText(scopes?: string[], fallback?: string): string {
+  if (!scopes?.length) return fallback || ''
+  return scopes.map(scope => t(`admin.riskControl.protection.scopes.${moderationScopeLabelKeys[scope] || scope}`)).join(', ')
+}
 
 const loading = ref(true)
 const saving = ref(false)
@@ -2313,7 +2327,7 @@ function applyConfig(config: ContentModerationConfig) {
     api_key_text: '',
     clear_api_key: false,
   }))
-  configForm.protection = { ...defaultModerationProtection(), ...structuredClone(config.protection ?? {}) }
+  configForm.protection = normalizeModerationProtection(structuredClone(config.protection ?? {}))
   savedEngine.value = config.engine ?? 'openai'
   configForm.engine = savedEngine.value
   configForm.enabled = config.enabled

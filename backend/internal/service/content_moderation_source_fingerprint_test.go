@@ -93,7 +93,7 @@ func TestLocalRulesSourceFingerprintMediaContinuesSemanticAudit(t *testing.T) {
 				cfg := protectedTestConfig()
 				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
 				cfg.LocalRules = []LocalContentRule{textPairFixtureRule()}
-				cfg.Protection.InputScope = "current_user"
+				protectedTestSetScope(&cfg.Protection, "current_user")
 				cfg.Protection.FailurePolicy = failure
 				cfg.Protection.CacheEnabled = false
 				var calls atomic.Int32
@@ -125,7 +125,7 @@ func TestLocalRulesSourceFingerprintUnknownReferenceAuditsInspectableInput(t *te
 					cfg := protectedTestConfig()
 					cfg.KeywordBlockingMode = mode
 					cfg.LocalRules = []LocalContentRule{textPairFixtureRule()}
-					cfg.Protection.InputScope = "user_context"
+					protectedTestSetScope(&cfg.Protection, "user_context")
 					cfg.Protection.FailurePolicy = failure
 					cfg.Protection.CacheEnabled = false
 					cfg.SampleRate = 0 // Incomplete requests must bypass sampling and reach the auditor.
@@ -174,7 +174,7 @@ func TestModerationProtectionUnresolvedReferenceAuditsVisibleInput(t *testing.T)
 				cfg := protectedTestConfig()
 				cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordAndAPI
 				cfg.LocalRules = nil
-				cfg.Protection.InputScope = "user_context"
+				protectedTestSetScope(&cfg.Protection, "user_context")
 				cfg.Protection.FailurePolicy = failure
 				cfg.SampleRate = 0
 				var calls atomic.Int32
@@ -229,7 +229,7 @@ func TestLocalRulesSourceFingerprintInapplicableSideDoesNotInspectUnrelatedGate(
 	// Pair inapplicability does not erase uncertainty in the semantic audit's
 	// own selected scope. An unsupported document is still an incomplete audit.
 	cfg := protectedTestConfig()
-	cfg.Protection.InputScope = "current_user"
+	protectedTestSetScope(&cfg.Protection, "current_user")
 	input := protectedTestInput("")
 	input.Body = []byte(`{"system":"known system","messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","data":"AAAA"}}]}]}`)
 	_, _, err = protectedModerationInput(input, cfg)

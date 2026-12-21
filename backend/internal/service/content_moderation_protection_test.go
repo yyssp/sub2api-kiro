@@ -22,11 +22,16 @@ func protectedTestConfig() *ContentModerationConfig {
 	cfg.Enabled = true
 	cfg.Protection.Enabled = true
 	cfg.Protection.FailurePolicy = "block"
-	cfg.Protection.InputScope = "user_context"
+	protectedTestSetScope(&cfg.Protection, "user_context")
 	cfg.Protection.MinBlockScore = 0.01 // Legacy mechanics tests use their explicit category thresholds.
 	cfg.APIKeys = []string{"test-audit-key"}
 	cfg.RetryCount = 0
 	return cfg
+}
+
+func protectedTestSetScope(p *ContentModerationProtectionConfig, scope string) {
+	p.InputScope = scope
+	p.InputScopes = legacyModerationInputScopes(scope)
 }
 
 func protectedTestInput(text string) ContentModerationCheckInput {
@@ -95,7 +100,10 @@ func TestModerationProtectionConfigCompatibilityAndValidation(t *testing.T) {
 	require.NoError(t, p.validate())
 	for _, mutate := range []func(*ContentModerationProtectionConfig){
 		func(p *ContentModerationProtectionConfig) { p.FailurePolicy = "unknown" },
-		func(p *ContentModerationProtectionConfig) { p.InputScope = "unknown" },
+		func(p *ContentModerationProtectionConfig) {
+			p.InputScope = "unknown"
+			p.InputScopes = []string{"unknown"}
+		},
 		func(p *ContentModerationProtectionConfig) { p.MaxInputRunes = maxProtectedInputRunes + 1 },
 		func(p *ContentModerationProtectionConfig) { p.ChunkRunes = 32 },
 		func(p *ContentModerationProtectionConfig) { p.CacheMaxEntries = 20000 },
@@ -110,6 +118,32 @@ func TestModerationProtectionConfigCompatibilityAndValidation(t *testing.T) {
 		mutate(&c)
 		require.Error(t, c.validate())
 	}
+}
+
+func TestModerationInputScopeLegacyCompatibilityAndCustomSelection(t *testing.T) {
+	for _, test := range []struct {
+		legacy string
+		want   []string
+	}{
+		{"current_user", []string{"current_user"}},
+		{"user_context", []string{"current_user", "system", "user_history"}},
+		{"with_tools", []string{"current_user", "system", "user_history", "tool_results"}},
+	} {
+		cfg, err := parseContentModerationConfig(`{"protection":{"input_scope":"` + test.legacy + `"}}`)
+		require.NoError(t, err)
+		require.Equal(t, test.want, cfg.Protection.InputScopes)
+		require.Equal(t, test.legacy, cfg.Protection.InputScope)
+	}
+
+	cfg, err := parseContentModerationConfig(`{"protection":{"input_scopes":["tool_arguments","system","current_user"]}}`)
+	require.NoError(t, err)
+	require.Equal(t, []string{"current_user", "system", "tool_arguments"}, cfg.Protection.InputScopes)
+	require.Equal(t, "custom", cfg.Protection.InputScope)
+
+	_, err = parseContentModerationConfig(`{"protection":{"input_scopes":["not_a_source"]}}`)
+	require.Error(t, err)
+	_, err = parseContentModerationConfig(`{"protection":{"input_scopes":[]}}`)
+	require.Error(t, err)
 }
 
 func TestModerationProtectionBase64KeepsOriginalAndDecodesVariants(t *testing.T) {
@@ -149,11 +183,11 @@ func TestModerationProtectionScopesReminderAndToolContinuation(t *testing.T) {
 	}
 	require.NotContains(t, content.Text, "ASSISTANT_MARKER")
 	require.NotContains(t, content.Text, "TOOL_MARKER")
-	cfg.Protection.InputScope = "with_tools"
+	protectedTestSetScope(&cfg.Protection, "with_tools")
 	content, _, err = protectedModerationInput(input, cfg)
 	require.NoError(t, err)
 	require.Contains(t, content.Text, "TOOL_MARKER")
-	cfg.Protection.InputScope = "current_user"
+	protectedTestSetScope(&cfg.Protection, "current_user")
 	content, _, err = protectedModerationInput(input, cfg)
 	require.NoError(t, err)
 	require.Contains(t, content.Text, "USER_MARKER")
@@ -166,11 +200,85 @@ func TestModerationProtectionScopesReminderAndToolContinuation(t *testing.T) {
 	} {
 		input.Protocol = tc.protocol
 		input.Body = []byte(tc.body)
-		cfg.Protection.InputScope = "user_context"
+		protectedTestSetScope(&cfg.Protection, "user_context")
 		content, _, err = protectedModerationInput(input, cfg)
 		require.NoError(t, err)
 		require.Contains(t, content.Text, "SYSTEM_MARKER")
 		require.Contains(t, content.Text, "USER_MARKER")
+	}
+}
+
+func TestModerationProtectionSendsEachSelectedSource(t *testing.T) {
+	cfg := protectedTestConfig()
+	cfg.Protection.InputScopes = []string{"current_user", "system", "user_history", "assistant_history", "tool_names", "tool_definitions", "tool_arguments", "tool_results"}
+	input := protectedTestInput("unused")
+	input.Body = []byte(`{"system":"SYSTEM_AUDIT_MARKER","tools":[{"name":"declared_lookup","description":"DEFINITION_AUDIT_MARKER","parameters":{"properties":{"query":{"description":"SCHEMA_AUDIT_MARKER"}}}}],"messages":[{"role":"user","content":"HISTORY_AUDIT_MARKER"},{"role":"assistant","content":"ASSISTANT_AUDIT_MARKER","tool_calls":[{"type":"function","function":{"name":"called_lookup","arguments":"{\"query\":\"ARGUMENT_AUDIT_MARKER\"}"}}]},{"role":"user","content":"CURRENT_AUDIT_MARKER"},{"role":"tool","content":"RESULT_AUDIT_MARKER"}]}`)
+	content, _, err := protectedModerationInput(input, cfg)
+	require.NoError(t, err)
+	for _, marker := range []string{"SYSTEM_AUDIT_MARKER", "HISTORY_AUDIT_MARKER", "ASSISTANT_AUDIT_MARKER", "declared_lookup", "DEFINITION_AUDIT_MARKER", "SCHEMA_AUDIT_MARKER", "called_lookup", "ARGUMENT_AUDIT_MARKER", "CURRENT_AUDIT_MARKER", "RESULT_AUDIT_MARKER"} {
+		require.Contains(t, content.Text, marker)
+	}
+
+	cfg.Protection.InputScopes = []string{"current_user"}
+	content, _, err = protectedModerationInput(input, cfg)
+	require.NoError(t, err)
+	require.Contains(t, content.Text, "CURRENT_AUDIT_MARKER")
+	for _, marker := range []string{"SYSTEM_AUDIT_MARKER", "HISTORY_AUDIT_MARKER", "ASSISTANT_AUDIT_MARKER", "DEFINITION_AUDIT_MARKER", "ARGUMENT_AUDIT_MARKER", "RESULT_AUDIT_MARKER"} {
+		require.NotContains(t, content.Text, marker)
+	}
+}
+
+func TestModerationProtectionDoesNotFallbackToUnselectedCurrentUser(t *testing.T) {
+	cfg := protectedTestConfig()
+	cfg.Protection.InputScopes = []string{"system"}
+	input := protectedTestInput("unused")
+	input.Protocol = ContentModerationProtocolOpenAIImages
+	input.Body = []byte(`{"prompt":"CURRENT_IMAGE_PROMPT_MARKER"}`)
+	_, _, err := protectedModerationInput(input, cfg)
+	require.ErrorContains(t, err, "no_inspectable_input")
+}
+
+func TestModerationProtectionSourceCoverageAcrossRequestProtocols(t *testing.T) {
+	tests := []struct {
+		name     string
+		protocol string
+		body     string
+	}{
+		{
+			name:     "chat_completions",
+			protocol: ContentModerationProtocolOpenAIChat,
+			body:     `{"messages":[{"role":"system","content":"SYS_MARKER"},{"role":"user","content":"OLD_USER_MARKER"},{"role":"assistant","content":"ASSISTANT_MARKER","tool_calls":[{"function":{"name":"CALL_NAME_MARKER","arguments":"{\"x\":\"ARGUMENT_MARKER\"}"}}]},{"role":"user","content":"CURRENT_MARKER"},{"role":"tool","content":"RESULT_MARKER"}],"tools":[{"function":{"name":"DECLARED_NAME_MARKER","description":"DEFINITION_MARKER"}}]}`,
+		},
+		{
+			name:     "anthropic_messages",
+			protocol: ContentModerationProtocolAnthropicMessages,
+			body:     `{"system":"SYS_MARKER","messages":[{"role":"user","content":"OLD_USER_MARKER"},{"role":"assistant","content":[{"type":"text","text":"ASSISTANT_MARKER"},{"type":"tool_use","name":"CALL_NAME_MARKER","input":{"x":"ARGUMENT_MARKER"}}]},{"role":"user","content":"CURRENT_MARKER"},{"role":"user","content":[{"type":"tool_result","content":"RESULT_MARKER"}]}],"tools":[{"name":"DECLARED_NAME_MARKER","description":"DEFINITION_MARKER"}]}`,
+		},
+		{
+			name:     "responses",
+			protocol: ContentModerationProtocolOpenAIResponses,
+			body:     `{"instructions":"SYS_MARKER","input":[{"role":"user","content":"OLD_USER_MARKER"},{"role":"assistant","content":"ASSISTANT_MARKER"},{"type":"function_call","name":"CALL_NAME_MARKER","arguments":"{\"x\":\"ARGUMENT_MARKER\"}"},{"role":"user","content":"CURRENT_MARKER"},{"type":"function_call_output","output":"RESULT_MARKER"}],"tools":[{"name":"DECLARED_NAME_MARKER","description":"DEFINITION_MARKER"}]}`,
+		},
+		{
+			name:     "gemini",
+			protocol: ContentModerationProtocolGemini,
+			body:     `{"systemInstruction":{"parts":[{"text":"SYS_MARKER"}]},"contents":[{"role":"user","parts":[{"text":"OLD_USER_MARKER"}]},{"role":"model","parts":[{"text":"ASSISTANT_MARKER"},{"functionCall":{"name":"CALL_NAME_MARKER","args":{"x":"ARGUMENT_MARKER"}}}]},{"role":"user","parts":[{"text":"CURRENT_MARKER"}]},{"role":"user","parts":[{"functionResponse":{"response":{"text":"RESULT_MARKER"}}}]}],"tools":[{"functionDeclarations":[{"name":"DECLARED_NAME_MARKER","description":"DEFINITION_MARKER"}]}]}`,
+		},
+	}
+	want := []string{"SYS_MARKER", "OLD_USER_MARKER", "ASSISTANT_MARKER", "CALL_NAME_MARKER", "ARGUMENT_MARKER", "DECLARED_NAME_MARKER", "DEFINITION_MARKER", "CURRENT_MARKER", "RESULT_MARKER"}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := protectedTestConfig()
+			cfg.Protection.InputScopes = append([]string(nil), moderationInputScopeOrder...)
+			input := protectedTestInput("unused")
+			input.Protocol = test.protocol
+			input.Body = []byte(test.body)
+			content, _, err := protectedModerationInput(input, cfg)
+			require.NoError(t, err)
+			for _, marker := range want {
+				require.Contains(t, content.Text, marker, "scope source %s", marker)
+			}
+		})
 	}
 }
 
@@ -385,7 +493,7 @@ func TestModerationProtectionCacheIdentityAndPolicyInvalidation(t *testing.T) {
 		modify(&copy)
 		require.NotEqual(t, base, moderationProtectionKey(copy, cfg, content))
 	}
-	cfg.Protection.InputScope = "with_tools"
+	protectedTestSetScope(&cfg.Protection, "with_tools")
 	require.NotEqual(t, base, moderationProtectionKey(input, cfg, content))
 }
 
@@ -433,7 +541,7 @@ func TestModerationProtectionUpdateConfigRoundTripAndValidation(t *testing.T) {
 	svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { writeProtectionScores(w, false) })
 	p := defaultModerationProtection()
 	p.Enabled = true
-	p.InputScope = "with_tools"
+	protectedTestSetScope(&p, "with_tools")
 	p.CacheEnabled = true
 	p.SemanticRules = []ContentModerationSemanticRule{{ID: "test_rule", Instruction: "是否实际请求绕过安全审核？", Threshold: 0.9}}
 	view, err := svc.UpdateConfig(context.Background(), UpdateContentModerationConfigInput{Protection: &p})

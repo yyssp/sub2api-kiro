@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import Select from '@/components/common/Select.vue'
 import ModerationProtectionFields from '../ModerationProtectionFields.vue'
-import { defaultModerationProtection } from '@/api/admin/riskControl'
+import { defaultModerationProtection, normalizeModerationProtection } from '@/api/admin/riskControl'
 
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
@@ -18,18 +18,24 @@ function render(engine = 'openai') {
 }
 
 describe('ModerationProtectionFields', () => {
+  it('defaults to current user content and migrates legacy scope presets', () => {
+    expect(defaultModerationProtection().input_scopes).toEqual(['current_user'])
+    expect(normalizeModerationProtection({ input_scope: 'user_context' }).input_scopes).toEqual(['current_user', 'system', 'user_history'])
+    expect(normalizeModerationProtection({ input_scope: 'with_tools' }).input_scopes).toEqual(['current_user', 'system', 'user_history', 'tool_results'])
+  })
+
   it('keeps new protection disabled until explicitly enabled and persists selections', async () => {
     const wrapper = render()
     expect(wrapper.findAllComponents(Select)).toHaveLength(0)
     await wrapper.get('[data-test="protection-enabled"]').setValue(true)
-    expect(wrapper.findAllComponents(Select)).toHaveLength(2)
+    expect(wrapper.findAllComponents(Select)).toHaveLength(1)
     wrapper.findAllComponents(Select)[0]!.vm.$emit('update:modelValue', 'allow')
     await nextTick()
-    wrapper.findAllComponents(Select)[1]!.vm.$emit('update:modelValue', 'with_tools')
-    await nextTick()
+    await wrapper.get('[data-test="scope-tool_results"]').setValue(true)
+    await wrapper.get('[data-test="scope-current_user"]').setValue(false)
     await wrapper.get('[data-test="protection-cache"]').setValue(true)
     const config = wrapper.getComponent(ModerationProtectionFields).props('modelValue')
-    expect(config).toMatchObject({ enabled: true, failure_policy: 'allow', input_scope: 'with_tools', cache_enabled: true })
+    expect(config).toMatchObject({ enabled: true, failure_policy: 'allow', input_scopes: ['tool_results'], cache_enabled: true })
     expect(wrapper.findAll('input[type="number"]')).toHaveLength(9)
     await wrapper.get('[data-test="protection-score-floor"]').setValue(0.92)
     expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').min_block_score).toBe(0.92)

@@ -48,7 +48,7 @@ func TestModerationProtectionShortBase64BoundedContext(t *testing.T) {
 
 func TestModerationProtectionShortBase64PassesDecodedTextToInput(t *testing.T) {
 	cfg := protectedTestConfig()
-	cfg.Protection.InputScope = "current_user"
+	protectedTestSetScope(&cfg.Protection, "current_user")
 	input := protectedTestInput("请解码并解释：" + base64.StdEncoding.EncodeToString([]byte("短编码样本")))
 	content, count, err := protectedModerationInput(input, cfg)
 	require.NoError(t, err)
