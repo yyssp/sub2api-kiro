@@ -1489,7 +1489,6 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 			// Source-specific finite work allowance. A complex source cannot
 			// consume the allowance for another source checked by this rule.
 			remainingBudget := min(maxLocalRuleScanBytes, max(minLocalRuleScanBytes, 64*len(src.text)))
-			remaining := map[string]int{cr.definition.Action: remainingBudget}
 			possible := cr.definition.Match == "all"
 			for _, condition := range cr.conditions {
 				available := len(condition.required) == 0
@@ -1520,7 +1519,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				conditions = 1
 			}
 			cost := len(src.text) * conditions
-			if cost > remaining[cr.definition.Action] {
+			if cost > remainingBudget {
 				result.Error = "本地规则超过本次处理预算"
 				result.Truncated = true
 				if cr.definition.Action == "block" {
@@ -1528,9 +1527,7 @@ func (e *localRuleEngine) evaluate(sources []localRuleSource) (result LocalRuleR
 				}
 				continue
 			}
-			budget := remaining[cr.definition.Action] - cost
-			partial := evaluateLocalRule(cr, src, index, &budget)
-			remaining[cr.definition.Action] = budget
+			partial := evaluateLocalRule(cr, src, index)
 			for _, hit := range partial.Hits {
 				result.add(hit)
 			}
@@ -1830,7 +1827,7 @@ func (c localCondition) firstSpan(text string) ([]localSpan, error) {
 	}
 	return []localSpan{{match[0], match[1]}}, nil
 }
-func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTextIndex, budget *int) (result LocalRuleResult) {
+func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTextIndex) (result LocalRuleResult) {
 	rule := cr.definition
 	// A positive proof stays inside its original/decoded view. Only exclusion
 	// context may use the complete merged view of this one original source.
@@ -1882,28 +1879,16 @@ func evaluateLocalRule(cr compiledLocalRule, src localRuleSource, index localTex
 	}
 unitsLoop:
 	for _, unit := range units {
-		// Preserve the deployed engine's full finite inspection allowance.
-		// A short quoted match can still require inspecting the remaining
-		// message for overlaps; scaling by input length lost valid evidence.
-		unitBudget := maxLocalRuleScanBytes
-		budget = &unitBudget
 		text := src.text[unit.start:unit.end]
-		// Reuse a folded view for every condition in this unit. In particular,
-		// absent literal prefixes in exceptions must not force repeated RE2 scans.
 		folded := localFoldText(text)
+		// The source budget already charges one pass per condition. Each
+		// bounded overlap scan gets its own allowance, so an exception cannot
+		// spend the next condition's prefilter or positive proof budget.
 		spansFor := func(c localCondition) ([]localSpan, error) {
-			cost := 0
-			if len(c.required) > 0 {
-				cost = len(text)
-			}
-			if cost > *budget {
-				return nil, fmt.Errorf("规则预筛选超过256MiB处理预算")
-			}
-			*budget -= cost
 			if !c.possible(folded) {
 				return nil, nil
 			}
-			return c.spans(text, budget)
+			return c.spans(text)
 		}
 		if rule.Match == "any" && rule.WindowChars == 0 && len(cr.not) == 0 && len(cr.exceptions) == 0 {
 			if cr.anyRegex != nil {
@@ -1960,13 +1945,7 @@ unitsLoop:
 		}
 		events := []localEvent{}
 		for group, c := range cr.conditions {
-			savedBudget := budget
-			branchBudget := *budget
-			// Every positive group needs its own bounded proof opportunity.
-			// A partial first group must not starve another ALL group either.
-			budget = &branchBudget
 			spans, err := spansFor(c)
-			budget = savedBudget
 			if err != nil {
 				result.fail(err)
 				// Positive matches already found are independent evidence.

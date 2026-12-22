@@ -434,7 +434,7 @@
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.timeoutMs') }}</label>
-                <input v-model.number="configForm.timeout_ms" type="number" min="500" max="30000" class="input" />
+                <input v-model.number="configForm.timeout_ms" type="number" min="500" class="input" />
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.retryCount') }}</label>
@@ -842,7 +842,7 @@
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.timeoutMs') }}</label>
-                  <input v-model.number="channel.timeout_ms" type="number" min="100" max="30000" class="input" :disabled="channel.id === 'openai' || channel.id === 'typesafe'" />
+                  <input v-model.number="channel.timeout_ms" type="number" min="100" class="input" :disabled="channel.id === 'openai' || channel.id === 'typesafe'" />
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.channelMaxConcurrency') }}</label>
@@ -974,11 +974,11 @@
           <div v-else-if="activeSettingsTab === 'runtime'" class="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div>
               <label class="input-label">{{ t('admin.riskControl.workerCount') }}</label>
-              <input v-model.number="configForm.worker_count" type="number" min="1" max="32" class="input" />
+              <input v-model.number="configForm.worker_count" type="number" min="1" class="input" />
             </div>
             <div>
               <label class="input-label">{{ t('admin.riskControl.queueSize') }}</label>
-              <input v-model.number="configForm.queue_size" type="number" min="100" max="100000" class="input" />
+              <input v-model.number="configForm.queue_size" type="number" min="100" class="input" />
             </div>
             <div class="flex items-center justify-between rounded-lg border border-gray-100 p-4 dark:border-dark-700 lg:col-span-2">
               <div>

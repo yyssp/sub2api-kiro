@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -106,6 +107,7 @@ func TestModerationReliabilityPreserveBlock(t *testing.T) {
 		require.False(t, meta.InspectionComplete)
 		require.Equal(t, 1, meta.InspectedChunks)
 		require.Equal(t, 2, meta.TotalChunks)
+		require.Equal(t, 2, meta.FailureChunkIndex)
 	})
 }
 
@@ -189,6 +191,10 @@ func TestModerationReliabilityAliyunChunksInputBeyondLocalRuleSize(t *testing.T)
 	}
 	cfg.Protection.MaxInputRunes = len([]rune(text)) + 128
 	cfg.moderationRoutes[0].config.Protection.MaxInputRunes = cfg.Protection.MaxInputRunes
+	// Serial chunk delivery keeps Aliyun requests within the shared provider
+	// limiter. This fixture intentionally audits more than the local scan budget,
+	// so give its complete set of mocked chunks enough time to finish.
+	cfg.Protection.DeadlineMS = 10000
 	result, err := svc.callProtectedModeration(t.Context(), protectedTestInput(text), cfg, content, true)
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -201,7 +207,7 @@ func TestModerationReliabilityAliyunChunksInputBeyondLocalRuleSize(t *testing.T)
 	}
 }
 
-func TestModerationReliabilityAliyunChunkConcurrencyUsesConfiguration(t *testing.T) {
+func TestModerationReliabilityAliyunRequestConcurrencyUsesConfiguration(t *testing.T) {
 	var active, maximum atomic.Int32
 	svc, cfg := moderationReliabilityService(t, func(req *http.Request) (*http.Response, error) {
 		current := active.Add(1)
@@ -214,13 +220,35 @@ func TestModerationReliabilityAliyunChunkConcurrencyUsesConfiguration(t *testing
 		time.Sleep(10 * time.Millisecond)
 		return moderationTestSuggestion("pass")
 	})
+	cfg.Routing = nil
+	cfg.Engine = ContentModerationEngineAliyun
+	cfg.BaseURL = "https://green-cip.cn-beijing.aliyuncs.com"
+	cfg.Model = "query_security_check_cb"
+	cfg.APIKeys = []string{"TestAccess123:TestSecret123"}
 	cfg.Protection.MaxConcurrency = 4
-	cfg.moderationRoutes[0].config.Protection.MaxConcurrency = 4
-	content, _, err := protectedModerationInput(protectedTestInput(strings.Repeat("long input ", 3000)), cfg)
+	cfg.Protection.DeadlineMS, cfg.Protection.QueueWaitMS = 2000, 500
+	cfg.Protection.CacheEnabled = false
+	input := protectedTestInput(strings.Repeat("long input ", 3000))
+	content, _, err := protectedModerationInput(input, cfg)
 	require.NoError(t, err)
-	result, err := svc.callProtectedModeration(context.Background(), protectedTestInput("long input"), cfg, content, true)
-	require.NoError(t, err)
-	require.True(t, result.EngineMeta.InspectionComplete)
+	var wg sync.WaitGroup
+	errors := make(chan error, 4)
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			result, err := svc.callProtectedModeration(context.Background(), input, cfg, content, true)
+			if err == nil && (result == nil || !result.EngineMeta.InspectionComplete) {
+				err = fmt.Errorf("Aliyun moderation did not finish all chunks")
+			}
+			errors <- err
+		}()
+	}
+	wg.Wait()
+	close(errors)
+	for err := range errors {
+		require.NoError(t, err)
+	}
 	require.Greater(t, maximum.Load(), int32(1))
 	require.LessOrEqual(t, maximum.Load(), int32(4))
 }
@@ -230,4 +258,25 @@ func mustModerationChunks(t *testing.T, text string, size int) []string {
 	chunks, err := moderationChunks(text, size)
 	require.NoError(t, err)
 	return chunks
+}
+
+func TestModerationReliabilityUnavailableRoutePersistsDiagnosis(t *testing.T) {
+	svc, cfg := moderationReliabilityService(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("text-only route cannot handle an image")
+		return nil, nil
+	})
+	cfg.Protection.FailurePolicy = "block"
+	input := protectedTestInput("sample")
+	decision := svc.checkSync(t.Context(), input, cfg, ContentModerationInput{Images: []string{"https://example.com/test.png"}}, "", nil, true)
+	require.True(t, decision.Blocked)
+	require.False(t, decision.Flagged)
+	require.Len(t, svc.asyncQueueOf(), 1)
+	meta := (<-svc.asyncQueueOf()).log.EngineMeta
+	require.Equal(t, "routing", meta.Engine)
+	require.Equal(t, "no_available_audit_channel", meta.FailureReason)
+	require.Contains(t, meta.FailureDetail, "compatible=0")
+	require.Contains(t, meta.FailureDetail, "images=1")
+	svcRoute := cfg.moderationRoutes[0]
+	svcRoute.state.cooldownUntil.Store(time.Now().Add(time.Minute).UnixNano())
+	require.Contains(t, moderationRouteUnavailableDetail(svc, cfg.moderationRoutes, nil), "cooldown=1")
 }

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -322,7 +323,16 @@ func (c *localRuleSourceCollector) userScope(index, current int) string {
 // inherit the smaller regex budget when collecting text for a remote audit.
 func (c *localRuleSourceCollector) textByteLimit() int {
 	if c.media != nil {
-		return maxModerationRequestBytes + 8*1024*1024
+		// Allow the configured number of full-width runes without an
+		// independent byte ceiling. Saturate instead of overflowing.
+		limit := c.media.maxInputRunes
+		if limit <= 0 {
+			limit = defaultModerationInputRunes
+		}
+		if limit > math.MaxInt/utf8.UTFMax {
+			return math.MaxInt
+		}
+		return limit * utf8.UTFMax
 	}
 	return maxLocalRuleTextBytes
 }

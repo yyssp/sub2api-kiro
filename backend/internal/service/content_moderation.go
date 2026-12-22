@@ -66,14 +66,11 @@ const (
 	defaultContentModerationBaseURL   = "https://api.openai.com"
 	defaultContentModerationModel     = "omni-moderation-latest"
 	defaultContentModerationTimeoutMS = 3000
-	maxContentModerationTimeoutMS     = 30000
 	maxModerationInputRunes           = defaultModerationInputRunes
 	maxModerationExcerptRunes         = 240
 
 	defaultContentModerationWorkerCount          = 4
-	maxContentModerationWorkerCount              = 32
 	defaultContentModerationQueueSize            = 32768
-	maxContentModerationQueueSize                = 100000
 	defaultContentModerationBanThreshold         = 10
 	defaultContentModerationViolationWindowHours = 720
 	defaultContentModerationBlockHTTPStatus      = http.StatusForbidden
@@ -675,6 +672,7 @@ type ContentModerationService struct {
 	emailService             *EmailService
 	httpClient               *http.Client
 	moderationProxyCache     sync.Map
+	workerPoolEnabled        bool
 	asyncQueueMu             sync.RWMutex
 	asyncQueue               chan contentModerationTask
 	asyncWake                chan struct{}
@@ -763,18 +761,43 @@ func NewContentModerationService(
 		authCacheInvalidator: authCacheInvalidator,
 		emailService:         emailService,
 		httpClient:           servertiming.InstrumentClient(nil),
-		workerCount:          maxContentModerationWorkerCount,
+		workerPoolEnabled:    settingRepo != nil && repo != nil,
 		asyncQueueLazy:       true,
 		asyncWake:            make(chan struct{}),
 		keyHealth:            make(map[string]*contentModerationKeyHealth),
 	}
 	if settingRepo != nil && repo != nil {
-		for i := 0; i < svc.workerCount; i++ {
-			go svc.worker(i)
-		}
 		go svc.cleanupWorker()
 	}
 	return svc
+}
+
+// Only start workers for pending work. A large saved limit must not allocate
+// an idle pool. The queue lock serializes starts and exits with new enqueues.
+func (s *ContentModerationService) startModerationWorkersLocked(target int) {
+	if !s.workerPoolEnabled {
+		return
+	}
+	for s.workerCount < target {
+		s.workerCount++
+		go s.worker(s.workerCount)
+	}
+}
+
+func (s *ContentModerationService) resizeModerationWorkers(limit int) {
+	s.asyncQueueMu.Lock()
+	defer s.asyncQueueMu.Unlock()
+	s.startModerationWorkersLocked(min(limit, len(s.asyncQueue)+int(s.asyncActive.Load())))
+}
+
+func (s *ContentModerationService) retireModerationWorker(limit int) bool {
+	s.asyncQueueMu.Lock()
+	defer s.asyncQueueMu.Unlock()
+	if len(s.asyncQueue) > 0 && (limit <= 0 || s.workerCount <= limit) {
+		return false
+	}
+	s.workerCount--
+	return true
 }
 
 func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModerationConfigView, error) {
@@ -1708,9 +1731,6 @@ func queueDropThreshold(cfg *ContentModerationConfig) int {
 	if cfg != nil && cfg.QueueSize > 0 {
 		threshold = cfg.QueueSize
 	}
-	if threshold > maxContentModerationQueueSize {
-		threshold = maxContentModerationQueueSize
-	}
 	if threshold < 1 {
 		threshold = 1
 	}
@@ -1802,6 +1822,11 @@ func (s *ContentModerationService) enqueueTask(cfg *ContentModerationConfig, tas
 	}
 	select {
 	case s.asyncQueue <- task:
+		limit := defaultContentModerationWorkerCount
+		if cfg != nil && cfg.WorkerCount > 0 {
+			limit = cfg.WorkerCount
+		}
+		s.startModerationWorkersLocked(min(limit, s.workerCount+1))
 		return true, threshold
 	default:
 		return false, threshold
@@ -1854,19 +1879,34 @@ func (s *ContentModerationService) enqueueRecord(input ContentModerationCheckInp
 
 func (s *ContentModerationService) worker(id int) {
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), maxContentModerationTimeoutMS*time.Millisecond+10*time.Second)
-		runtimeSnapshot, err := s.loadRuntimeSnapshot(ctx)
-		if err != nil || runtimeSnapshot == nil || runtimeSnapshot.config == nil || id >= runtimeSnapshot.config.WorkerCount {
-			cancel()
+		if s.retireModerationWorker(0) {
+			return
+		}
+		refreshCtx, finishRefresh := context.WithTimeout(context.Background(), contentModerationRuntimeRefreshTimeout)
+		runtimeSnapshot, err := s.loadRuntimeSnapshot(refreshCtx)
+		finishRefresh()
+		if err != nil || runtimeSnapshot == nil || runtimeSnapshot.config == nil {
 			time.Sleep(time.Second)
 			continue
 		}
 		cfg := runtimeSnapshot.config
-		task, ok := s.dequeueAsyncTask(ctx, time.Second)
+		if s.retireModerationWorker(cfg.WorkerCount) {
+			return
+		}
+		task, ok := s.dequeueAsyncTask(context.Background(), time.Second)
 		if !ok {
-			cancel()
 			continue
 		}
+		// Start the configured deadline after dequeue, independently of the
+		// snapshot refresh and queue wait. Retain a timeout on database writes.
+		deadlineMS := cfg.Protection.DeadlineMS
+		if task.config != nil {
+			deadlineMS = task.config.Protection.DeadlineMS
+		}
+		if deadlineMS <= 0 {
+			deadlineMS = defaultModerationProtection().DeadlineMS
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(deadlineMS)*time.Millisecond)
 		func() {
 			defer cancel()
 			defer func() {
@@ -2115,7 +2155,7 @@ func (s *ContentModerationService) GetStatus(ctx context.Context) (*ContentModer
 		RiskControlEnabled:           riskEnabled,
 		Mode:                         cfg.Mode,
 		WorkerCount:                  cfg.WorkerCount,
-		MaxWorkers:                   maxContentModerationWorkerCount,
+		MaxWorkers:                   cfg.WorkerCount,
 		ActiveWorkers:                active,
 		IdleWorkers:                  cfg.WorkerCount - active,
 		QueueSize:                    cfg.QueueSize,
@@ -2308,6 +2348,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 			loadedAt:           time.Now(),
 		}
 		s.runtimeSnapshot.Store(snapshot)
+		s.resizeModerationWorkers(snapshot.config.WorkerCount)
 		s.runtimeRefreshRetryAt.Store(0)
 		return snapshot, nil
 	}
@@ -2327,6 +2368,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 		loadedAt:           time.Now(),
 	}
 	s.runtimeSnapshot.Store(snapshot)
+	s.resizeModerationWorkers(snapshot.config.WorkerCount)
 	s.runtimeRefreshRetryAt.Store(0)
 	return snapshot, nil
 }
@@ -2365,6 +2407,7 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 		configDigest:       configDigest,
 		loadedAt:           time.Now(),
 	})
+	s.resizeModerationWorkers(config.WorkerCount)
 }
 
 func (s *contentModerationRuntimeSnapshot) scanBlockedKeyword(text string, decodeState ...localKeywordDecodeState) (string, bool, error) {
@@ -3103,9 +3146,6 @@ func (cfg *ContentModerationConfig) normalize() {
 	if cfg.TimeoutMS <= 0 {
 		cfg.TimeoutMS = defaultContentModerationTimeoutMS
 	}
-	if cfg.TimeoutMS > maxContentModerationTimeoutMS {
-		cfg.TimeoutMS = maxContentModerationTimeoutMS
-	}
 	if cfg.SampleRate < 0 {
 		cfg.SampleRate = 0
 	}
@@ -3115,14 +3155,8 @@ func (cfg *ContentModerationConfig) normalize() {
 	if cfg.WorkerCount <= 0 {
 		cfg.WorkerCount = defaultContentModerationWorkerCount
 	}
-	if cfg.WorkerCount > maxContentModerationWorkerCount {
-		cfg.WorkerCount = maxContentModerationWorkerCount
-	}
 	if cfg.QueueSize <= 0 {
 		cfg.QueueSize = defaultContentModerationQueueSize
-	}
-	if cfg.QueueSize > maxContentModerationQueueSize {
-		cfg.QueueSize = maxContentModerationQueueSize
 	}
 	if strings.TrimSpace(cfg.BlockMessage) == "" {
 		cfg.BlockMessage = defaultContentModerationBlockMessage

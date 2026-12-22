@@ -543,3 +543,22 @@ func TestLocalRulesAuditRequiredLiteralFilterNeverRemovesRegexMatch(t *testing.T
 		}
 	}
 }
+
+func TestLocalRulesCompletedExceptionDoesNotStarveNextCondition(t *testing.T) {
+	// Each regex produces a bounded number of overlapping matches. Together
+	// they exhaust a shared overlap budget even though both scans finish alone.
+	text := strings.Repeat("a", 180) + "Z" + strings.Repeat(" ", 1024*1024) + "TAIL"
+	rule := LocalContentRule{
+		ID: "budget", Name: "budget", Action: "block", Scopes: []string{"current_user"}, Match: "all", Unit: "message",
+		Conditions: []LocalTextCondition{{Type: "contains", Value: "TAIL"}},
+		Exceptions: []LocalTextCondition{{Type: "regex", Value: "a.*Z"}, {Type: "regex", Value: "aa.*Z"}},
+		Not:        []LocalTextCondition{{Type: "contains", Value: "absent"}},
+	}
+	result := localPreview(t, []LocalContentRule{rule}, text)
+	require.Empty(t, result.Error)
+	require.True(t, result.Blocked)
+	rule.Exceptions = append(rule.Exceptions, LocalTextCondition{Type: "contains", Value: "TAIL"})
+	result = localPreview(t, []LocalContentRule{rule}, text)
+	require.Empty(t, result.Error)
+	require.False(t, result.Blocked)
+}

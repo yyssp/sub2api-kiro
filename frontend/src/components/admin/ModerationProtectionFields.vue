@@ -61,7 +61,7 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
       <p class="text-xs text-gray-500">{{ label('stopHint') }}</p>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.decode_base64" @change="patch('decode_base64', ($event.target as HTMLInputElement).checked)" />{{ label('decode') }}</label>
       <div class="grid gap-4 md:grid-cols-3">
-        <label>{{ label('max') }}<input class="input mt-1" type="number" min="512" max="16777216" :value="modelValue.max_input_runes" @input="number('max_input_runes', $event)" /></label>
+        <label>{{ label('max') }}<input class="input mt-1" type="number" min="512" data-test="protection-max-input" :value="modelValue.max_input_runes" @input="number('max_input_runes', $event)" /></label>
         <label>{{ label('chunk') }}<input class="input mt-1" type="number" min="512" max="12000" :value="modelValue.chunk_runes" @input="number('chunk_runes', $event)" /></label>
         <label>{{ label('deadline') }}<input class="input mt-1" type="number" min="500" :value="modelValue.deadline_ms" @input="number('deadline_ms', $event)" /></label>
       </div>
@@ -69,7 +69,7 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
 	  <p class="text-xs text-gray-500">{{ label('capacityHint') }}</p>
 	  <div class="grid gap-4 md:grid-cols-3">
 	    <label>{{ label('rpm') }}<input class="input mt-1" data-test="protection-rpm" type="number" min="0" max="60000" :value="modelValue.requests_per_minute" @input="number('requests_per_minute', $event)" /></label>
-	    <label>{{ label('concurrency') }}<input class="input mt-1" type="number" min="0" :value="modelValue.max_concurrency" @input="number('max_concurrency', $event)" /></label>
+	    <label>{{ label('concurrency') }}<input class="input mt-1" type="number" min="0" data-test="protection-concurrency" :value="modelValue.max_concurrency" @input="number('max_concurrency', $event)" /></label>
     <label>{{ label('queueWait') }}<input class="input mt-1" type="number" min="1" :value="modelValue.queue_wait_ms" @input="number('queue_wait_ms', $event)" /></label>
 	  </div>
       <div v-if="modelValue.cache_enabled" class="grid gap-4 md:grid-cols-2">

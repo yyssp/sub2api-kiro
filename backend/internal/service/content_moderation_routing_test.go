@@ -413,6 +413,7 @@ func TestContentModerationRoutingAllowsMoreThanSixteenChannelsAndLargeLimits(t *
 	channels := make([]UpdateContentModerationChannelInput, 24)
 	for index := range channels {
 		channels[index] = UpdateContentModerationChannelInput{
+			TimeoutMS: 90000,
 			ContentModerationChannelSettings: ContentModerationChannelSettings{
 				ID: fmt.Sprintf("channel-%02d", index), Name: fmt.Sprintf("Channel %02d", index),
 				Engine: ContentModerationEngineOpenAI, Enabled: true, Priority: 1, Weight: 1,
@@ -424,4 +425,8 @@ func TestContentModerationRoutingAllowsMoreThanSixteenChannelsAndLargeLimits(t *
 	require.Len(t, cfg.Routing.Channels, len(channels))
 	runtime := cfg.moderationRuntimeConfig(nil)
 	require.Len(t, runtime.moderationRoutes, len(channels))
+	for _, route := range runtime.moderationRoutes {
+		require.Equal(t, 90000, route.config.TimeoutMS)
+		require.Equal(t, int64(200001), route.MaxConcurrency)
+	}
 }

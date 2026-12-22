@@ -110,7 +110,7 @@ func TestRealtimeModerationEmptyScopeDoesNotBypassInspectionFaults(t *testing.T)
 	require.NoError(t, err)
 	for _, test := range []struct{ name, scope, body, fault string }{
 		{"json", "current_user", `{"instructions":`, "invalid_input_json"},
-		{"request_limit", "current_user", strings.Repeat(" ", 16*1024*1024+1), "request_inspection_limit"},
+		{"input_limit", "current_user", `{"input":"` + strings.Repeat("x", 1024) + `"}`, "input_inspection_limit"},
 		{"source_limit", "current_user", string(largeSource), "source_extraction_limit"},
 		{"unsupported_media", "current_user", `{"input":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}`, "unsupported_media_input"},
 		{"unresolved", "current_user", `{"input":[{"type":"item_reference","id":"opaque"}]}`, "unresolved_item_reference"},
@@ -119,6 +119,9 @@ func TestRealtimeModerationEmptyScopeDoesNotBypassInspectionFaults(t *testing.T)
 		t.Run(test.name, func(t *testing.T) {
 			cfg := protectedTestConfig()
 			protectedTestSetScope(&cfg.Protection, test.scope)
+			if test.name == "input_limit" {
+				cfg.Protection.MaxInputRunes = 512
+			}
 			input := realtimeScopeTestInput(test.body)
 			_, _, inspectErr := protectedModerationInput(input, cfg)
 			require.ErrorContains(t, inspectErr, test.fault)

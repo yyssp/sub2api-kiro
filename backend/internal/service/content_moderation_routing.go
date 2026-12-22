@@ -183,8 +183,8 @@ func (s *ContentModerationService) updateModerationRouting(ctx context.Context, 
 			if item.TimeoutMS == 0 {
 				item.TimeoutMS = profile.TimeoutMS
 			}
-			if item.TimeoutMS < 1 || item.TimeoutMS > maxContentModerationTimeoutMS {
-				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_TIMEOUT", "审核渠道超时须在 1–30000 毫秒之间")
+			if item.TimeoutMS < 1 {
+				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_TIMEOUT", "审核渠道超时须为正数毫秒")
 			}
 			profile.TimeoutMS = item.TimeoutMS
 			if item.ProxyID != nil && *item.ProxyID > 0 {
@@ -482,7 +482,11 @@ func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *Con
 		return result, ctx.Err()
 	}
 	if errors.Is(lastErr, errNoModerationChannel) {
-		return result, &moderationChannelUnavailableError{Detail: moderationRouteUnavailableDetail(s, allRoutes, images)}
+		detail := moderationRouteUnavailableDetail(s, allRoutes, images)
+		// No provider was called. Keep the routing diagnosis in the saved
+		// failure record instead of attributing it to the default engine.
+		result = &moderationAPIResult{EngineMeta: &ContentModerationEngineMeta{Engine: "routing", FailureDetail: detail}}
+		return result, &moderationChannelUnavailableError{Detail: detail}
 	}
 	return result, lastErr
 }
@@ -491,7 +495,8 @@ func moderationRouteUnavailableDetail(s *ContentModerationService, routes []*mod
 	if len(routes) == 0 {
 		return "all_enabled_routes_exhausted_or_incompatible"
 	}
-	compatible, credentialed, busy := 0, 0, 0
+	compatible, credentialed, busy, cooling := 0, 0, 0, 0
+	now := time.Now().UnixNano()
 	aliyunImages := slices.IndexFunc(images, func(image string) bool { return !aliyunGuardrailImageURL(image) }) < 0
 	for _, route := range routes {
 		canAuditImages := route.Engine == ContentModerationEngineOpenAI ||
@@ -500,6 +505,9 @@ func moderationRouteUnavailableDetail(s *ContentModerationService, routes []*mod
 			continue
 		}
 		compatible++
+		if route.state.cooldownUntil.Load() > now {
+			cooling++
+		}
 		if !s.moderationChannelHasKey(route.config) {
 			continue
 		}
@@ -508,7 +516,7 @@ func moderationRouteUnavailableDetail(s *ContentModerationService, routes []*mod
 			busy++
 		}
 	}
-	return fmt.Sprintf("routes=%d compatible=%d credentialed=%d busy=%d images=%d", len(routes), compatible, credentialed, busy, len(images))
+	return fmt.Sprintf("routes=%d compatible=%d credentialed=%d busy=%d images=%d cooldown=%d", len(routes), compatible, credentialed, busy, len(images), cooling)
 }
 
 func (route *moderationRoute) coolDownIfUnavailable(ctx context.Context, err error) {

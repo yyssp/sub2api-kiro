@@ -43,6 +43,22 @@ describe('ModerationProtectionFields', () => {
 	expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').requests_per_minute).toBe(60)
   })
 
+  it('retains large input and concurrency settings without a fixed maximum', async () => {
+    const wrapper = render()
+    await wrapper.get('[data-test="protection-enabled"]').setValue(true)
+    const input = wrapper.get('[data-test="protection-max-input"]')
+    const concurrency = wrapper.get('[data-test="protection-concurrency"]')
+    expect(input.attributes('max')).toBeUndefined()
+    expect(concurrency.attributes('max')).toBeUndefined()
+    expect(defaultModerationProtection().max_input_runes).toBe(67108864)
+    await input.setValue(80000000)
+    await concurrency.setValue(256)
+    expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue')).toMatchObject({
+      max_input_runes: 80000000,
+      max_concurrency: 256,
+    })
+  })
+
   it('edits independent JEV semantic policies without modifying other settings', async () => {
     const wrapper = render('typesafe')
     await wrapper.get('[data-test="protection-enabled"]').setValue(true)

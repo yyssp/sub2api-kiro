@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,8 +21,7 @@ import (
 const contentModerationQueueChildProcessEnv = "SUB2API_CONTENT_MODERATION_QUEUE_CHILD"
 
 // TestContentModerationIdleServiceDoesNotReserveQueue 是确定性的结构断言：
-// 构造后、首次入队前不得已分配任务队列。旧实现在构造时就创建
-// maxContentModerationQueueSize 深度的 channel。
+// 构造后、首次入队前不得已分配任务队列。
 func TestContentModerationIdleServiceDoesNotReserveQueue(t *testing.T) {
 	svc := NewContentModerationService(nil, nil, nil, nil, nil, nil, nil, nil)
 	if reserved := cap(svc.asyncQueue); reserved != 0 {
@@ -32,8 +32,8 @@ func TestContentModerationIdleServiceDoesNotReserveQueue(t *testing.T) {
 
 // TestContentModerationIdleServiceMemoryIsBounded 测量空闲实例的常驻堆增量。
 //
-// 旧实现每个实例构造时占用 sizeof(contentModerationTask) * maxContentModerationQueueSize
-// （约 28.8 MB），与是否启用异步审核无关。HeapAlloc 是进程级计数，而本包其它测试会留下
+// 旧实现每个实例构造时占用 sizeof(contentModerationTask) * QueueSize，
+// 与是否启用异步审核无关。HeapAlloc 是进程级计数，而本包其它测试会留下
 // 常驻的审核 worker，因此测量放在只运行本用例的子进程里完成，父进程只传播结果。
 func TestContentModerationIdleServiceMemoryIsBounded(t *testing.T) {
 	if os.Getenv(contentModerationQueueChildProcessEnv) != "1" {
@@ -63,8 +63,8 @@ func TestContentModerationIdleServiceMemoryIsBounded(t *testing.T) {
 	t.Logf("idle ContentModerationService retains %d heap bytes/instance over %d instances", perInstance, instances)
 	if perInstance > maxIdleBytesPerInstance {
 		t.Fatalf("idle ContentModerationService retains %d bytes/instance, want <= %d (a preallocated %d-slot queue is %d bytes)",
-			perInstance, maxIdleBytesPerInstance, maxContentModerationQueueSize,
-			maxContentModerationQueueSize*int(unsafe.Sizeof(contentModerationTask{})))
+			perInstance, maxIdleBytesPerInstance, defaultContentModerationQueueSize,
+			defaultContentModerationQueueSize*int(unsafe.Sizeof(contentModerationTask{})))
 	}
 }
 
@@ -152,16 +152,34 @@ func TestContentModerationQueueSizeStillBoundsPendingTasks(t *testing.T) {
 	}
 }
 
+func TestContentModerationWorkerAndQueueSettingsAreNotClamped(t *testing.T) {
+	cfg := defaultContentModerationConfig()
+	cfg.WorkerCount = 128
+	cfg.QueueSize = 250000
+	cfg.normalize()
+	if cfg.WorkerCount != 128 {
+		t.Fatalf("WorkerCount = %d after normalize, want configured value 128", cfg.WorkerCount)
+	}
+	if cfg.QueueSize != 250000 {
+		t.Fatalf("QueueSize = %d after normalize, want configured value 250000", cfg.QueueSize)
+	}
+	if got := queueDropThreshold(cfg); got != cfg.QueueSize {
+		t.Fatalf("queue drop threshold = %d, want configured QueueSize %d", got, cfg.QueueSize)
+	}
+}
+
 // TestContentModerationWorkerConsumesConcurrentQueue 走构造函数启动的真实 worker：
-// 4 个生产者并发写入 400 条记录任务，每条必须恰好落库一次，队列最终清空。
+// 配置超过原来的 32 个上限后，4 个生产者并发写入的记录任务仍必须恰好落库一次。
 func TestContentModerationWorkerConsumesConcurrentQueue(t *testing.T) {
 	cfg := defaultContentModerationConfig()
 	cfg.Enabled = true
 	cfg.Mode = ContentModerationModePreBlock
-	cfg.WorkerCount = 4
+	cfg.WorkerCount = 36
 	cfg.QueueSize = 4096
 	svc, repo := newContentModerationModelFilterTestService(t, cfg)
-
+	if _, err := svc.loadRuntimeSnapshot(t.Context()); err != nil {
+		t.Fatalf("load configured moderation worker count: %v", err)
+	}
 	const producers = 4
 	const perProducer = 100
 	const total = producers * perProducer
@@ -209,5 +227,78 @@ func TestContentModerationWorkerConsumesConcurrentQueue(t *testing.T) {
 			t.Fatalf("duplicate persisted request id %q", log.RequestID)
 		}
 		seen[log.RequestID] = struct{}{}
+	}
+}
+
+type moderationBlockingLogRepo struct {
+	*contentModerationTestRepo
+	started chan struct{}
+	release chan struct{}
+}
+
+func (r *moderationBlockingLogRepo) CreateLog(ctx context.Context, log *ContentModerationLog) error {
+	r.started <- struct{}{}
+	select {
+	case <-r.release:
+		return r.contentModerationTestRepo.CreateLog(ctx, log)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestContentModerationWorkersFollowDemandAndRetire(t *testing.T) {
+	const tasks = 36
+	cfg := defaultContentModerationConfig()
+	cfg.WorkerCount = 1000000
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &moderationBlockingLogRepo{&contentModerationTestRepo{}, make(chan struct{}, tasks), make(chan struct{})}
+	defer func() {
+		select {
+		case <-repo.release:
+		default:
+			close(repo.release)
+		}
+	}()
+	svc := NewContentModerationService(&contentModerationTestSettingRepo{values: map[string]string{
+		SettingKeyRiskControlEnabled: "true", SettingKeyContentModerationConfig: string(raw),
+	}}, repo, nil, nil, nil, nil, nil, nil)
+	count := func() int {
+		svc.asyncQueueMu.RLock()
+		defer svc.asyncQueueMu.RUnlock()
+		return svc.workerCount
+	}
+	if _, err := svc.loadRuntimeSnapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("idle workers = %d", n)
+	}
+	for range tasks {
+		svc.enqueueRecord(ContentModerationCheckInput{}, cfg, &ContentModerationLog{}, "", false, false)
+	}
+	timeout := time.After(5 * time.Second)
+	for i := range tasks {
+		select {
+		case <-repo.started:
+		case <-timeout:
+			t.Fatalf("only %d concurrent writes started", i)
+		}
+	}
+	if n := count(); n != tasks {
+		t.Fatalf("workers = %d, want %d", n, tasks)
+	}
+	close(repo.release)
+	for count() > 0 {
+		select {
+		case <-timeout:
+			t.Fatalf("workers did not retire: %d", count())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if svc.asyncProcessed.Load() != tasks {
+		t.Fatal("workers retired before finishing their writes")
 	}
 }

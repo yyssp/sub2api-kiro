@@ -98,6 +98,8 @@ func TestModerationProtectionConfigCompatibilityAndValidation(t *testing.T) {
 	require.Equal(t, "allow", cfg.Protection.FailurePolicy)
 	p := defaultModerationProtection()
 	require.NoError(t, p.validate())
+	p.MaxInputRunes = 64 * 1024 * 1024
+	require.NoError(t, p.validate(), "configured large context limit must remain valid")
 	p.MaxConcurrency = 4096
 	require.NoError(t, p.validate())
 	p.MaxConcurrency = 0
@@ -107,7 +109,7 @@ func TestModerationProtectionConfigCompatibilityAndValidation(t *testing.T) {
 			p.InputScope = "unknown"
 			p.InputScopes = []string{"unknown"}
 		},
-		func(p *ContentModerationProtectionConfig) { p.MaxInputRunes = maxProtectedInputRunes + 1 },
+		func(p *ContentModerationProtectionConfig) { p.MaxInputRunes = 511 },
 		func(p *ContentModerationProtectionConfig) { p.ChunkRunes = 32 },
 		func(p *ContentModerationProtectionConfig) { p.CacheMaxEntries = 20000 },
 		func(p *ContentModerationProtectionConfig) {
@@ -544,15 +546,23 @@ func TestModerationProtectionUpdateConfigRoundTripAndValidation(t *testing.T) {
 	svc, _ := protectionTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) { writeProtectionScores(w, false) })
 	p := defaultModerationProtection()
 	p.Enabled = true
+	p.MaxConcurrency = 256
+	p.MaxInputRunes = 80000000
+	p.DeadlineMS = 300000
+	p.QueueWaitMS = 120000
+	workers, queue, timeout := 128, 250000, 90000
 	protectedTestSetScope(&p, "with_tools")
 	p.CacheEnabled = true
 	p.SemanticRules = []ContentModerationSemanticRule{{ID: "test_rule", Instruction: "是否实际请求绕过安全审核？", Threshold: 0.9}}
-	view, err := svc.UpdateConfig(context.Background(), UpdateContentModerationConfigInput{Protection: &p})
+	view, err := svc.UpdateConfig(context.Background(), UpdateContentModerationConfigInput{Protection: &p, WorkerCount: &workers, QueueSize: &queue, TimeoutMS: &timeout})
 	require.NoError(t, err)
 	require.Equal(t, p, view.Protection)
 	loaded, err := svc.GetConfig(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, p, loaded.Protection)
+	require.Equal(t, workers, loaded.WorkerCount)
+	require.Equal(t, queue, loaded.QueueSize)
+	require.Equal(t, timeout, loaded.TimeoutMS)
 	p.CacheMaxEntries = -1
 	_, err = svc.UpdateConfig(context.Background(), UpdateContentModerationConfigInput{Protection: &p})
 	require.Error(t, err)
@@ -613,4 +623,33 @@ func TestModerationProtectionIndependentToolAndAssistantScopes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestModerationChunksPreserveUnicodeBoundariesAndTail(t *testing.T) {
+	for _, size := range []int{1, 2, 3, 4, 8, 512, 2000, 12000} {
+		for _, n := range []int{0, 1, size - 1, size, size + 1, 5*size + 7} {
+			text := []rune(strings.Repeat("文a🐚é", n/4+1))[:n]
+			got, err := moderationChunks(string(text), size)
+			require.NoError(t, err)
+			var want []string
+			for start := 0; ; start += size - min(256, size/4) {
+				end := min(start+size, len(text))
+				want = append(want, string(text[start:end]))
+				if end == len(text) {
+					break
+				}
+			}
+			require.Equal(t, want, got, "size=%d length=%d", size, n)
+		}
+	}
+}
+
+func TestModerationInputAcceptedBeyondLegacyRequestBytes(t *testing.T) {
+	cfg := protectedTestConfig()
+	cfg.Protection.DecodeBase64 = false
+	input := protectedTestInput("tail-marker")
+	input.Body = append([]byte(strings.Repeat(" ", 32*1024*1024)), input.Body...)
+	content, _, err := protectedModerationInput(input, cfg)
+	require.NoError(t, err)
+	require.Contains(t, content.Text, "tail-marker")
 }

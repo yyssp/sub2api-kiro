@@ -20,7 +20,6 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/qwenguardtokenizer"
 	"github.com/tidwall/gjson"
-	"golang.org/x/sync/errgroup"
 )
 
 var errModerationUnresolvedItemReference = errors.New("unresolved_item_reference")
@@ -37,9 +36,10 @@ func (e *moderationChunkFailure) Error() string {
 func (e *moderationChunkFailure) Unwrap() error { return e.Err }
 
 const (
-	defaultModerationInputRunes = 16 * 1024 * 1024
-	maxModerationRequestBytes   = 32 * 1024 * 1024
-	maxProtectedInputRunes      = 16 * 1024 * 1024
+	// The gateway owns the transport body limit. The moderation layer must not
+	// add a second fixed request-size ceiling that silently prevents inspection
+	// of otherwise accepted long-context requests.
+	defaultModerationInputRunes = 64 * 1024 * 1024
 )
 
 const moderationUnresolvedReferenceNote = "[inspection incomplete: referenced conversation content is unavailable]"
@@ -80,7 +80,7 @@ type ContentModerationSemanticRule struct {
 func defaultModerationProtection() ContentModerationProtectionConfig {
 	return ContentModerationProtectionConfig{FailurePolicy: "allow", NonRetryable: true,
 		InputScope: "current_user", DecodeBase64: true, MaxInputRunes: defaultModerationInputRunes,
-		ChunkRunes: 12000, DeadlineMS: 10000, CacheTTLSec: 60, CacheMaxEntries: 2048,
+		ChunkRunes: 12000, DeadlineMS: 120000, CacheTTLSec: 60, CacheMaxEntries: 2048,
 		QueueWaitMS:   250,
 		MinBlockScore: 0.90,
 		SemanticRules: []ContentModerationSemanticRule{}}
@@ -148,7 +148,7 @@ func (p ContentModerationProtectionConfig) validate() error {
 			return errors.New("审核输入范围无效")
 		}
 	}
-	if p.MaxInputRunes < 512 || p.MaxInputRunes > maxProtectedInputRunes || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
+	if p.MaxInputRunes < 512 || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
 		p.DeadlineMS < 500 || p.CacheTTLSec < 1 || p.CacheTTLSec > 300 ||
 		p.CacheMaxEntries < 1 || p.CacheMaxEntries > 10000 {
 		return errors.New("审核保护的长度、时限或缓存配置超出范围")
@@ -421,9 +421,10 @@ func moderationBase64Byte(b byte) bool {
 // Media inspection uses the same selected task sources as text extraction.
 // Local lexical rules intentionally keep their existing text-only contract.
 type moderationMediaInspection struct {
-	unsupported bool
-	images      []string
-	nodes       int
+	maxInputRunes int
+	unsupported   bool
+	images        []string
+	nodes         int
 }
 
 func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth int) {
@@ -559,14 +560,11 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 }
 
 func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentModerationConfig) (ContentModerationInput, int, error) {
-	if len(input.Body) > maxModerationRequestBytes {
-		return ContentModerationInput{}, 0, errors.New("request_inspection_limit")
-	}
 	if !utf8.Valid(input.Body) || !gjson.ValidBytes(input.Body) {
 		return ContentModerationInput{}, 0, errors.New("invalid_input_json")
 	}
 	scopes := moderationInputScopeSet(effectiveModerationInputScopes(cfg.Protection))
-	media := &moderationMediaInspection{}
+	media := &moderationMediaInspection{maxInputRunes: cfg.Protection.MaxInputRunes}
 	sources := collectLocalRuleSourcesForScopes(input.Protocol, input.Body, scopes, media)
 	if media.unsupported {
 		return ContentModerationInput{}, 0, errors.New("unsupported_media_input")
@@ -654,17 +652,23 @@ func moderationChunks(text string, size int) ([]string, error) {
 	if text == "" {
 		return []string{""}, nil
 	}
-	runes := []rune(text)
+	// Slice at rune boundaries without allocating a full []rune and a
+	// second copy of every chunk for long-context requests.
+	step := size - min(256, size/4)
+	start, next, count := 0, 0, 0
 	var chunks []string
-	for start := 0; start < len(runes); {
-		end := min(start+size, len(runes))
-		chunks = append(chunks, string(runes[start:end]))
-		if end == len(runes) {
-			break
+	for pos := range text {
+		if count == step {
+			next = pos
 		}
-		start = end - min(256, size/4)
+		if count == size {
+			chunks = append(chunks, text[start:pos])
+			start = next
+			count -= step
+		}
+		count++
 	}
-	return chunks, nil
+	return append(chunks, text[start:]), nil
 }
 
 func moderationProtectionVersion(cfg *ContentModerationConfig) string {
@@ -887,54 +891,13 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 			}
 			return combined, err
 		}
-		if cfg.Engine == ContentModerationEngineAliyun && total > 1 {
-			parts := make([]*moderationAPIResult, total)
-			group, groupCtx := errgroup.WithContext(ctx)
-			limit := total
-			if cfg.Protection.MaxConcurrency > 0 && cfg.Protection.MaxConcurrency < limit {
-				limit = cfg.Protection.MaxConcurrency
-			}
-			group.SetLimit(limit)
-			for index := 0; index < total; index++ {
-				index := index
-				group.Go(func() error {
-					if err := groupCtx.Err(); err != nil {
-						return &moderationChunkFailure{Index: index + 1, Err: err}
-					}
-					chunk := ContentModerationInput{}
-					if index < len(chunks) {
-						chunk.Text = chunks[index]
-					}
-					if index < len(content.Images) {
-						chunk.Images = content.Images[index : index+1]
-					}
-					part, err := s.callModeration(groupCtx, cfg, chunk.ModerationInput(), track)
-					if err != nil {
-						return &moderationChunkFailure{Index: index + 1, Err: err}
-					}
-					parts[index] = part
-					return nil
-				})
-			}
-			groupErr := group.Wait()
-			for _, part := range parts {
-				if part == nil {
-					continue
-				}
-				mergeProtectedModerationPart(combined, part)
-				combined.EngineMeta.InspectedChunks++
-			}
-			combined.EngineMeta.TotalChunks = total
-			combined.EngineMeta.InspectionComplete = groupErr == nil
-			if groupErr != nil {
-				return incomplete(groupErr)
-			}
-			combined.EngineMeta.FinalAssessment = "complete"
-			return combined, nil
-		}
+		// Aliyun chunks run one at a time per inbound request. The provider RPM
+		// limiter is shared across all requests, so launching every chunk at once
+		// reserves future rate slots for long prompts and can leave short prompts
+		// queued behind them. Separate requests still use configured concurrency.
 		for index := 0; index < total; index++ {
 			if err := ctx.Err(); err != nil {
-				return incomplete(err)
+				return incomplete(&moderationChunkFailure{Index: index + 1, Err: err})
 			}
 			text := ""
 			if index < len(chunks) {
@@ -946,7 +909,7 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 			}
 			part, err := s.callModeration(ctx, cfg, chunk.ModerationInput(), track)
 			if err != nil {
-				return incomplete(err)
+				return incomplete(&moderationChunkFailure{Index: index + 1, Err: err})
 			}
 			mergeProtectedModerationPart(combined, part)
 			combined.EngineMeta.InspectedChunks = index + 1
