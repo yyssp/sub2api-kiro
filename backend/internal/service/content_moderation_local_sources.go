@@ -101,13 +101,18 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 		c.messages(messages)
 		if !messages.Exists() {
 			c.responses(responseInput(root))
+			c.responseEnvelope(root)
 		}
 		c.fieldToolNames(root, "tools", -1)
 		c.fieldToolDefinitions(root, "tools", -1)
+		if c.media != nil {
+			c.fieldToolNames(root, "functions", -1)
+		}
 		c.fieldToolDefinitions(root, "functions", -1)
 	case ContentModerationProtocolOpenAIResponses:
 		c.fieldText("system", -1, root, "instructions")
 		c.responses(responseInput(root))
+		c.responseEnvelope(root)
 		c.fieldToolNames(root, "tools", -1)
 		c.fieldToolDefinitions(root, "tools", -1)
 	case ContentModerationProtocolOpenAICodexMemory:
@@ -161,6 +166,7 @@ func collectLocalRuleSourcesForScopes(protocol string, body []byte, scopes map[s
 		case localSourceGet(root, "input").Exists() || localSourceGet(root, "response.input").Exists():
 			c.fieldText("system", -1, root, "instructions")
 			c.responses(responseInput(root))
+			c.responseEnvelope(root)
 			c.fieldToolNames(root, "tools", -1)
 			c.fieldToolDefinitions(root, "tools", -1)
 		case localSourceGet(root, "contents").IsArray():
@@ -252,6 +258,19 @@ func (c *localRuleSourceCollector) fingerprintRoutingUnambiguous(root gjson.Resu
 		return valid
 	})
 	return valid
+}
+
+// A response.create event may put both instructions and tools next to response.input.
+func (c *localRuleSourceCollector) responseEnvelope(root gjson.Result) {
+	if c.media == nil {
+		return
+	}
+	response := localSourceGet(root, "response")
+	if response.IsObject() {
+		c.fieldText("system", -1, response, "instructions")
+		c.fieldToolNames(response, "tools", -1)
+		c.fieldToolDefinitions(response, "tools", -1)
+	}
 }
 
 func responseInput(root gjson.Result) gjson.Result {
@@ -635,11 +654,30 @@ func (c *localRuleSourceCollector) messages(value gjson.Result) {
 				c.activeHintTextSources(localSourceGet(message, "content"), index)
 			}
 		case "assistant":
-			c.fieldText("assistant_history", index, message, "content")
+			c.assistantText(index, message, "content")
 			c.assistantToolNames(message, index)
 			c.assistantToolArguments(message, index)
 		}
 	}
+}
+func (c *localRuleSourceCollector) assistantText(index int, message gjson.Result, field string) {
+	if !c.accepts("assistant_history") {
+		return
+	}
+	content := localSourceGet(message, field)
+	c.addText("assistant_history", index, content)
+	localSourceEach(content, func(block gjson.Result) bool {
+		if c.limited {
+			return false
+		}
+		switch localSourceString(localSourceGet(block, "type")) {
+		case "summary_text", "reasoning_text":
+			c.fieldText("assistant_history", index, block, "text")
+		case "refusal":
+			c.fieldText("assistant_history", index, block, "refusal")
+		}
+		return !c.limited
+	})
 }
 func (c *localRuleSourceCollector) assistantToolNames(message gjson.Result, index int) {
 	if !c.accepts("tool_names") {
@@ -725,12 +763,10 @@ func (c *localRuleSourceCollector) nativeToolArguments(item gjson.Result, index 
 			return false
 		}
 		switch key.String() {
-		case "id", "type", "name", "call_id", "status", "output", "outputs":
-			return true
-		default:
+		case "arguments", "input", "action", "operation", "query", "queries", "code", "prompt", "revised_prompt", "commands", "command", "tools":
 			c.addToolArgument(index, value)
-			return !c.limited
 		}
+		return !c.limited
 	})
 }
 func (c *localRuleSourceCollector) contentToolResults(content gjson.Result, index int) {
@@ -1041,8 +1077,8 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 			continue
 		case "reasoning", "output_text", "refusal":
 			if c.accepts("assistant_history") {
-				c.fieldText("assistant_history", index, item, "summary")
-				c.fieldText("assistant_history", index, item, "content")
+				c.assistantText(index, item, "summary")
+				c.assistantText(index, item, "content")
 				c.fieldText("assistant_history", index, item, "text")
 				c.fieldText("assistant_history", index, item, "refusal")
 				if localSourceGet(item, "encrypted_content").Exists() {
@@ -1052,6 +1088,7 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 			continue
 		case "mcp_list_tools", "additional_tools":
 			c.fieldToolNames(item, "tools", index)
+			c.fieldToolDefinitions(item, "tools", index)
 			continue
 		}
 		switch localSourceRole(item) {
@@ -1068,7 +1105,7 @@ func (c *localRuleSourceCollector) responseItems(items []gjson.Result) {
 				c.activeHintTextSources(localSourceGet(item, "content"), index)
 			}
 		case "assistant":
-			c.fieldText("assistant_history", index, item, "content")
+			c.assistantText(index, item, "content")
 			c.fieldText("assistant_history", index, item, "text")
 			c.assistantToolNames(item, index)
 			c.assistantToolArguments(item, index)
@@ -1183,9 +1220,44 @@ func (c *localRuleSourceCollector) fieldToolDefinitions(value gjson.Result, path
 		return
 	}
 	var builder strings.Builder
-	c.collectJSONText(&builder, definitions, 0)
+	c.collectToolDefinitions(&builder, definitions, 0)
 	c.add("tool_definitions", index, builder.String())
 }
+
+// Only declaration text and schemas belong to this scope. In particular, MCP
+// transport headers, authorization data and endpoints must stay out of the audit.
+func (c *localRuleSourceCollector) collectToolDefinitions(builder *strings.Builder, value gjson.Result, depth int) {
+	if c.limited || !c.visit(depth) {
+		return
+	}
+	if value.IsArray() {
+		localSourceEach(value, func(item gjson.Result) bool {
+			c.collectToolDefinitions(builder, item, depth+1)
+			return !c.limited
+		})
+		return
+	}
+	if !value.IsObject() {
+		return
+	}
+	value.ForEach(func(key, child gjson.Result) bool {
+		if !c.visit(depth + 1) {
+			return false
+		}
+		switch key.String() {
+		case "function", "tools", "functions", "functionDeclarations", "function_declarations":
+			c.collectToolDefinitions(builder, child, depth+1)
+		case "description", "server_description", "title", "instructions", "system_prompt":
+			if child.Type == gjson.String {
+				c.appendString(builder, child)
+			}
+		case "parameters", "parametersJsonSchema", "parameters_json_schema", "input_schema", "inputSchema", "output_schema", "outputSchema", "response", "responseJsonSchema", "response_json_schema", "format", "input_examples":
+			c.collectJSONText(builder, child, depth+1)
+		}
+		return !c.limited
+	})
+}
+
 func (c *localRuleSourceCollector) toolNames(value gjson.Result, index, depth int) {
 	if !c.accepts("tool_names") || !value.Exists() || !c.visit(depth) {
 		return

@@ -585,3 +585,29 @@ func BenchmarkModerationProtectionCacheKey(b *testing.B) {
 		_ = moderationProtectionKey(input, cfg, content)
 	}
 }
+
+func TestModerationProtectionIndependentToolAndAssistantScopes(t *testing.T) {
+	input := realtimeScopeTestInput(`{"response":{"instructions":"SYS_ONLY","tools":[{"type":"mcp","headers":{"Authorization":"PRIVATE_HEADER"},"authorization":"PRIVATE_AUTH","server_url":"PRIVATE_URL","server_description":"SERVER_DESCRIPTION"},{"function":{"name":"TOOL_ONLY","description":"DEFINITION_ONLY","parameters":{"properties":{"key":{"description":"SCHEMA_ONLY"}}}}}],"input":[{"type":"mcp_list_tools","tools":[{"name":"LIST_NAME","description":"LIST_DESCRIPTION"}]},{"type":"reasoning","summary":[{"type":"summary_text","text":"SUMMARY_ONLY"}]},{"role":"assistant","content":[{"type":"refusal","refusal":"REFUSAL_ONLY"}]},{"type":"function_call","name":"CALL_NAME","arguments":{"text":"ARG_ONLY"},"headers":{"Authorization":"PRIVATE_HEADER"}},{"role":"user","content":"USER_ONLY"}]}}`)
+	markers := map[string][]string{
+		"current_user":      {"USER_ONLY"},
+		"system":            {"SYS_ONLY"},
+		"tool_names":        {"TOOL_ONLY", "LIST_NAME", "CALL_NAME"},
+		"tool_definitions":  {"SERVER_DESCRIPTION", "DEFINITION_ONLY", "SCHEMA_ONLY", "LIST_DESCRIPTION"},
+		"tool_arguments":    {"ARG_ONLY"},
+		"assistant_history": {"SUMMARY_ONLY", "REFUSAL_ONLY"},
+	}
+	for scope := range markers {
+		t.Run(scope, func(t *testing.T) {
+			cfg := protectedTestConfig()
+			cfg.Protection.InputScopes = []string{scope}
+			content, _, err := protectedModerationInput(input, cfg)
+			require.NoError(t, err)
+			require.NotContains(t, content.Text, "PRIVATE_")
+			for other, values := range markers {
+				for _, marker := range values {
+					require.Equal(t, scope == other, strings.Contains(content.Text, marker), marker)
+				}
+			}
+		})
+	}
+}
