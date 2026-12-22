@@ -108,7 +108,7 @@ func (p *ContentModerationProtectionConfig) normalize() {
 		p.ChunkRunes = 12000
 	}
 	if p.DeadlineMS == 0 {
-		p.DeadlineMS = 10000
+		p.DeadlineMS = 120000
 	}
 	if p.CacheTTLSec == 0 {
 		p.CacheTTLSec = 60
@@ -117,7 +117,7 @@ func (p *ContentModerationProtectionConfig) normalize() {
 		p.CacheMaxEntries = 2048
 	}
 	if p.QueueWaitMS == 0 {
-		p.QueueWaitMS = 250
+		p.QueueWaitMS = 30000
 	}
 	if p.SemanticRules == nil {
 		p.SemanticRules = []ContentModerationSemanticRule{}
@@ -149,14 +149,14 @@ func (p ContentModerationProtectionConfig) validate() error {
 		}
 	}
 	if p.MaxInputRunes < 512 || p.MaxInputRunes > maxProtectedInputRunes || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
-		p.DeadlineMS < 500 || p.DeadlineMS > 60000 || p.CacheTTLSec < 1 || p.CacheTTLSec > 300 ||
+		p.DeadlineMS < 500 || p.CacheTTLSec < 1 || p.CacheTTLSec > 300 ||
 		p.CacheMaxEntries < 1 || p.CacheMaxEntries > 10000 {
 		return errors.New("审核保护的长度、时限或缓存配置超出范围")
 	}
 	if len(p.SemanticRules) > 16 {
 		return errors.New("最多配置16条附加JEV语义策略")
 	}
-	if p.RequestsPerMinute < 0 || p.RequestsPerMinute > 60000 || p.MaxConcurrency < 0 || p.QueueWaitMS < 1 || p.QueueWaitMS > 2000 {
+	if p.RequestsPerMinute < 0 || p.RequestsPerMinute > 60000 || p.MaxConcurrency < 0 || p.QueueWaitMS < 1 {
 		return errors.New("审核速率、并发或排队时限超出范围")
 	}
 	seen := map[string]bool{}
