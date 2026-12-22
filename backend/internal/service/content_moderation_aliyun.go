@@ -226,6 +226,12 @@ func aliyunGuardrailStatusError(status int, retryAfter string) *moderationProvid
 
 func aliyunGuardrailStatusErrorWithDetail(status int, retryAfter, detail string) *moderationProviderError {
 	detail = trimRunes(strings.TrimSpace(detail), 512)
+	// Green returns user flow control as HTTP 400 with Code=Throttling.User.
+	// Treat it as a rate limit so routing pauses this provider and strict
+	// protection does not immediately create another burst of rejected calls.
+	if strings.Contains(detail, "Throttling.User") || strings.Contains(detail, "Throttling") {
+		status = http.StatusTooManyRequests
+	}
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusBadRequest, http.StatusTooManyRequests, 529, http.StatusRequestEntityTooLarge:
 		return &moderationProviderError{Status: status, RetryAfter: moderationRetryAfter(retryAfter, time.Now()), Detail: detail}
