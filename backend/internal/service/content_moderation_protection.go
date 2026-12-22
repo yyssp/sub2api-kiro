@@ -39,7 +39,8 @@ const (
 	// The gateway owns the transport body limit. The moderation layer must not
 	// add a second fixed request-size ceiling that silently prevents inspection
 	// of otherwise accepted long-context requests.
-	defaultModerationInputRunes = 64 * 1024 * 1024
+	defaultModerationInputRunes   = 64 * 1024 * 1024
+	defaultModerationEncodedBytes = 256 * 1024
 )
 
 const moderationUnresolvedReferenceNote = "[inspection incomplete: referenced conversation content is unavailable]"
@@ -53,7 +54,9 @@ type ContentModerationProtectionConfig struct {
 	NonRetryable      bool                            `json:"non_retryable"`
 	InputScope        string                          `json:"input_scope"`
 	InputScopes       []string                        `json:"input_scopes,omitempty"`
+	ExcludeImages     bool                            `json:"exclude_images"`
 	DecodeBase64      bool                            `json:"decode_base64"`
+	MaxEncodedBytes   int                             `json:"max_encoded_bytes,omitempty"`
 	MaxInputRunes     int                             `json:"max_input_runes"`
 	ChunkRunes        int                             `json:"chunk_runes"`
 	DeadlineMS        int                             `json:"deadline_ms"`
@@ -79,7 +82,7 @@ type ContentModerationSemanticRule struct {
 
 func defaultModerationProtection() ContentModerationProtectionConfig {
 	return ContentModerationProtectionConfig{FailurePolicy: "allow", NonRetryable: true,
-		InputScope: "current_user", DecodeBase64: true, MaxInputRunes: defaultModerationInputRunes,
+		InputScope: "current_user", DecodeBase64: true, MaxEncodedBytes: defaultModerationEncodedBytes, MaxInputRunes: defaultModerationInputRunes,
 		ChunkRunes: 12000, DeadlineMS: 120000, CacheTTLSec: 60, CacheMaxEntries: 2048,
 		QueueWaitMS:   250,
 		MinBlockScore: 0.90,
@@ -101,6 +104,9 @@ func (p *ContentModerationProtectionConfig) normalize() {
 	}
 	p.InputScopes = normalizeModerationInputScopes(p.InputScopes)
 	p.InputScope = legacyModerationInputScope(p.InputScopes)
+	if p.MaxEncodedBytes == 0 {
+		p.MaxEncodedBytes = defaultModerationEncodedBytes
+	}
 	if p.MaxInputRunes == 0 {
 		p.MaxInputRunes = defaultModerationInputRunes
 	}
@@ -148,7 +154,7 @@ func (p ContentModerationProtectionConfig) validate() error {
 			return errors.New("审核输入范围无效")
 		}
 	}
-	if p.MaxInputRunes < 512 || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
+	if p.MaxEncodedBytes < 0 || p.MaxInputRunes < 512 || p.ChunkRunes < 512 || p.ChunkRunes > 12000 ||
 		p.DeadlineMS < 500 || p.CacheTTLSec < 1 || p.CacheTTLSec > 300 ||
 		p.CacheMaxEntries < 1 || p.CacheMaxEntries > 10000 {
 		return errors.New("审核保护的长度、时限或缓存配置超出范围")
@@ -264,6 +270,9 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 	}
 	log := s.buildProtectionFailureLog(input, cfg, reason)
 	log.EngineMeta.InputBytes = len(input.Body)
+	if code == "moderation_input_incomplete" {
+		log.EngineMeta.Engine = "input"
+	}
 	if len(attempts) > 0 && attempts[0] != nil && attempts[0].EngineMeta != nil {
 		attempt := attempts[0].EngineMeta
 		log.EngineMeta.Engine = attempt.Engine
@@ -274,6 +283,8 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 		log.EngineMeta.TotalChunks = attempt.TotalChunks
 		log.EngineMeta.FailureChunkIndex = attempt.FailureChunkIndex
 		log.EngineMeta.InputRunes = attempt.InputRunes
+		log.EngineMeta.ScopeRunes = attempt.ScopeRunes
+		log.EngineMeta.SkippedImages = attempt.SkippedImages
 		log.EngineMeta.FailureStatusCode = attempt.FailureStatusCode
 		log.EngineMeta.FailureDetail = attempt.FailureDetail
 	}
@@ -318,6 +329,17 @@ func moderationDecodedViews(text string) (string, []string, int, error) {
 }
 
 func moderationDecodedSegments(text string) (string, []moderationDecodedSegment, int, error) {
+	return ContentModerationProtectionConfig{}.decodedSegments(text)
+}
+
+func (p ContentModerationProtectionConfig) decodedSegments(text string) (string, []moderationDecodedSegment, int, error) {
+	maxEncoded := p.MaxEncodedBytes
+	if maxEncoded <= 0 {
+		maxEncoded = defaultModerationEncodedBytes
+	}
+	// The expansion budget counts only newly decoded bytes. Large plain
+	// prompts must not exhaust the allowance before decoding even starts.
+	maxExpansion := max(2*1024*1024, maxEncoded)
 	var decodedViews []moderationDecodedSegment
 	view, current, total := text, text, 0
 	var inspectionError error
@@ -339,7 +361,7 @@ func moderationDecodedSegments(text string) (string, []moderationDecodedSegment,
 			if len(run) < 8 || len(run) < 32 && !moderationShortBase64Context(current, j-len(run)) {
 				continue
 			}
-			if len(run) > 256*1024 {
+			if len(run) > maxEncoded {
 				inspectionError = errors.New("encoded_text_limit")
 				continue
 			}
@@ -385,7 +407,7 @@ func moderationDecodedSegments(text string) (string, []moderationDecodedSegment,
 				separator = "\n[decoded text for safety inspection]\n"
 			}
 			addition := separator + string(decoded)
-			if len(view)+len(addition) > 2*1024*1024 {
+			if len(addition) > maxExpansion-(len(view)-len(text)) {
 				inspectionError = errors.New("decoded_text_limit")
 				continue
 			}
@@ -397,9 +419,6 @@ func moderationDecodedSegments(text string) (string, []moderationDecodedSegment,
 			break
 		}
 		current = strings.Join(additions, "\n")
-		if len(view) > 2*1024*1024 {
-			return view, decodedViews, total, errors.New("decoded_text_limit")
-		}
 	}
 	return view, decodedViews, total, inspectionError
 }
@@ -422,10 +441,26 @@ func moderationBase64Byte(b byte) bool {
 // Local lexical rules intentionally keep their existing text-only contract.
 type moderationMediaInspection struct {
 	maxInputRunes int
-	unsupported   bool
+	excludeImages bool
+	skippedImages int
+	unsupported   string
 	images        []string
 	nodes         int
 }
+
+// Image selection is independent of message scope. Keep walking the selected
+// task for text and unsupported non-image attachments, even in text-only mode.
+func (m *moderationMediaInspection) skipImage() bool {
+	if !m.excludeImages {
+		return false
+	}
+	m.skippedImages++
+	return true
+}
+
+type unsupportedModerationMedia string
+
+func (unsupportedModerationMedia) Error() string { return "unsupported_media_input" }
 
 func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth int) {
 	var imageText string
@@ -437,7 +472,7 @@ func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth 
 	}
 	m.nodes++
 	if depth > maxLocalRuleTextDepth || m.nodes > maxLocalRuleTextNodes {
-		m.unsupported = true
+		m.unsupported = "media_structure_limit"
 		return
 	}
 	if value.IsArray() {
@@ -450,11 +485,11 @@ func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth 
 	if value.IsObject() {
 		kind := value.Get("type").String()
 		if localMediaContentType(kind) && kind != "image" && kind != "image_url" && kind != "input_image" && kind != "computer_screenshot" {
-			m.unsupported = true
+			m.unsupported = kind
 			return
 		}
 	}
-	if len(m.images) > 16 {
+	if m.skipImage() || len(m.images) > 16 {
 		return
 	}
 	before := len(m.images)
@@ -465,7 +500,7 @@ func (m *moderationMediaInspection) inspectImageInput(value gjson.Result, depth 
 		moderationTextCollector{}.collectContentValue(value, &ignored, &m.images)
 	}
 	if len(m.images) == before {
-		m.unsupported = true
+		m.unsupported = "unrecognized_image"
 	}
 	m.images = normalizeModerationImages(m.images)
 }
@@ -476,7 +511,7 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 	}
 	m.nodes++
 	if depth > maxLocalRuleTextDepth || m.nodes > maxLocalRuleTextNodes {
-		m.unsupported = true
+		m.unsupported = "media_structure_limit"
 		return
 	}
 	if root.IsArray() {
@@ -504,15 +539,15 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 	}
 	if localMediaContentType(kind) {
 		if kind != "image" && kind != "image_url" && kind != "input_image" && kind != "computer_screenshot" {
-			m.unsupported = true
+			m.unsupported = kind
 			return
 		}
-		if len(m.images) <= 16 {
+		if !m.skipImage() && len(m.images) <= 16 {
 			before := len(m.images)
 			var ignored []string
 			moderationTextCollector{}.collectContentValue(root, &ignored, &m.images)
 			if len(m.images) == before {
-				m.unsupported = true
+				m.unsupported = "unrecognized_image"
 			}
 			m.images = normalizeModerationImages(m.images)
 		}
@@ -528,10 +563,10 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 			mime = media.Get("mime_type").String()
 		}
 		if !strings.HasPrefix(strings.ToLower(mime), "image/") {
-			m.unsupported = true
+			m.unsupported = "non_image_attachment"
 			continue
 		}
-		if len(m.images) > 16 {
+		if m.skipImage() || len(m.images) > 16 {
 			continue
 		}
 		before := len(m.images)
@@ -545,7 +580,7 @@ func (m *moderationMediaInspection) inspect(root gjson.Result, depth int, toolRe
 			addModerationImage(&m.images, uri)
 		}
 		if len(m.images) == before {
-			m.unsupported = true
+			m.unsupported = "unrecognized_image"
 		}
 		m.images = normalizeModerationImages(m.images)
 	}
@@ -564,12 +599,15 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		return ContentModerationInput{}, 0, errors.New("invalid_input_json")
 	}
 	scopes := moderationInputScopeSet(effectiveModerationInputScopes(cfg.Protection))
-	media := &moderationMediaInspection{maxInputRunes: cfg.Protection.MaxInputRunes}
+	media := &moderationMediaInspection{maxInputRunes: cfg.Protection.MaxInputRunes, excludeImages: cfg.Protection.ExcludeImages}
 	sources := collectLocalRuleSourcesForScopes(input.Protocol, input.Body, scopes, media)
-	if media.unsupported {
-		return ContentModerationInput{}, 0, errors.New("unsupported_media_input")
+	if media.unsupported != "" {
+		return ContentModerationInput{}, 0, unsupportedModerationMedia(media.unsupported)
 	}
 	parts, decoded, runes := []string{}, 0, 0
+	// Only count the selected source text. Labels and separators contribute to
+	// the total, but never count as user or system text.
+	scopeRunes := make(map[string]int, len(scopes))
 	var inspectionErr error
 	for _, source := range sources {
 		if source.scope == "limit_exceeded" {
@@ -583,7 +621,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		if cfg.Protection.DecodeBase64 {
 			var n int
 			var err error
-			text, n, err = moderationDecodedView(text)
+			text, _, n, err = cfg.Protection.decodedSegments(text)
 			decoded += n
 			if err != nil || decoded > 24 {
 				return ContentModerationInput{}, decoded, errors.New("encoded_inspection_limit")
@@ -600,6 +638,7 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		if runes > cfg.Protection.MaxInputRunes {
 			return ContentModerationInput{}, decoded, errors.New("input_inspection_limit")
 		}
+		scopeRunes[source.scope] += utf8.RuneCountInString(text)
 		parts = append(parts, labelled)
 	}
 	images := normalizeModerationImages(media.images)
@@ -616,25 +655,26 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 		root := gjson.ParseBytes(input.Body)
 		conversation = conversation || root.Get("messages").Exists() || root.Get("input").Exists() || root.Get("response.input").Exists() || root.Get("contents").Exists() || root.Get("traces").Exists()
 	}
-	if len(parts) == 0 && !conversation && scopes["current_user"] {
+	if len(parts) == 0 && !conversation && scopes["current_user"] && media.skippedImages == 0 {
 		text := extractContentModerationInput(input.Protocol, input.Body, false).Text
 		if cfg.Protection.DecodeBase64 {
 			var err error
-			text, decoded, err = moderationDecodedView(text)
+			text, _, decoded, err = cfg.Protection.decodedSegments(text)
 			if err != nil {
 				return ContentModerationInput{}, decoded, err
 			}
 		}
 		if text != "" {
+			scopeRunes["current_user"] = utf8.RuneCountInString(text)
 			parts = append(parts, text)
 		}
 	}
 	if inspectionErr != nil && (len(parts) > 0 || len(images) > 0) {
 		parts = append(parts, moderationUnresolvedReferenceNote)
 	}
-	result := ContentModerationInput{Text: strings.Join(parts, "\n\n"), Images: images}
+	result := ContentModerationInput{Text: strings.Join(parts, "\n\n"), Images: images, skippedImages: media.skippedImages, scopeRunes: scopeRunes}
 	if result.IsEmpty() {
-		if inspectionErr != nil || input.RealtimeEvent {
+		if inspectionErr != nil || input.RealtimeEvent || media.skippedImages > 0 {
 			return result, decoded, inspectionErr
 		}
 		return ContentModerationInput{}, decoded, errors.New("no_inspectable_input")

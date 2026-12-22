@@ -51,12 +51,14 @@ export interface ModerationEngineMeta {
   input_scope?: string
   input_scopes?: ModerationInputScope[]
   input_runes?: number
+  scope_runes?: Record<string, number>
+  failure_detail?: string
   inspected_chunks?: number
   total_chunks?: number
   decoded_segments?: number
   cache_hit?: boolean
   policy_version?: string
-  engine: ModerationChannelEngine | 'local_rules'
+  engine: ModerationChannelEngine | 'local_rules' | 'input' | 'routing'
   channel_id?: string
   channel_name?: string
   model: string
@@ -138,6 +140,8 @@ export interface ModerationProtectionConfig {
   non_retryable: boolean
   input_scope: 'current_user' | 'user_context' | 'with_tools' | 'custom'
   input_scopes?: ModerationInputScope[]
+  exclude_images?: boolean
+  max_encoded_bytes?: number
   decode_base64: boolean
   max_input_runes: number
   chunk_runes: number
@@ -156,7 +160,7 @@ export type ModerationInputScope = 'current_user' | 'system' | 'user_history' | 
 
 export function defaultModerationProtection(): ModerationProtectionConfig {
   return { enabled: false, failure_policy: 'allow', non_retryable: true, input_scope: 'current_user', input_scopes: ['current_user'],
-    decode_base64: true, max_input_runes: 67108864, chunk_runes: 12000, deadline_ms: 120000,
+    exclude_images: false, max_encoded_bytes: 262144, decode_base64: true, max_input_runes: 67108864, chunk_runes: 12000, deadline_ms: 120000,
     cache_enabled: false, cache_ttl_sec: 60, cache_max_entries: 2048, requests_per_minute: 0, max_concurrency: 0, queue_wait_ms: 250, min_block_score: 0.9, semantic_rules: [] }
 }
 

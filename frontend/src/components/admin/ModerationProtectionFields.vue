@@ -26,7 +26,7 @@ function toggleScope(scope: ModerationInputScope, enabled: boolean) {
   const next = enabled ? [...new Set([...selected, scope])] : selected.filter(value => value !== scope)
   patch('input_scopes', next)
 }
-function number(key: 'max_input_runes' | 'chunk_runes' | 'deadline_ms' | 'cache_ttl_sec' | 'cache_max_entries' | 'requests_per_minute' | 'max_concurrency' | 'queue_wait_ms' | 'min_block_score', e: Event) {
+function number(key: 'max_encoded_bytes' | 'max_input_runes' | 'chunk_runes' | 'deadline_ms' | 'cache_ttl_sec' | 'cache_max_entries' | 'requests_per_minute' | 'max_concurrency' | 'queue_wait_ms' | 'min_block_score', e: Event) {
   patch(key, Number((e.target as HTMLInputElement).value))
 }
 function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) {
@@ -54,12 +54,20 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
             <span>{{ label(`scopes.${option.label}`) }}</span>
           </label>
         </div>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" data-test="audit-images" :checked="!modelValue.exclude_images" @change="patch('exclude_images', !($event.target as HTMLInputElement).checked)" />
+          <span>{{ label('images') }}</span>
+        </label>
+        <p class="text-xs text-gray-500">{{ label('imagesHint') }}</p>
       </fieldset>
       <label>{{ label('scoreFloor') }}<input class="input mt-1" data-test="protection-score-floor" type="number" min="0.01" max="1" step="0.01" :value="modelValue.min_block_score" @input="number('min_block_score', $event)" /></label>
       <p class="text-xs text-gray-500">{{ label('scoreFloorHint') }}</p>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.non_retryable" @change="patch('non_retryable', ($event.target as HTMLInputElement).checked)" />{{ label('stop') }}</label>
       <p class="text-xs text-gray-500">{{ label('stopHint') }}</p>
       <label class="flex gap-2"><input type="checkbox" :checked="modelValue.decode_base64" @change="patch('decode_base64', ($event.target as HTMLInputElement).checked)" />{{ label('decode') }}</label>
+      <label v-if="modelValue.decode_base64" class="block">{{ label('maxEncoded') }}
+        <input class="input mt-1" data-test="max-encoded-bytes" type="number" min="1" :value="modelValue.max_encoded_bytes ?? 262144" @input="number('max_encoded_bytes', $event)" />
+      </label>
       <div class="grid gap-4 md:grid-cols-3">
         <label>{{ label('max') }}<input class="input mt-1" type="number" min="512" data-test="protection-max-input" :value="modelValue.max_input_runes" @input="number('max_input_runes', $event)" /></label>
         <label>{{ label('chunk') }}<input class="input mt-1" type="number" min="512" max="12000" :value="modelValue.chunk_runes" @input="number('chunk_runes', $event)" /></label>

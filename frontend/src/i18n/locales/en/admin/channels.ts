@@ -271,6 +271,12 @@ const translations = {
         "stop": "Stop automatic gateway retries (HTTP 400)",
         "stopHint": "Audit unavailability has its own error code and never counts as a violation or bans a user. HTTP 400 prevents upstream gateways from rotating accounts for this audit failure.",
         "scope": "Semantic audit scope",
+        "images": "Audit images in selected messages",
+        "imagesHint": "When off, only selected text is audited. Images remain in the original upstream request. Image-only requests without selected text skip the text service. When on, a compatible image audit channel is required.",
+        "maxEncoded": "Maximum bytes per Base64 segment",
+        "inputStage": "Audit input extraction",
+        "routingStage": "Audit channel selection",
+        "scopeSize": "{scope} · {count} characters",
         "scopeHint": "Selected text is sent to the configured audit engine. Current user content is selected by default. System instructions, history, and tool data can be enabled separately.",
         "current": "Current user instruction, preserved across tool continuations",
         "scopes": {

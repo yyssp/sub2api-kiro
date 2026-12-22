@@ -70,6 +70,7 @@ type ContentModerationEngineMeta struct {
 	MinBlockScore       float64                         `json:"min_block_score,omitempty"`
 	InputScope          string                          `json:"input_scope,omitempty"`
 	InputScopes         []string                        `json:"input_scopes,omitempty"`
+	ScopeRunes          map[string]int                  `json:"scope_runes,omitempty"`
 	InputRunes          int                             `json:"input_runes,omitempty"`
 	InputBytes          int                             `json:"input_bytes,omitempty"`
 	InspectedChunks     int                             `json:"inspected_chunks,omitempty"`

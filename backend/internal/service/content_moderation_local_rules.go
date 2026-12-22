@@ -1669,7 +1669,7 @@ func (e *localRuleEngine) evaluateInput(protocol string, body []byte, protection
 				if source.scope == "limit_exceeded" || source.taskBoundary {
 					continue
 				}
-				merged, decoded, _, err := moderationDecodedSegments(source.text)
+				merged, decoded, _, err := protection[0].decodedSegments(source.text)
 				context := &localDecodedContext{text: merged, incomplete: err != nil}
 				if len(decoded) > 0 || err != nil {
 					sources[i].decodeContext = context

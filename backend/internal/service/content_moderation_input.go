@@ -178,6 +178,15 @@ func extractContentModerationKeywordText(protocol string, body []byte) string {
 	return extractContentModerationInput(protocol, body, false).Text
 }
 
+func (cfg *ContentModerationConfig) moderationKeywordText(protocol string, body []byte) string {
+	// The legacy collector treats a scalar in the images array as text.
+	// Only the image endpoint's prompt belongs in a text-only scan.
+	if cfg.Protection.ExcludeImages && protocol == ContentModerationProtocolOpenAIImages {
+		return normalizeContentModerationText(gjson.GetBytes(body, "prompt").String())
+	}
+	return extractContentModerationKeywordText(protocol, body)
+}
+
 type moderationTextCollector struct {
 	filterReminders bool
 }

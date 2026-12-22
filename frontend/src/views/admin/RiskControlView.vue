@@ -1381,6 +1381,10 @@
 
           <div v-if="inputDetailRow.engine_meta?.input_scope" class="rounded border p-3 text-xs dark:border-dark-700" data-test="audit-protection-metadata">
             {{ t('admin.riskControl.protection.auditMeta', { scope: moderationScopeText(inputDetailRow.engine_meta.input_scopes, inputDetailRow.engine_meta.input_scope), chars: inputDetailRow.engine_meta.input_runes ?? 0, inspected: inputDetailRow.engine_meta.inspected_chunks ?? 0, total: inputDetailRow.engine_meta.total_chunks ?? 0, decoded: inputDetailRow.engine_meta.decoded_segments ?? 0, cached: String(inputDetailRow.engine_meta.cache_hit ?? false) }) }}
+            <p v-for="(count, scope) in inputDetailRow.engine_meta.scope_runes" :key="scope" class="mt-1">
+              {{ t('admin.riskControl.protection.scopeSize', { scope: moderationScopeText([String(scope)]), count }) }}
+            </p>
+            <p v-if="['input', 'routing'].includes(inputDetailRow.engine_meta.engine) && inputDetailRow.engine_meta.failure_detail" class="mt-1 break-all">{{ inputDetailRow.engine_meta.failure_detail }}</p>
             <p class="mt-1 break-all">{{ inputDetailRow.engine_meta.policy_version }}</p>
 			<p v-if="inputDetailRow.engine_meta.failure_disposition" class="mt-1" data-test="audit-failure-disposition">
 			  {{ t(`admin.riskControl.protection.failure${inputDetailRow.engine_meta.failure_disposition === 'allowed' ? 'Allowed' : 'Blocked'}`) }} · {{ inputDetailRow.engine_meta.failure_reason }}
@@ -1606,9 +1610,9 @@ const savedEngine = ref<ModerationEngine>('openai')
 const routingEnabled = ref(false)
 const routingChannels = ref<ModerationChannelDraft[]>([])
 const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
-const engineLabel = (engine: ModerationChannelEngine | 'local_rules') => engine === 'local_rules'
+const engineLabel = (engine: ModerationChannelEngine | 'local_rules' | 'input' | 'routing') => engine === 'local_rules'
   ? t('admin.riskControl.localRules.engine')
-  : ({ openai: 'OpenAI', typesafe: 'TypeSafe AI', qwen: 'Qwen', qwen_guard: 'Qwen3Guard', bailian_guardrail: t('admin.riskControl.bailianGuardrail'), aliyun_guardrail: t('admin.riskControl.aliyunGuardrail') })[engine]
+  : ({ input: t('admin.riskControl.protection.inputStage'), routing: t('admin.riskControl.protection.routingStage'), openai: 'OpenAI', typesafe: 'TypeSafe AI', qwen: 'Qwen', qwen_guard: 'Qwen3Guard', bailian_guardrail: t('admin.riskControl.bailianGuardrail'), aliyun_guardrail: t('admin.riskControl.aliyunGuardrail') })[engine]
 const aliyunGuardrailServices = ['query_security_check_pro', 'query_security_check', 'query_security_check_cb', 'text_img_security_check']
 const bailianGuardrailBaseURL = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 const aliyunGuardrailRegions = ['cn-beijing', 'cn-shanghai', 'cn-hangzhou', 'cn-shenzhen', 'cn-chengdu', 'cn-hongkong', 'ap-southeast-1', 'eu-central-1', 'us-east-1']

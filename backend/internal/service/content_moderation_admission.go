@@ -212,6 +212,13 @@ func (s *ContentModerationService) acquireModerationPermit(ctx context.Context, 
 	if limiter != nil {
 		if err := limiter.Wait(queueCtx); err != nil {
 			release()
+			// Wait can reject a reservation *before* the deadline fires.
+			// Report an exhausted request deadline separately from queue saturation.
+			if deadline, ok := ctx.Deadline(); ok && ctx.Err() == nil {
+				if queueDeadline, _ := queueCtx.Deadline(); queueDeadline.Equal(deadline) {
+					return nil, context.DeadlineExceeded
+				}
+			}
 			return nil, moderationQueueError(ctx)
 		}
 	}

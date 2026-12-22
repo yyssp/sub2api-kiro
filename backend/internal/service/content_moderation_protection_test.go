@@ -548,6 +548,8 @@ func TestModerationProtectionUpdateConfigRoundTripAndValidation(t *testing.T) {
 	p.Enabled = true
 	p.MaxConcurrency = 256
 	p.MaxInputRunes = 80000000
+	p.ExcludeImages = true
+	p.MaxEncodedBytes = 4 * 1024 * 1024
 	p.DeadlineMS = 300000
 	p.QueueWaitMS = 120000
 	workers, queue, timeout := 128, 250000, 90000

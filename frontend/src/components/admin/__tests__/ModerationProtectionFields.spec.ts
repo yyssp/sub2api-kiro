@@ -19,6 +19,8 @@ function render(engine = 'openai') {
 
 describe('ModerationProtectionFields', () => {
   it('defaults to current user content and migrates legacy scope presets', () => {
+    expect(normalizeModerationProtection({}).exclude_images).toBe(false)
+    expect(normalizeModerationProtection({ exclude_images: true }).exclude_images).toBe(true)
     expect(defaultModerationProtection().input_scopes).toEqual(['current_user'])
     expect(normalizeModerationProtection({ input_scope: 'user_context' }).input_scopes).toEqual(['current_user', 'system', 'user_history'])
     expect(normalizeModerationProtection({ input_scope: 'with_tools' }).input_scopes).toEqual(['current_user', 'system', 'user_history', 'tool_results'])
@@ -31,12 +33,14 @@ describe('ModerationProtectionFields', () => {
     expect(wrapper.findAllComponents(Select)).toHaveLength(1)
     wrapper.findAllComponents(Select)[0]!.vm.$emit('update:modelValue', 'allow')
     await nextTick()
+    await wrapper.get('[data-test="audit-images"]').setValue(false)
+    await wrapper.get('[data-test="max-encoded-bytes"]').setValue(4194304)
     await wrapper.get('[data-test="scope-tool_results"]').setValue(true)
     await wrapper.get('[data-test="scope-current_user"]').setValue(false)
     await wrapper.get('[data-test="protection-cache"]').setValue(true)
     const config = wrapper.getComponent(ModerationProtectionFields).props('modelValue')
-    expect(config).toMatchObject({ enabled: true, failure_policy: 'allow', input_scopes: ['tool_results'], cache_enabled: true })
-    expect(wrapper.findAll('input[type="number"]')).toHaveLength(9)
+    expect(config).toMatchObject({ enabled: true, exclude_images: true, max_encoded_bytes: 4194304, failure_policy: 'allow', input_scopes: ['tool_results'], cache_enabled: true })
+    expect(wrapper.findAll('input[type="number"]')).toHaveLength(10)
     await wrapper.get('[data-test="protection-score-floor"]').setValue(0.92)
     expect(wrapper.getComponent(ModerationProtectionFields).props('modelValue').min_block_score).toBe(0.92)
 	await wrapper.get('[data-test="protection-rpm"]').setValue(60)

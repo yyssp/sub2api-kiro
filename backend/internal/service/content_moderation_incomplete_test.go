@@ -1198,14 +1198,14 @@ func TestLocalRulesDecodedCapacityKeepsLaterSmallProof(t *testing.T) {
 		}
 		encoded := base64.StdEncoding.EncodeToString([]byte(small))
 		for _, reverse := range []bool{false, true} {
-			text := strings.Repeat(safe+"\n", 5) + encoded
+			text := strings.Repeat(safe+"\n", 11) + encoded
 			if reverse {
-				text = encoded + "\n" + strings.Repeat(safe+"\n", 5)
+				text = encoded + "\n" + strings.Repeat(safe+"\n", 11)
 			}
 			view, _, err := moderationDecodedView(text)
 			require.Error(t, err)
 			require.Contains(t, view, small)
-			require.LessOrEqual(t, len(view), 2*1024*1024)
+			require.LessOrEqual(t, len(view)-len(text), 2*1024*1024)
 			raw, err := os.ReadFile("testdata/moderation_k1_transfer_policy.json")
 			require.NoError(t, err)
 			var policy LocalRulesPreviewInput
@@ -1951,7 +1951,7 @@ func TestLocalRulesIncompleteDecodedExclusionsAndIndependentPlainKeyword(t *test
 		segments += " " + encode(fmt.Sprintf("This is ordinary reference documentation segment number %d.", i))
 	}
 	capacity := first
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 17; i++ {
 		capacity += " " + encode("Ordinary public reference material "+strings.Repeat("a", 128*1024))
 	}
 	cases := []struct{ name, text, limit string }{

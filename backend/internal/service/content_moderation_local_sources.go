@@ -1182,7 +1182,7 @@ func (c *localRuleSourceCollector) nativeToolResults(item gjson.Result, index in
 	if localSourceString(localSourceGet(item, "type")) == "image_generation_call" && localSourceGet(item, "result").Exists() {
 		// Generated image bytes have a known assistant-tool source. They must
 		// not be reclassified as an opaque user reference or lexical text.
-		if c.media != nil {
+		if c.media != nil && !c.media.skipImage() {
 			format := localSourceString(localSourceGet(item, "output_format"))
 			if format == "" {
 				format = "png"

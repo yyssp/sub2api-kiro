@@ -393,8 +393,10 @@ type ContentModerationCheckInput struct {
 }
 
 type ContentModerationInput struct {
-	Text   string
-	Images []string
+	Text          string
+	Images        []string
+	skippedImages int
+	scopeRunes    map[string]int
 }
 
 func (in *ContentModerationInput) Normalize() {
@@ -1213,8 +1215,17 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		reusedScan = nil
 	}
 	input.KeywordScan = reusedScan
-	content := ExtractContentModerationInput(input.Protocol, input.Body)
-	keywordText := extractContentModerationKeywordText(input.Protocol, input.Body)
+	var content ContentModerationInput
+	if !protectedModerationEnabled(cfg) {
+		content = ExtractContentModerationInput(input.Protocol, input.Body)
+		if cfg.Protection.ExcludeImages {
+			content.Images = nil
+			if input.Protocol == ContentModerationProtocolOpenAIImages {
+				content.Text = cfg.moderationKeywordText(input.Protocol, input.Body)
+			}
+		}
+	}
+	keywordText := cfg.moderationKeywordText(input.Protocol, input.Body)
 	if strings.EqualFold(strings.TrimSpace(input.Provider), PlatformOpenAI) && usesExtendedOpenAIKeywordText(input.Protocol) {
 		if reusedScan != nil {
 			keywordText = reusedScan.Text
@@ -1229,7 +1240,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		// Keyword policy keeps its original task view. Wider semantic scopes
 		// must not turn a quoted history/system token into a new raw-word ban.
 		if cfg.Protection.DecodeBase64 {
-			view, segments, _, decodeErr := moderationDecodedSegments(keywordText)
+			view, segments, _, decodeErr := cfg.Protection.decodedSegments(keywordText)
 			if view != "" {
 				keywordText = view
 			}
@@ -1321,14 +1332,13 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"body_bytes", len(input.Body))
 		return allow, nil
 	}
-	slog.Debug("content_moderation.input_extracted",
+	slog.Debug("content_moderation.local_scan_complete",
 		"user_id", input.UserID,
 		"api_key_id", input.APIKeyID,
 		"group_id", contentModerationLogGroupID(input.GroupID),
 		"endpoint", input.Endpoint,
 		"protocol", input.Protocol,
-		"text_runes", len([]rune(content.Text)),
-		"image_count", len(content.Images))
+		"keyword_bytes", len(keywordText))
 	if cfg.synchronous() {
 		if cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 			keyword, hit := legacyKeyword, legacyHit
@@ -1400,6 +1410,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			canAuditPartialInput := errors.Is(inspectErr, errModerationUnresolvedItemReference) &&
 				cfg.Protection.FailurePolicy == "allow" && !content.IsEmpty()
 			if !canAuditPartialInput {
+				var mediaErr unsupportedModerationMedia
+				if errors.As(inspectErr, &mediaErr) {
+					detail := &moderationAPIResult{EngineMeta: &ContentModerationEngineMeta{Engine: "input", FailureDetail: string(mediaErr)}}
+					return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error(), detail), nil
+				}
 				return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error()), nil
 			}
 			// Preserve the configured incomplete-input disposition, while still
@@ -1411,7 +1426,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			} else {
 				incompleteDecision = s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error())
 			}
-		} else if input.RealtimeEvent && content.IsEmpty() {
+		} else if content.IsEmpty() {
+			// Extraction only returns an empty success for a validated realtime
+			// event or a task containing only explicitly excluded images.
 			if incompleteDecision != nil {
 				return incompleteDecision, nil
 			}
@@ -1425,6 +1442,12 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 	} else {
 		content.Normalize()
+	}
+	if content.skippedImages > 0 || len(content.Text) >= 100000 {
+		slog.Info("content_moderation.input_sizes", "protocol", input.Protocol,
+			"input_runes", utf8.RuneCountInString(content.Text), "current_user_runes", content.scopeRunes["current_user"],
+			"system_runes", content.scopeRunes["system"], "skipped_images", content.skippedImages,
+			"decoded_segments", input.protectionDecoded)
 	}
 	hashText := content.Hash()
 	if incompleteDecision == nil && cfg.PreHashCheckEnabled && s.hashCache != nil {
@@ -1539,6 +1562,10 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	start := time.Now()
 	result, err := s.callProtectedModeration(ctx, input, cfg, content, trackPreBlock)
 	latency := int(time.Since(start).Milliseconds())
+	if result != nil && result.EngineMeta != nil {
+		result.EngineMeta.ScopeRunes = content.scopeRunes
+		result.EngineMeta.SkippedImages += content.skippedImages
+	}
 	if err != nil {
 		failureReason := moderationFailureReason(err)
 		auditEngine, channelID, failureStatus, failureChunkIndex := cfg.Engine, "", moderationProviderStatus(err), 0
@@ -1624,6 +1651,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		s.recordPreBlockSyncMetric(latency, action)
 	}
 	slog.Info("content_moderation.audit_result",
+		"skipped_images", content.skippedImages,
 		"user_id", input.UserID,
 		"api_key_id", input.APIKeyID,
 		"group_id", contentModerationLogGroupID(input.GroupID),
@@ -2455,13 +2483,13 @@ func (s *ContentModerationService) KeywordSessionPolicy(ctx context.Context, inp
 	if strings.EqualFold(strings.TrimSpace(input.Provider), PlatformOpenAI) && usesExtendedOpenAIKeywordText(input.Protocol) {
 		keywordText = extractOpenAIKeywordText(input.Protocol, input.Body)
 	} else {
-		keywordText = extractContentModerationKeywordText(input.Protocol, input.Body)
+		keywordText = cfg.moderationKeywordText(input.Protocol, input.Body)
 	}
 	keywordStablePrefix := len(keywordText)
 	keywordDecodeState := localKeywordDecodeState{stablePrefixBytes: keywordStablePrefix}
 	var keywordDecodeError error
 	if protectedModerationEnabled(cfg) && cfg.Protection.DecodeBase64 {
-		view, segments, _, decodeErr := moderationDecodedSegments(keywordText)
+		view, segments, _, decodeErr := cfg.Protection.decodedSegments(keywordText)
 		if view != "" {
 			keywordText = view
 		}

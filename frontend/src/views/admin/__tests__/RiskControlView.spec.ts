@@ -244,12 +244,13 @@ describe('admin RiskControlView', () => {
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
     await wrapper.get('[data-test="protection-enabled"]').setValue(true)
     await wrapper.get('[data-test="scope-system"]').setValue(true)
+    await wrapper.get('[data-test="audit-images"]').setValue(false)
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
     await flushPromises()
 
     expect(showError).not.toHaveBeenCalled()
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
-      protection: expect.objectContaining({ enabled: true, input_scopes: ['current_user', 'system'] }),
+      protection: expect.objectContaining({ enabled: true, exclude_images: true, input_scopes: ['current_user', 'system'] }),
     }))
     wrapper.unmount()
   })
