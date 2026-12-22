@@ -1667,8 +1667,17 @@ const engineFields = ['base_url', 'model', 'proxy_id', 'api_keys_text', 'api_key
 type EngineDraft = Pick<typeof configForm, typeof engineFields[number]> & { pendingDeletes: string[] }
 const engineDrafts = ref<Partial<Record<ModerationEngine, EngineDraft>>>({})
 
+function cloneConfigValue<T>(value: T): T {
+  const raw = toRaw(value)
+  if (Array.isArray(raw)) return raw.map(item => cloneConfigValue(item)) as T
+  if (raw && typeof raw === 'object') {
+    return Object.fromEntries(Object.entries(raw).map(([key, item]) => [key, cloneConfigValue(item)])) as T
+  }
+  return raw
+}
+
 function captureEngineDraft(): EngineDraft {
-  return structuredClone({ ...Object.fromEntries(engineFields.map(key => [key, toRaw(configForm)[key]])), pendingDeletes: [...pendingDeleteApiKeyHashes.value] }) as EngineDraft
+  return cloneConfigValue({ ...Object.fromEntries(engineFields.map(key => [key, configForm[key]])), pendingDeletes: pendingDeleteApiKeyHashes.value }) as EngineDraft
 }
 
 function switchEngine(value: string | number | boolean | null) {
@@ -1677,7 +1686,7 @@ function switchEngine(value: string | number | boolean | null) {
   configForm.engine = value
   const draft = engineDrafts.value[value]
   if (draft) {
-    const { pendingDeletes, ...fields } = structuredClone(toRaw(draft))
+    const { pendingDeletes, ...fields } = cloneConfigValue(draft)
     Object.assign(configForm, fields)
     pendingDeleteApiKeyHashes.value = pendingDeletes
   }
@@ -2327,7 +2336,7 @@ function applyConfig(config: ContentModerationConfig) {
     api_key_text: '',
     clear_api_key: false,
   }))
-  configForm.protection = normalizeModerationProtection(structuredClone(config.protection ?? {}))
+  configForm.protection = normalizeModerationProtection(cloneConfigValue(config.protection ?? {}))
   savedEngine.value = config.engine ?? 'openai'
   configForm.engine = savedEngine.value
   configForm.enabled = config.enabled
@@ -2377,7 +2386,7 @@ function applyConfig(config: ContentModerationConfig) {
     openai: engineDraftFromConfig(config.engine_configs?.openai ?? (savedEngine.value === 'openai' ? config : undefined), 'openai'),
     typesafe: engineDraftFromConfig(config.engine_configs?.typesafe ?? (savedEngine.value === 'typesafe' ? config : undefined), 'typesafe'),
   }
-  const { pendingDeletes, ...fields } = structuredClone(toRaw(engineDrafts.value[configForm.engine]!))
+  const { pendingDeletes, ...fields } = cloneConfigValue(engineDrafts.value[configForm.engine]!)
   Object.assign(configForm, fields)
   pendingDeleteApiKeyHashes.value = [...pendingDeletes]
 }
@@ -2452,7 +2461,7 @@ async function saveConfig() {
       }
     }
     const payload: UpdateContentModerationConfig = {
-      protection: structuredClone(toRaw(configForm.protection)),
+      protection: cloneConfigValue(configForm.protection),
       engine: configForm.engine,
       enabled: configForm.enabled,
       mode: configForm.mode,

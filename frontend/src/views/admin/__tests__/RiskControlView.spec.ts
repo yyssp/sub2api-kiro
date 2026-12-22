@@ -225,6 +225,35 @@ describe('admin RiskControlView', () => {
     }))
   })
 
+  it('saves protection scopes after editing the nested scope array', async () => {
+    const wrapper = mount(RiskControlView, {
+      global: {
+        stubs: {
+          AppLayout: AppLayoutStub,
+          BaseDialog: BaseDialogStub,
+          Icon: true,
+          Select: true,
+          Toggle: true,
+          Pagination: true,
+          ModelWhitelistSelector: ModelWhitelistSelectorStub,
+          ProxySelector: true,
+        },
+      },
+    })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await wrapper.get('[data-test="protection-enabled"]').setValue(true)
+    await wrapper.get('[data-test="scope-system"]').setValue(true)
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+
+    expect(showError).not.toHaveBeenCalled()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
+      protection: expect.objectContaining({ enabled: true, input_scopes: ['current_user', 'system'] }),
+    }))
+    wrapper.unmount()
+  })
+
   it('offers only destination groups without group blocking and outside the review scope', async () => {
     getConfig.mockResolvedValue({ ...baseConfig(), mode: 'reroute', all_groups: false, group_ids: [1], reroute: { group_id: 2 } })
     getGroups.mockResolvedValue([
