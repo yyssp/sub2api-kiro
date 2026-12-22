@@ -17,10 +17,28 @@ import (
 type moderationProviderError struct {
 	Status     int
 	RetryAfter time.Duration
+	Detail     string
 }
 
 func (e *moderationProviderError) Error() string {
 	return fmt.Sprintf("moderation api status %d", e.Status)
+}
+
+func moderationProviderDetail(err error) string {
+	var unavailable *moderationChannelUnavailableError
+	if errors.As(err, &unavailable) {
+		return trimRunes(unavailable.Detail, 512)
+	}
+	var provider *moderationProviderError
+	if errors.As(err, &provider) {
+		return trimRunes(strings.Map(func(r rune) rune {
+			if r == '\n' || r == '\r' || r == '\t' || r >= 0x20 {
+				return r
+			}
+			return ' '
+		}, provider.Detail), 512)
+	}
+	return ""
 }
 
 func moderationRetryAfter(value string, now time.Time) time.Duration {

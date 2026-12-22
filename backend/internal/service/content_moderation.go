@@ -1529,6 +1529,10 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			}
 			failureChunkIndex = result.EngineMeta.FailureChunkIndex
 		}
+		failureDetail := moderationProviderDetail(err)
+		if result != nil && result.EngineMeta != nil && result.EngineMeta.FailureDetail != "" {
+			failureDetail = result.EngineMeta.FailureDetail
+		}
 		if trackPreBlock {
 			s.recordPreBlockSyncMetric(latency, ContentModerationActionError)
 		}
@@ -1548,6 +1552,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			"input_bytes", len(input.Body),
 			"input_runes", utf8.RuneCountInString(content.Text),
 			"failure_chunk_index", failureChunkIndex,
+			"failure_detail", failureDetail,
 			"reason", failureReason)
 		if queueDelay != nil {
 			s.asyncErrors.Add(1)

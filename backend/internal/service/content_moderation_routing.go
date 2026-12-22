@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -19,6 +20,11 @@ import (
 var moderationChannelIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 var errNoModerationChannel = errors.New("no available moderation channel for this input")
 var errNoModerationAPIKey = errors.New("no moderation api key available")
+
+type moderationChannelUnavailableError struct{ Detail string }
+
+func (e *moderationChannelUnavailableError) Error() string { return errNoModerationChannel.Error() }
+func (e *moderationChannelUnavailableError) Unwrap() error { return errNoModerationChannel }
 
 type ContentModerationRoutingConfig struct {
 	Enabled  bool                       `json:"enabled"`
@@ -430,6 +436,7 @@ func (route *moderationRoute) reserve() bool {
 
 func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *ContentModerationConfig, images []string, evaluate func(context.Context, *ContentModerationConfig) (*moderationAPIResult, error)) (*moderationAPIResult, error) {
 	routes := append([]*moderationRoute(nil), cfg.moderationRoutes...)
+	allRoutes := append([]*moderationRoute(nil), routes...)
 	var result *moderationAPIResult
 	lastErr := errNoModerationChannel
 	for len(routes) > 0 && ctx.Err() == nil {
@@ -461,6 +468,7 @@ func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *Con
 			if err != nil {
 				value.EngineMeta.FailureStatusCode = moderationProviderStatus(err)
 				value.EngineMeta.FailureReason = moderationFailureReason(err)
+				value.EngineMeta.FailureDetail = moderationProviderDetail(err)
 			}
 			value.evaluationConfig = route.config
 			return value, err
@@ -473,7 +481,34 @@ func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *Con
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
+	if errors.Is(lastErr, errNoModerationChannel) {
+		return result, &moderationChannelUnavailableError{Detail: moderationRouteUnavailableDetail(s, allRoutes, images)}
+	}
 	return result, lastErr
+}
+
+func moderationRouteUnavailableDetail(s *ContentModerationService, routes []*moderationRoute, images []string) string {
+	if len(routes) == 0 {
+		return "all_enabled_routes_exhausted_or_incompatible"
+	}
+	compatible, credentialed, busy := 0, 0, 0
+	aliyunImages := slices.IndexFunc(images, func(image string) bool { return !aliyunGuardrailImageURL(image) }) < 0
+	for _, route := range routes {
+		canAuditImages := route.Engine == ContentModerationEngineOpenAI ||
+			(route.Engine == ContentModerationEngineAliyun && route.config.Model == aliyunGuardrailImageService && aliyunImages)
+		if len(images) > 0 && !canAuditImages {
+			continue
+		}
+		compatible++
+		if !s.moderationChannelHasKey(route.config) {
+			continue
+		}
+		credentialed++
+		if route.MaxConcurrency > 0 && route.state.active.Load() >= route.MaxConcurrency {
+			busy++
+		}
+	}
+	return fmt.Sprintf("routes=%d compatible=%d credentialed=%d busy=%d images=%d", len(routes), compatible, credentialed, busy, len(images))
 }
 
 func (route *moderationRoute) coolDownIfUnavailable(ctx context.Context, err error) {

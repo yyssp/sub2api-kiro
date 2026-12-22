@@ -76,6 +76,7 @@ type ContentModerationEngineMeta struct {
 	TotalChunks         int                             `json:"total_chunks,omitempty"`
 	FailureChunkIndex   int                             `json:"failure_chunk_index,omitempty"`
 	FailureStatusCode   int                             `json:"failure_status_code,omitempty"`
+	FailureDetail       string                          `json:"failure_detail,omitempty"`
 	InspectionComplete  bool                            `json:"inspection_complete"`
 	FinalAssessment     string                          `json:"final_assessment,omitempty"`
 	DecodedSegments     int                             `json:"decoded_segments,omitempty"`

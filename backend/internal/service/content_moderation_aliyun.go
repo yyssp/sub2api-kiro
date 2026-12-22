@@ -191,11 +191,13 @@ func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, 
 		*httpStatus = resp.StatusCode
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", aliyunGuardrailStatusError(resp.StatusCode, resp.Header.Get("Retry-After"))
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return "", aliyunGuardrailStatusErrorWithDetail(resp.StatusCode, resp.Header.Get("Retry-After"), string(bodyBytes))
 	}
 	var envelope struct {
-		Code int
-		Data struct{ Suggestion string }
+		Code    int
+		Message string
+		Data    struct{ Suggestion string }
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&envelope); err != nil || envelope.Code == 0 {
 		if ctx.Err() != nil {
@@ -204,7 +206,7 @@ func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, 
 		return "", errGuardrailBadResponse
 	}
 	if envelope.Code != http.StatusOK {
-		failure := aliyunGuardrailStatusError(envelope.Code, resp.Header.Get("Retry-After"))
+		failure := aliyunGuardrailStatusErrorWithDetail(envelope.Code, resp.Header.Get("Retry-After"), envelope.Message)
 		if httpStatus != nil {
 			*httpStatus = failure.Status
 		}
@@ -219,10 +221,15 @@ func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, 
 }
 
 func aliyunGuardrailStatusError(status int, retryAfter string) *moderationProviderError {
+	return aliyunGuardrailStatusErrorWithDetail(status, retryAfter, "")
+}
+
+func aliyunGuardrailStatusErrorWithDetail(status int, retryAfter, detail string) *moderationProviderError {
+	detail = trimRunes(strings.TrimSpace(detail), 512)
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusBadRequest, http.StatusTooManyRequests, 529, http.StatusRequestEntityTooLarge:
-		return &moderationProviderError{Status: status, RetryAfter: moderationRetryAfter(retryAfter, time.Now())}
+		return &moderationProviderError{Status: status, RetryAfter: moderationRetryAfter(retryAfter, time.Now()), Detail: detail}
 	default:
-		return &moderationProviderError{Status: http.StatusServiceUnavailable}
+		return &moderationProviderError{Status: http.StatusServiceUnavailable, Detail: detail}
 	}
 }

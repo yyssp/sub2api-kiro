@@ -275,6 +275,7 @@ func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, 
 		log.EngineMeta.FailureChunkIndex = attempt.FailureChunkIndex
 		log.EngineMeta.InputRunes = attempt.InputRunes
 		log.EngineMeta.FailureStatusCode = attempt.FailureStatusCode
+		log.EngineMeta.FailureDetail = attempt.FailureDetail
 	}
 	if decision.Blocked {
 		log.EngineMeta.FailureDisposition = "blocked"
