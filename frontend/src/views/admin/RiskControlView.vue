@@ -848,6 +848,24 @@
                   <label class="input-label">{{ t('admin.riskControl.channelMaxConcurrency') }}</label>
                   <input v-model.number="channel.max_concurrency" type="number" min="0" class="input" />
                 </div>
+                <div class="md:col-span-2 xl:col-span-4 rounded-lg border border-dashed border-gray-200 p-3 dark:border-dark-700">
+                  <p class="text-sm font-medium text-gray-800 dark:text-gray-100">{{ t('admin.riskControl.channelInspectionTitle') }}</p>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.channelInspectionHint') }}</p>
+                  <div class="mt-3 grid gap-3 md:grid-cols-3">
+                    <label class="flex items-center gap-2 text-sm">
+                      <input v-model="channel.inspection.chunk_enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600" />
+                      {{ t('admin.riskControl.channelChunkEnabled') }}
+                    </label>
+                    <label>
+                      <span class="input-label">{{ t('admin.riskControl.channelChunkRunes') }}</span>
+                      <input v-model.number="channel.inspection.chunk_runes" type="number" min="512" max="12000" class="input" :disabled="!channel.inspection.chunk_enabled" />
+                    </label>
+                    <label class="flex items-center gap-2 text-sm">
+                      <input v-model="channel.inspection.exclude_images" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600" />
+                      {{ t('admin.riskControl.channelExcludeImages') }}
+                    </label>
+                  </div>
+                </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.proxy') }}</label>
                   <ProxySelector v-model="channel.proxy_id" :proxies="proxies" :disabled="channel.id === 'openai' || channel.id === 'typesafe'" />
@@ -1516,7 +1534,11 @@ import { formatDateTime as formatDateTimeValue } from '@/utils/format'
 type SettingsTab = 'basic' | 'routing' | 'scope' | 'runtime' | 'response' | 'riskThresholds' | 'retention' | 'keywords'
 type WorkerSlotState = 'active' | 'idle' | 'disabled'
 type APIKeysWriteMode = 'append' | 'replace'
-type ModerationChannelDraft = UpdateContentModerationChannel & { api_key_count: number; api_key_text: string }
+type ModerationChannelDraft = Omit<UpdateContentModerationChannel, 'inspection'> & {
+  inspection: NonNullable<UpdateContentModerationChannel['inspection']>
+  api_key_count: number
+  api_key_text: string
+}
 type OverviewIcon = 'shield' | 'key' | 'users' | 'document'
 type OverviewItem = {
   key: string
@@ -1756,6 +1778,14 @@ function channelRuntimeStatus(id: string): ContentModerationChannelStatus | unde
   return status.value?.channels?.find((channel) => channel.id === id)
 }
 
+function defaultChannelInspection(): NonNullable<ModerationChannelDraft['inspection']> {
+  return { chunk_enabled: false, chunk_runes: 2000, exclude_images: true }
+}
+
+function normalizeChannelInspection(value: ModerationChannelDraft['inspection'] | undefined) {
+  return { ...defaultChannelInspection(), ...(value ?? {}) }
+}
+
 function addRoutingChannel() {
   const id = `qwen-${Date.now().toString(36)}-${++moderationChannelCounter}`
   routingChannels.value.push({
@@ -1774,6 +1804,7 @@ function addRoutingChannel() {
     api_key_text: '',
     api_keys: undefined,
     clear_api_key: false,
+    inspection: defaultChannelInspection(),
   })
 }
 
@@ -1798,6 +1829,7 @@ function addCurrentEngineRoutingChannel() {
     api_key_text: '',
     api_keys: undefined,
     clear_api_key: false,
+    inspection: defaultChannelInspection(),
   })
 }
 
@@ -2337,6 +2369,7 @@ function applyConfig(config: ContentModerationConfig) {
   routingEnabled.value = config.routing?.enabled ?? false
   routingChannels.value = (config.routing?.channels ?? []).map((channel) => ({
     ...channel,
+    inspection: normalizeChannelInspection(channel.inspection),
     api_key_text: '',
     clear_api_key: false,
   }))

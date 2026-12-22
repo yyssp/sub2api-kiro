@@ -31,14 +31,39 @@ type ContentModerationRoutingConfig struct {
 	Channels []ContentModerationChannel `json:"channels"`
 }
 
+// ContentModerationChannelInspection controls how one audit channel receives
+// the already extracted request content. A nil value keeps the safe channel
+// defaults for configurations written before these fields existed.
+type ContentModerationChannelInspection struct {
+	ChunkEnabled  bool `json:"chunk_enabled"`
+	ChunkRunes    int  `json:"chunk_runes"`
+	ExcludeImages bool `json:"exclude_images"`
+}
+
+func defaultContentModerationChannelInspection() *ContentModerationChannelInspection {
+	return &ContentModerationChannelInspection{ChunkEnabled: false, ChunkRunes: 2000, ExcludeImages: true}
+}
+
+func (settings ContentModerationChannelSettings) inspectionSettings() ContentModerationChannelInspection {
+	if settings.Inspection == nil {
+		return *defaultContentModerationChannelInspection()
+	}
+	inspection := *settings.Inspection
+	if inspection.ChunkRunes == 0 {
+		inspection.ChunkRunes = 2000
+	}
+	return inspection
+}
+
 type ContentModerationChannelSettings struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Engine         string `json:"engine"`
-	Enabled        bool   `json:"enabled"`
-	Priority       int    `json:"priority"`
-	Weight         int    `json:"weight"`
-	MaxConcurrency int64  `json:"max_concurrency"`
+	ID             string                              `json:"id"`
+	Name           string                              `json:"name"`
+	Engine         string                              `json:"engine"`
+	Enabled        bool                                `json:"enabled"`
+	Priority       int                                 `json:"priority"`
+	Weight         int                                 `json:"weight"`
+	MaxConcurrency int64                               `json:"max_concurrency"`
+	Inspection     *ContentModerationChannelInspection `json:"inspection,omitempty"`
 }
 
 type ContentModerationChannel struct {
@@ -124,6 +149,13 @@ func (s *ContentModerationService) updateModerationRouting(ctx context.Context, 
 	hasEnabled := false
 	for _, item := range input.Channels {
 		settings := item.ContentModerationChannelSettings
+		if settings.Inspection != nil {
+			inspection := settings.inspectionSettings()
+			if inspection.ChunkRunes < 512 || inspection.ChunkRunes > 12000 {
+				return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_INSPECTION", "渠道分片大小须在512至12000字符之间")
+			}
+			settings.Inspection = &inspection
+		}
 		settings.Name = strings.TrimSpace(settings.Name)
 		if !moderationChannelIDPattern.MatchString(settings.ID) || settings.Name == "" || utf8.RuneCountInString(settings.Name) > 80 || !validModerationChannelEngine(settings.Engine) {
 			return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL", "审核渠道 ID、名称或类型无效")
@@ -226,6 +258,10 @@ func (cfg *ContentModerationConfig) moderationChannelConfig(channel ContentModer
 	out.moderationChannelID = channel.ID
 	out.Routing, out.moderationRoutes = nil, nil
 	out.applyEngineProfile(profile)
+	inspection := channel.inspectionSettings()
+	out.Protection.ChunkEnabled = inspection.ChunkEnabled
+	out.Protection.ChunkRunes = inspection.ChunkRunes
+	out.Protection.ExcludeImages = inspection.ExcludeImages
 	return &out
 }
 
@@ -348,9 +384,13 @@ func (s *ContentModerationService) tryModerationRoute(routes []*moderationRoute,
 		for len(routes) > 0 && routes[0].Priority == priority {
 			route := routes[0]
 			routes = routes[1:]
+			channelImages := images
+			if route.config != nil && route.config.Protection.ExcludeImages {
+				channelImages = nil
+			}
 			canAuditImages := route.Engine == ContentModerationEngineOpenAI ||
 				(route.Engine == ContentModerationEngineAliyun && route.config.Model == aliyunGuardrailImageService && aliyunImages)
-			if len(images) > 0 && !canAuditImages || route.state.cooldownUntil.Load() > now ||
+			if len(channelImages) > 0 && !canAuditImages || route.state.cooldownUntil.Load() > now ||
 				!s.moderationChannelHasKey(route.config) {
 				continue
 			}
@@ -499,9 +539,13 @@ func moderationRouteUnavailableDetail(s *ContentModerationService, routes []*mod
 	now := time.Now().UnixNano()
 	aliyunImages := slices.IndexFunc(images, func(image string) bool { return !aliyunGuardrailImageURL(image) }) < 0
 	for _, route := range routes {
+		channelImages := images
+		if route.config != nil && route.config.Protection.ExcludeImages {
+			channelImages = nil
+		}
 		canAuditImages := route.Engine == ContentModerationEngineOpenAI ||
 			(route.Engine == ContentModerationEngineAliyun && route.config.Model == aliyunGuardrailImageService && aliyunImages)
-		if len(images) > 0 && !canAuditImages {
+		if len(channelImages) > 0 && !canAuditImages {
 			continue
 		}
 		compatible++

@@ -9,6 +9,12 @@ export interface ContentModerationRerouteTarget {
 export type ModerationEngine = 'openai' | 'typesafe'
 export type ModerationChannelEngine = ModerationEngine | 'qwen' | 'qwen_guard' | 'bailian_guardrail' | 'aliyun_guardrail'
 
+export interface ModerationChannelInspection {
+  chunk_enabled: boolean
+  chunk_runes: number
+  exclude_images: boolean
+}
+
 export interface ContentModerationChannel {
   id: string
   name: string
@@ -17,6 +23,7 @@ export interface ContentModerationChannel {
   priority: number
   weight: number
   max_concurrency: number
+  inspection?: ModerationChannelInspection
   base_url: string
   model: string
   proxy_id: number | null
@@ -141,6 +148,7 @@ export interface ModerationProtectionConfig {
   input_scope: 'current_user' | 'user_context' | 'with_tools' | 'custom'
   input_scopes?: ModerationInputScope[]
   exclude_images?: boolean
+  chunk_enabled?: boolean
   max_encoded_bytes?: number
   decode_base64: boolean
   max_input_runes: number
@@ -160,7 +168,7 @@ export type ModerationInputScope = 'current_user' | 'system' | 'user_history' | 
 
 export function defaultModerationProtection(): ModerationProtectionConfig {
   return { enabled: false, failure_policy: 'allow', non_retryable: true, input_scope: 'current_user', input_scopes: ['current_user'],
-    exclude_images: false, max_encoded_bytes: 262144, decode_base64: true, max_input_runes: 67108864, chunk_runes: 12000, deadline_ms: 120000,
+    exclude_images: true, chunk_enabled: false, max_encoded_bytes: 262144, decode_base64: true, max_input_runes: 67108864, chunk_runes: 2000, deadline_ms: 120000,
     cache_enabled: false, cache_ttl_sec: 60, cache_max_entries: 2048, requests_per_minute: 0, max_concurrency: 0, queue_wait_ms: 250, min_block_score: 0.9, semantic_rules: [] }
 }
 

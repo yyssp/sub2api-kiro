@@ -96,7 +96,7 @@ func (s *ContentModerationService) callAliyunGuardrail(ctx context.Context, cfg 
 	if strings.TrimSpace(text) == "" && imageURL == "" {
 		return nil, errGuardrailInputUnsupported
 	}
-	chunks, err := moderationChunks(text, aliyunGuardrailMaxRunes)
+	chunks, err := configuredModerationChunks(text, cfg.Protection)
 	if err != nil {
 		return nil, errGuardrailInputUnsupported
 	}
@@ -151,6 +151,16 @@ func (s *ContentModerationService) callAliyunGuardrail(ctx context.Context, cfg 
 		}
 	}
 	return result, nil
+}
+
+func configuredModerationChunks(text string, protection ContentModerationProtectionConfig) ([]string, error) {
+	if !protection.ChunkEnabled {
+		return []string{text}, nil
+	}
+	if protection.ChunkRunes <= 0 {
+		protection.ChunkRunes = aliyunGuardrailMaxRunes
+	}
+	return moderationChunks(text, protection.ChunkRunes)
 }
 
 func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, accessID, secret, body string, httpStatus *int) (string, error) {

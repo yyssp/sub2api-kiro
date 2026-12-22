@@ -39,6 +39,84 @@ func protectedTestInput(text string) ContentModerationCheckInput {
 	return ContentModerationCheckInput{UserID: 17, APIKeyID: 23, Provider: PlatformAnthropic, Protocol: ContentModerationProtocolAnthropicMessages, Model: "test-model", Endpoint: "/v1/messages", Body: body}
 }
 
+func TestModerationSystemPromptIsReusedOnlyForStableSession(t *testing.T) {
+	cfg := protectedTestConfig()
+	protectedTestSetScope(&cfg.Protection, "user_context")
+	cfg.Protection.CacheEnabled = false
+	var calls atomic.Int32
+	svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		if calls.Load() == 2 {
+			require.NotContains(t, string(body), "SYSTEM_CACHE_MARKER")
+		}
+		writeProtectionScores(w, false)
+	})
+	first := ContentModerationCheckInput{
+		UserID: 17, APIKeyID: 23, Provider: PlatformAnthropic,
+		Protocol: ContentModerationProtocolAnthropicMessages, Model: "test-model", Endpoint: "/v1/messages",
+		Body: []byte(`{"prompt_cache_key":"stable-session","system":"SYSTEM_CACHE_MARKER","messages":[{"role":"user","content":"first turn"}]}`),
+	}
+	second := first
+	second.Body = []byte(`{"prompt_cache_key":"stable-session","system":"SYSTEM_CACHE_MARKER","messages":[{"role":"user","content":"second turn"}]}`)
+	for _, input := range []ContentModerationCheckInput{first, second} {
+		decision, err := svc.Check(context.Background(), input)
+		require.NoError(t, err)
+		require.True(t, decision.Allowed)
+	}
+	require.Equal(t, int32(2), calls.Load())
+}
+
+func TestModerationImageOnlyInputNeverImplicitlyAllows(t *testing.T) {
+	cfg := protectedTestConfig()
+	cfg.Protection.ExcludeImages = true
+	var calls atomic.Int32
+	svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeProtectionScores(w, false)
+	})
+	input := ContentModerationCheckInput{
+		UserID: 17, APIKeyID: 23, Provider: PlatformOpenAI,
+		Protocol: ContentModerationProtocolOpenAIImages, Model: "test-model", Endpoint: "/v1/images",
+		Body: []byte(`{"prompt":"","images":["https://example.com/image.png"]}`),
+	}
+	content, _, inspectErr := protectedModerationInput(input, cfg)
+	require.NoError(t, inspectErr)
+	require.Empty(t, content.Text)
+	require.Len(t, content.Images, 1)
+	decision, err := svc.Check(context.Background(), input)
+	require.NoError(t, err)
+	require.True(t, decision.Blocked)
+	require.Equal(t, "moderation_input_incomplete", decision.ErrorCode)
+	require.Zero(t, calls.Load())
+}
+
+func TestModerationFlaggedChunkBlocksBeforeProviderOnLaterTurn(t *testing.T) {
+	cfg := protectedTestConfig()
+	cfg.PreHashCheckEnabled = true
+	cfg.Protection.ChunkEnabled = true
+	cfg.Protection.ChunkRunes = 512
+	var calls atomic.Int32
+	svc, _ := mediaAuditTestService(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeProtectionScores(w, true)
+	})
+	hashCache := &contentModerationTestHashCache{}
+	svc.hashCache = hashCache
+	makeInput := func(tail byte) ContentModerationCheckInput {
+		text := strings.Repeat("a", 512) + strings.Repeat(string(tail), 700)
+		body, _ := json.Marshal(map[string]any{"model": "test-model", "messages": []map[string]string{{"role": "user", "content": text}}})
+		return ContentModerationCheckInput{UserID: 17, APIKeyID: 23, Provider: PlatformAnthropic, Protocol: ContentModerationProtocolAnthropicMessages, Model: "test-model", Endpoint: "/v1/messages", Body: body}
+	}
+	first, err := svc.Check(context.Background(), makeInput('b'))
+	require.NoError(t, err)
+	require.True(t, first.Blocked)
+	second, err := svc.Check(context.Background(), makeInput('c'))
+	require.NoError(t, err)
+	require.True(t, second.Blocked)
+	require.Equal(t, int32(1), calls.Load(), "the previously flagged chunk must stop the later request before provider I/O")
+}
+
 // The service refreshes configuration in its workers while admin updates are
 // persisted. Match the repository's concurrent access contract in this fake.
 type protectedTestSettings struct {

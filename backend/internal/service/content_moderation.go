@@ -375,17 +375,20 @@ type ContentModerationCheckInput struct {
 	protectionDecoded  int
 	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
 	RequestID          string
-	UserID             int64
-	UserEmail          string
-	APIKeyID           int64
-	APIKeyName         string
-	GroupID            *int64
-	GroupName          string
-	Endpoint           string
-	Provider           string
-	Model              string
-	Protocol           string
-	Body               []byte
+	// SessionKey is an optional stable client conversation identifier. It is
+	// used only for safe system-prompt reuse and is never persisted with text.
+	SessionKey string
+	UserID     int64
+	UserEmail  string
+	APIKeyID   int64
+	APIKeyName string
+	GroupID    *int64
+	GroupName  string
+	Endpoint   string
+	Provider   string
+	Model      string
+	Protocol   string
+	Body       []byte
 	// KeywordScan, when non-nil, is a keyword scan already computed for this
 	// exact request body (e.g. by KeywordSessionPolicy). Check revalidates its
 	// Version against the current runtime snapshot before reuse.
@@ -397,6 +400,10 @@ type ContentModerationInput struct {
 	Images        []string
 	skippedImages int
 	scopeRunes    map[string]int
+	nonSystemText string
+	systemHash    string
+	sessionKey    string
+	incomplete    bool
 }
 
 func (in *ContentModerationInput) Normalize() {
@@ -664,6 +671,7 @@ type ContentModerationService struct {
 	routeWaitMu              sync.Mutex
 	routeAvailable           chan struct{}
 	protectionCache          moderationResultCache
+	systemPromptCache        moderationSystemPromptCache
 	settingRepo              SettingRepository
 	repo                     ContentModerationRepository
 	hashCache                ContentModerationHashCache
@@ -1407,8 +1415,10 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		var inspectErr error
 		content, input.protectionDecoded, inspectErr = protectedModerationInput(input, cfg)
 		if inspectErr != nil {
-			canAuditPartialInput := errors.Is(inspectErr, errModerationUnresolvedItemReference) &&
-				cfg.Protection.FailurePolicy == "allow" && !content.IsEmpty()
+			// If any auditable text was extracted, keep it on the remote path and
+			// attach an incomplete marker. A parser/media issue must never turn a
+			// request into an implicit allow by skipping the provider entirely.
+			canAuditPartialInput := cfg.Protection.FailurePolicy == "allow" && !content.IsEmpty()
 			if !canAuditPartialInput {
 				var mediaErr unsupportedModerationMedia
 				if errors.As(inspectErr, &mediaErr) {
@@ -1421,16 +1431,16 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			// sending the inspectable sources and an explicit omission marker to
 			// semantic moderation. The unknown referenced content is never
 			// represented as if it had been inspected.
-			if incompleteDecision != nil || localFault != nil {
-				incompleteDecision = protectionFailure(cfg, "moderation_input_incomplete")
-			} else {
-				incompleteDecision = s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", inspectErr.Error())
-			}
+			incompleteDecision = &ContentModerationDecision{Allowed: true, Action: ContentModerationActionError, ErrorCode: "moderation_input_incomplete"}
 		} else if content.IsEmpty() {
 			// Extraction only returns an empty success for a validated realtime
-			// event or a task containing only explicitly excluded images.
+			// event. An image-only request must never become an implicit allow just
+			// because the selected channel is configured to strip images.
 			if incompleteDecision != nil {
 				return incompleteDecision, nil
+			}
+			if content.skippedImages > 0 {
+				return s.recordProtectionFailure(ctx, input, cfg, "moderation_input_incomplete", "image_only_input"), nil
 			}
 			return allow, nil
 		} else if localIncompleteAllowed {
@@ -1608,7 +1618,11 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			s.asyncErrors.Add(1)
 		}
 		if protectedModerationEnabled(cfg) {
-			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", failureReason, result)
+			failureCode := "moderation_unavailable"
+			if failureReason == "image_only_input" || failureReason == "no_inspectable_input" || failureReason == "invalid_input_json" || strings.HasPrefix(failureReason, "unsupported_media_input") {
+				failureCode = "moderation_input_incomplete"
+			}
+			return s.recordProtectionFailure(ctx, input, cfg, failureCode, failureReason, result)
 		}
 		if cfg.RecordNonHits {
 			log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, content.ExcerptText(), &latency, queueDelay, failureReason)
