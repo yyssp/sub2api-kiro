@@ -69,7 +69,7 @@ function rule(index: number, key: 'id' | 'instruction' | 'threshold', e: Event) 
 	  <p class="text-xs text-gray-500">{{ label('capacityHint') }}</p>
 	  <div class="grid gap-4 md:grid-cols-3">
 	    <label>{{ label('rpm') }}<input class="input mt-1" data-test="protection-rpm" type="number" min="0" max="60000" :value="modelValue.requests_per_minute" @input="number('requests_per_minute', $event)" /></label>
-	    <label>{{ label('concurrency') }}<input class="input mt-1" type="number" min="0" max="128" :value="modelValue.max_concurrency" @input="number('max_concurrency', $event)" /></label>
+	    <label>{{ label('concurrency') }}<input class="input mt-1" type="number" min="0" :value="modelValue.max_concurrency" @input="number('max_concurrency', $event)" /></label>
 	    <label>{{ label('queueWait') }}<input class="input mt-1" type="number" min="1" max="2000" :value="modelValue.queue_wait_ms" @input="number('queue_wait_ms', $event)" /></label>
 	  </div>
       <div v-if="modelValue.cache_enabled" class="grid gap-4 md:grid-cols-2">

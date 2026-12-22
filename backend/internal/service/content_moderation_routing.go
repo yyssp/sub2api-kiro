@@ -16,8 +16,6 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
-const maxModerationChannels = 16
-
 var moderationChannelIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 var errNoModerationChannel = errors.New("no available moderation channel for this input")
 var errNoModerationAPIKey = errors.New("no moderation api key available")
@@ -109,9 +107,6 @@ func validModerationChannelEngine(engine string) bool {
 }
 
 func (s *ContentModerationService) updateModerationRouting(ctx context.Context, cfg *ContentModerationConfig, input UpdateContentModerationRoutingInput) error {
-	if len(input.Channels) > maxModerationChannels {
-		return infraerrors.BadRequest("INVALID_MODERATION_CHANNELS", "最多可配置 16 个审核渠道")
-	}
 	previous := make(map[string]ContentModerationChannel)
 	if cfg.Routing != nil {
 		for _, channel := range cfg.Routing.Channels {
@@ -131,8 +126,8 @@ func (s *ContentModerationService) updateModerationRouting(ctx context.Context, 
 			return infraerrors.BadRequest("DUPLICATE_MODERATION_CHANNEL", "审核渠道 ID 不能重复")
 		}
 		seen[settings.ID] = struct{}{}
-		if settings.Priority < 1 || settings.Priority > 1000 || settings.Weight < 1 || settings.Weight > 1000 || settings.MaxConcurrency < 0 || settings.MaxConcurrency > 100000 {
-			return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_LIMITS", "优先级和权重须在 1–1000 之间，并发上限须在 0–100000 之间")
+		if settings.Priority < 1 || settings.Priority > 1000 || settings.Weight < 1 || settings.Weight > 1000 || settings.MaxConcurrency < 0 {
+			return infraerrors.BadRequest("INVALID_MODERATION_CHANNEL_LIMITS", "优先级和权重须在 1–1000 之间，并发上限不能小于 0")
 		}
 		channel := ContentModerationChannel{ContentModerationChannelSettings: settings}
 		if validModerationEngine(settings.ID) {
@@ -274,10 +269,10 @@ func (cfg *ContentModerationConfig) moderationRuntimeConfig(previous *contentMod
 		return out
 	}
 	for _, channel := range cfg.Routing.Channels {
-		if !channel.Enabled || len(out.moderationRoutes) >= maxModerationChannels ||
+		if !channel.Enabled ||
 			!moderationChannelIDPattern.MatchString(channel.ID) || !validModerationChannelEngine(channel.Engine) ||
 			channel.Priority < 1 || channel.Priority > 1000 || channel.Weight < 1 || channel.Weight > 1000 ||
-			channel.MaxConcurrency < 0 || channel.MaxConcurrency > 100000 {
+			channel.MaxConcurrency < 0 {
 			continue
 		}
 		profile := cfg.moderationChannelConfig(channel)
@@ -342,8 +337,8 @@ func (s *ContentModerationService) tryModerationRoute(routes []*moderationRoute,
 	now := time.Now().UnixNano()
 	for len(routes) > 0 {
 		priority := routes[0].Priority
-		var eligible [maxModerationChannels]*moderationRoute
-		count, weight := 0, 0
+		eligible := make([]*moderationRoute, 0, len(routes))
+		weight := 0
 		for len(routes) > 0 && routes[0].Priority == priority {
 			route := routes[0]
 			routes = routes[1:]
@@ -357,13 +352,12 @@ func (s *ContentModerationService) tryModerationRoute(routes []*moderationRoute,
 				busy = true
 				continue
 			}
-			eligible[count] = route
-			count++
+			eligible = append(eligible, route)
 			weight += route.Weight
 		}
-		for count > 0 {
+		for len(eligible) > 0 {
 			index := 0
-			if count > 1 {
+			if len(eligible) > 1 {
 				for pick := rand.IntN(weight); pick >= eligible[index].Weight; index++ {
 					pick -= eligible[index].Weight
 				}
@@ -374,8 +368,7 @@ func (s *ContentModerationService) tryModerationRoute(routes []*moderationRoute,
 			}
 			busy = true
 			weight -= route.Weight
-			count--
-			eligible[index] = eligible[count]
+			eligible = slices.Delete(eligible, index, index+1)
 		}
 	}
 	return nil, busy
@@ -436,8 +429,7 @@ func (route *moderationRoute) reserve() bool {
 }
 
 func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *ContentModerationConfig, images []string, evaluate func(context.Context, *ContentModerationConfig) (*moderationAPIResult, error)) (*moderationAPIResult, error) {
-	var candidates [maxModerationChannels]*moderationRoute
-	routes := candidates[:copy(candidates[:], cfg.moderationRoutes)]
+	routes := append([]*moderationRoute(nil), cfg.moderationRoutes...)
 	var result *moderationAPIResult
 	lastErr := errNoModerationChannel
 	for len(routes) > 0 && ctx.Err() == nil {
@@ -466,6 +458,10 @@ func (s *ContentModerationService) routeModeration(ctx context.Context, cfg *Con
 				value.EngineMeta = &ContentModerationEngineMeta{Engine: route.Engine, Model: route.config.Model}
 			}
 			value.EngineMeta.ChannelID, value.EngineMeta.ChannelName = route.ID, route.Name
+			if err != nil {
+				value.EngineMeta.FailureStatusCode = moderationProviderStatus(err)
+				value.EngineMeta.FailureReason = moderationFailureReason(err)
+			}
 			value.evaluationConfig = route.config
 			return value, err
 		}()

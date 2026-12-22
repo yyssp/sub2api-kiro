@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -125,10 +127,10 @@ func TestModerationReliabilityRetryAttemptTimeout(t *testing.T) {
 		})
 		route := cfg.moderationRoutes[0]
 		route.config.TimeoutMS, route.config.RetryCount = 100, 1
-		result, err := svc.callProtectedModeration(t.Context(), protectedTestInput("test"), cfg, ContentModerationInput{Text: strings.Repeat("文", 2500)}, true)
+		result, err := svc.callProtectedModeration(t.Context(), protectedTestInput("test"), cfg, ContentModerationInput{Text: strings.Repeat("文", 1500)}, true)
 		require.NoError(t, err)
 		require.True(t, result.Flagged)
-		require.Equal(t, []int{2500, 2500}, sizes)
+		require.Equal(t, []int{1500, 1500}, sizes)
 		require.True(t, result.EngineMeta.InspectionComplete)
 		require.Equal(t, 1, result.EngineMeta.InspectedChunks)
 		require.Zero(t, route.state.cooldownUntil.Load())
@@ -158,24 +160,74 @@ func TestModerationReliabilityBusyRoute(t *testing.T) {
 	})
 }
 
-func TestModerationReliabilityAliyunWholeTextLimit(t *testing.T) {
+func TestModerationReliabilityAliyunChunksInputBeyondLocalRuleSize(t *testing.T) {
 	const size = maxLocalRuleTextBytes + 4096
 	text := strings.Repeat("ordinary audit text. ", size/20)
-	calls := 0
+	text += "TAIL_AUDITED"
+	var expected []string
+	expectedChunks := map[string]int{}
+	var expectedMu sync.Mutex
+	var calls atomic.Int32
 	svc, cfg := moderationReliabilityService(t, func(req *http.Request) (*http.Response, error) {
 		require.NoError(t, req.ParseForm())
 		var params struct{ Content string }
 		require.NoError(t, json.Unmarshal([]byte(req.PostForm.Get("ServiceParameters")), &params))
-		require.Contains(t, params.Content, "TAIL_AUDITED")
-		require.Greater(t, len([]rune(params.Content)), maxLocalRuleTextBytes)
-		calls++
+		require.LessOrEqual(t, utf8.RuneCountInString(params.Content), aliyunGuardrailMaxRunes)
+		expectedMu.Lock()
+		defer expectedMu.Unlock()
+		require.Greater(t, expectedChunks[params.Content], 0, "unexpected audit chunk")
+		expectedChunks[params.Content]--
+		calls.Add(1)
 		return moderationTestSuggestion("pass")
 	})
-	text += "TAIL_AUDITED"
+	content, _, err := protectedModerationInput(protectedTestInput(text), cfg)
+	require.NoError(t, err)
+	require.Contains(t, content.Text, "TAIL_AUDITED")
+	expected = mustModerationChunks(t, content.Text, aliyunGuardrailMaxRunes)
+	for _, chunk := range expected {
+		expectedChunks[chunk]++
+	}
 	cfg.Protection.MaxInputRunes = len([]rune(text)) + 128
 	cfg.moderationRoutes[0].config.Protection.MaxInputRunes = cfg.Protection.MaxInputRunes
-	d, err := svc.Check(t.Context(), protectedTestInput(text))
+	result, err := svc.callProtectedModeration(t.Context(), protectedTestInput(text), cfg, content, true)
 	require.NoError(t, err)
-	require.True(t, d.Allowed)
-	require.Equal(t, 1, calls)
+	require.NotNil(t, result)
+	require.True(t, result.EngineMeta.InspectionComplete)
+	require.Equal(t, len(expected), result.EngineMeta.TotalChunks)
+	require.Equal(t, len(expected), result.EngineMeta.InspectedChunks)
+	require.Equal(t, len(expected), int(calls.Load()))
+	for _, remaining := range expectedChunks {
+		require.Zero(t, remaining)
+	}
+}
+
+func TestModerationReliabilityAliyunChunkConcurrencyUsesConfiguration(t *testing.T) {
+	var active, maximum atomic.Int32
+	svc, cfg := moderationReliabilityService(t, func(req *http.Request) (*http.Response, error) {
+		current := active.Add(1)
+		for previous := maximum.Load(); current > previous; previous = maximum.Load() {
+			if maximum.CompareAndSwap(previous, current) {
+				break
+			}
+		}
+		defer active.Add(-1)
+		time.Sleep(10 * time.Millisecond)
+		return moderationTestSuggestion("pass")
+	})
+	cfg.Protection.MaxConcurrency = 4
+	cfg.moderationRoutes[0].config.Protection.MaxConcurrency = 4
+	content, _, err := protectedModerationInput(protectedTestInput(strings.Repeat("long input ", 3000)), cfg)
+	require.NoError(t, err)
+	result, err := svc.callProtectedModeration(context.Background(), protectedTestInput("long input"), cfg, content, true)
+	require.NoError(t, err)
+	require.True(t, result.EngineMeta.InspectionComplete)
+	require.Greater(t, maximum.Load(), int32(1))
+	require.LessOrEqual(t, maximum.Load(), int32(4))
+}
+
+func mustModerationChunks(t *testing.T, text string, size int) []string {
+	t.Helper()
+	chunks, err := moderationChunks(text, size)
+	require.NoError(t, err)
+	return chunks
 }

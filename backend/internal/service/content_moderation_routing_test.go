@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -404,4 +405,23 @@ func testModerationRoute(id, engine string, priority, weight int, limit int64, k
 		config:                           cfg, state: &moderationRouteState{},
 	}
 	return route
+}
+
+func TestContentModerationRoutingAllowsMoreThanSixteenChannelsAndLargeLimits(t *testing.T) {
+	svc := &ContentModerationService{}
+	cfg := defaultContentModerationConfig()
+	channels := make([]UpdateContentModerationChannelInput, 24)
+	for index := range channels {
+		channels[index] = UpdateContentModerationChannelInput{
+			ContentModerationChannelSettings: ContentModerationChannelSettings{
+				ID: fmt.Sprintf("channel-%02d", index), Name: fmt.Sprintf("Channel %02d", index),
+				Engine: ContentModerationEngineOpenAI, Enabled: true, Priority: 1, Weight: 1,
+				MaxConcurrency: 200001,
+			},
+		}
+	}
+	require.NoError(t, svc.updateModerationRouting(context.Background(), cfg, UpdateContentModerationRoutingInput{Enabled: true, Channels: channels}))
+	require.Len(t, cfg.Routing.Channels, len(channels))
+	runtime := cfg.moderationRuntimeConfig(nil)
+	require.Len(t, runtime.moderationRoutes, len(channels))
 }

@@ -1518,11 +1518,23 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	latency := int(time.Since(start).Milliseconds())
 	if err != nil {
 		failureReason := moderationFailureReason(err)
+		auditEngine, channelID, failureStatus, failureChunkIndex := cfg.Engine, "", moderationProviderStatus(err), 0
+		if result != nil && result.EngineMeta != nil {
+			if result.EngineMeta.Engine != "" {
+				auditEngine = result.EngineMeta.Engine
+			}
+			channelID = result.EngineMeta.ChannelID
+			if result.EngineMeta.FailureStatusCode != 0 {
+				failureStatus = result.EngineMeta.FailureStatusCode
+			}
+			failureChunkIndex = result.EngineMeta.FailureChunkIndex
+		}
 		if trackPreBlock {
 			s.recordPreBlockSyncMetric(latency, ContentModerationActionError)
 		}
 		slog.Warn("content_moderation.audit_api_failed",
-			"audit_engine", cfg.Engine,
+			"audit_engine", auditEngine,
+			"channel_id", channelID,
 			"user_id", input.UserID,
 			"api_key_id", input.APIKeyID,
 			"group_id", contentModerationLogGroupID(input.GroupID),
@@ -1532,12 +1544,16 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 			"allow_block", allowBlock,
 			"queue_delay_ms", queueDelay,
 			"latency_ms", latency,
+			"failure_status_code", failureStatus,
+			"input_bytes", len(input.Body),
+			"input_runes", utf8.RuneCountInString(content.Text),
+			"failure_chunk_index", failureChunkIndex,
 			"reason", failureReason)
 		if queueDelay != nil {
 			s.asyncErrors.Add(1)
 		}
 		if protectedModerationEnabled(cfg) {
-			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", failureReason)
+			return s.recordProtectionFailure(ctx, input, cfg, "moderation_unavailable", failureReason, result)
 		}
 		if cfg.RecordNonHits {
 			log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, content.ExcerptText(), &latency, queueDelay, failureReason)

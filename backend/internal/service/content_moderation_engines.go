@@ -71,8 +71,11 @@ type ContentModerationEngineMeta struct {
 	InputScope          string                          `json:"input_scope,omitempty"`
 	InputScopes         []string                        `json:"input_scopes,omitempty"`
 	InputRunes          int                             `json:"input_runes,omitempty"`
+	InputBytes          int                             `json:"input_bytes,omitempty"`
 	InspectedChunks     int                             `json:"inspected_chunks,omitempty"`
 	TotalChunks         int                             `json:"total_chunks,omitempty"`
+	FailureChunkIndex   int                             `json:"failure_chunk_index,omitempty"`
+	FailureStatusCode   int                             `json:"failure_status_code,omitempty"`
 	InspectionComplete  bool                            `json:"inspection_complete"`
 	FinalAssessment     string                          `json:"final_assessment,omitempty"`
 	DecodedSegments     int                             `json:"decoded_segments,omitempty"`

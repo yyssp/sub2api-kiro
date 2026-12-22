@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 )
@@ -124,19 +125,75 @@ func TestContentModerationAliyunGuardrailInspectsLongTextAndOneImageURL(t *testi
 			ImageURLs []string
 		}
 		require.NoError(t, json.Unmarshal([]byte(req.PostForm.Get("ServiceParameters")), &params))
-		require.Equal(t, text, params.Content)
+		chunks, err := moderationChunks(text, aliyunGuardrailMaxRunes)
+		require.NoError(t, err)
+		require.Equal(t, chunks[calls], params.Content)
+		require.LessOrEqual(t, utf8.RuneCountInString(params.Content), aliyunGuardrailMaxRunes)
 		calls++
-		require.Equal(t, []string{"https://example.com/review.png"}, params.ImageURLs)
+		if calls == 1 {
+			require.Equal(t, []string{"https://example.com/review.png"}, params.ImageURLs)
+		} else {
+			require.Empty(t, params.ImageURLs)
+		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"Code":200,"Data":{"Suggestion":"pass"}}`))}, nil
 	})}}
 	input := ContentModerationInput{Text: text, Images: []string{"https://example.com/review.png"}}
 	_, err := svc.callAliyunGuardrail(context.Background(), cfg, "TestAccess123:TestSecret123", input.ModerationInput(), nil)
 	require.NoError(t, err)
-	require.Equal(t, 1, calls)
+	require.Equal(t, 2, calls)
 	input.Images[0] = "data:image/png;base64,AA=="
 	_, err = svc.callAliyunGuardrail(context.Background(), cfg, "TestAccess123:TestSecret123", input.ModerationInput(), nil)
 	require.ErrorIs(t, err, errGuardrailInputUnsupported)
-	require.Equal(t, 1, calls)
+	require.Equal(t, 2, calls)
+}
+
+func TestContentModerationAliyunGuardrailAuditsEveryChunkBeyondLegacyLimit(t *testing.T) {
+	cfg := defaultContentModerationConfig()
+	cfg.Engine = ContentModerationEngineAliyun
+	cfg.applyEngineProfile(moderationEngineDefaults(cfg.Engine))
+	text := strings.Repeat("x", aliyunGuardrailMaxRunes*70)
+	expectedChunks, err := moderationChunks(text, aliyunGuardrailMaxRunes)
+	require.NoError(t, err)
+	require.Greater(t, len(expectedChunks), 64)
+	calls := 0
+	svc := &ContentModerationService{httpClient: &http.Client{Transport: aliyunGuardrailTestTransport(func(req *http.Request) (*http.Response, error) {
+		require.NoError(t, req.ParseForm())
+		var params struct{ Content string }
+		require.NoError(t, json.Unmarshal([]byte(req.PostForm.Get("ServiceParameters")), &params))
+		require.Equal(t, expectedChunks[calls], params.Content)
+		require.LessOrEqual(t, utf8.RuneCountInString(params.Content), aliyunGuardrailMaxRunes)
+		calls++
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"Code":200,"Data":{"Suggestion":"pass"}}`))}, nil
+	})}}
+	result, err := svc.callAliyunGuardrail(context.Background(), cfg, "TestAccess123:TestSecret123", text, nil)
+	require.NoError(t, err)
+	require.Equal(t, len(expectedChunks), calls)
+	require.Equal(t, len(expectedChunks), result.EngineMeta.TotalChunks)
+	require.Equal(t, len(expectedChunks), result.EngineMeta.InspectedChunks)
+}
+
+func TestContentModerationAliyunGuardrailAggregatesBlockAcrossChunks(t *testing.T) {
+	cfg := defaultContentModerationConfig()
+	cfg.Engine = ContentModerationEngineAliyun
+	cfg.applyEngineProfile(moderationEngineDefaults(cfg.Engine))
+	text := strings.Repeat("x", aliyunGuardrailMaxRunes*2)
+	expectedChunks, err := moderationChunks(text, aliyunGuardrailMaxRunes)
+	require.NoError(t, err)
+	calls := 0
+	svc := &ContentModerationService{httpClient: &http.Client{Transport: aliyunGuardrailTestTransport(func(*http.Request) (*http.Response, error) {
+		calls++
+		suggestion := "pass"
+		if calls == 2 {
+			suggestion = "block"
+		}
+		body := `{"Code":200,"Data":{"Suggestion":"` + suggestion + `"}}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	result, err := svc.callAliyunGuardrail(context.Background(), cfg, "TestAccess123:TestSecret123", text, nil)
+	require.NoError(t, err)
+	require.Equal(t, len(expectedChunks), calls)
+	require.True(t, result.Flagged)
+	require.Equal(t, aliyunGuardrailRiskCategory, result.HighestCategory)
 }
 
 func TestContentModerationAliyunGuardrailChannelCredentialsAreWriteOnly(t *testing.T) {

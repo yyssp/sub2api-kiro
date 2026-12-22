@@ -98,6 +98,9 @@ func TestModerationProtectionConfigCompatibilityAndValidation(t *testing.T) {
 	require.Equal(t, "allow", cfg.Protection.FailurePolicy)
 	p := defaultModerationProtection()
 	require.NoError(t, p.validate())
+	p.MaxConcurrency = 4096
+	require.NoError(t, p.validate())
+	p.MaxConcurrency = 0
 	for _, mutate := range []func(*ContentModerationProtectionConfig){
 		func(p *ContentModerationProtectionConfig) { p.FailurePolicy = "unknown" },
 		func(p *ContentModerationProtectionConfig) {

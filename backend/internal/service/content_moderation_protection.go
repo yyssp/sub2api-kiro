@@ -20,13 +20,25 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/qwenguardtokenizer"
 	"github.com/tidwall/gjson"
+	"golang.org/x/sync/errgroup"
 )
 
 var errModerationUnresolvedItemReference = errors.New("unresolved_item_reference")
 
+type moderationChunkFailure struct {
+	Index int
+	Err   error
+}
+
+func (e *moderationChunkFailure) Error() string {
+	return fmt.Sprintf("audit chunk %d failed: %v", e.Index, e.Err)
+}
+
+func (e *moderationChunkFailure) Unwrap() error { return e.Err }
+
 const (
-	defaultModerationInputRunes = 8 * 1024 * 1024
-	maxModerationRequestBytes   = 16 * 1024 * 1024
+	defaultModerationInputRunes = 16 * 1024 * 1024
+	maxModerationRequestBytes   = 32 * 1024 * 1024
 	maxProtectedInputRunes      = 16 * 1024 * 1024
 )
 
@@ -144,7 +156,7 @@ func (p ContentModerationProtectionConfig) validate() error {
 	if len(p.SemanticRules) > 16 {
 		return errors.New("最多配置16条附加JEV语义策略")
 	}
-	if p.RequestsPerMinute < 0 || p.RequestsPerMinute > 60000 || p.MaxConcurrency < 0 || p.MaxConcurrency > 128 || p.QueueWaitMS < 1 || p.QueueWaitMS > 2000 {
+	if p.RequestsPerMinute < 0 || p.RequestsPerMinute > 60000 || p.MaxConcurrency < 0 || p.QueueWaitMS < 1 || p.QueueWaitMS > 2000 {
 		return errors.New("审核速率、并发或排队时限超出范围")
 	}
 	seen := map[string]bool{}
@@ -245,12 +257,25 @@ func protectionFailure(cfg *ContentModerationConfig, code string) *ContentModera
 		StatusCode: status, ErrorCode: code, Message: "安全审核未能完成，请稍后重新提交；本次请求未转发上游"}
 }
 
-func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, code, reason string) *ContentModerationDecision {
+func (s *ContentModerationService) recordProtectionFailure(ctx context.Context, input ContentModerationCheckInput, cfg *ContentModerationConfig, code, reason string, attempts ...*moderationAPIResult) *ContentModerationDecision {
 	decision := protectionFailure(cfg, code)
 	if input.riskControlLogOnly {
 		decision = &ContentModerationDecision{Allowed: true, Action: ContentModerationActionError}
 	}
 	log := s.buildProtectionFailureLog(input, cfg, reason)
+	log.EngineMeta.InputBytes = len(input.Body)
+	if len(attempts) > 0 && attempts[0] != nil && attempts[0].EngineMeta != nil {
+		attempt := attempts[0].EngineMeta
+		log.EngineMeta.Engine = attempt.Engine
+		log.EngineMeta.Model = attempt.Model
+		log.EngineMeta.ChannelID = attempt.ChannelID
+		log.EngineMeta.ChannelName = attempt.ChannelName
+		log.EngineMeta.InspectedChunks = attempt.InspectedChunks
+		log.EngineMeta.TotalChunks = attempt.TotalChunks
+		log.EngineMeta.FailureChunkIndex = attempt.FailureChunkIndex
+		log.EngineMeta.InputRunes = attempt.InputRunes
+		log.EngineMeta.FailureStatusCode = attempt.FailureStatusCode
+	}
 	if decision.Blocked {
 		log.EngineMeta.FailureDisposition = "blocked"
 	}
@@ -622,6 +647,9 @@ func protectedModerationInput(input ContentModerationCheckInput, cfg *ContentMod
 }
 
 func moderationChunks(text string, size int) ([]string, error) {
+	if size < 1 {
+		return nil, errors.New("inspection_chunk_size_invalid")
+	}
 	if text == "" {
 		return []string{""}, nil
 	}
@@ -630,9 +658,6 @@ func moderationChunks(text string, size int) ([]string, error) {
 	for start := 0; start < len(runes); {
 		end := min(start+size, len(runes))
 		chunks = append(chunks, string(runes[start:end]))
-		if len(chunks) > 64 {
-			return nil, errors.New("inspection_chunk_limit")
-		}
 		if end == len(runes) {
 			break
 		}
@@ -829,7 +854,7 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 		var chunks []string
 		var err error
 		if cfg.Engine == ContentModerationEngineAliyun {
-			chunks = []string{content.Text}
+			chunks, err = moderationChunks(content.Text, aliyunGuardrailMaxRunes)
 		} else if cfg.Engine == ContentModerationEngineQwenGuard && cfg.Protection.ChunkTokens > 0 {
 			chunks, err = qwenguardtokenizer.Split(ctx, content.Text, cfg.Protection.ChunkTokens, cfg.Protection.MaxChunks, cfg.Protection.OverlapTokens)
 		} else {
@@ -848,6 +873,10 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 			meta.InspectionComplete = false
 			meta.FinalAssessment = "incomplete"
 			meta.FailureReason = moderationFailureReason(err)
+			var chunkFailure *moderationChunkFailure
+			if errors.As(err, &chunkFailure) {
+				meta.FailureChunkIndex = chunkFailure.Index
+			}
 			if flagged, _, _ := protectedModerationResult(cfg, combined); flagged {
 				// A subsequent failure must not erase evidence or allow a
 				// reroute when a remaining image could require a hard block.
@@ -856,6 +885,51 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 				return combined, nil
 			}
 			return combined, err
+		}
+		if cfg.Engine == ContentModerationEngineAliyun && total > 1 {
+			parts := make([]*moderationAPIResult, total)
+			group, groupCtx := errgroup.WithContext(ctx)
+			limit := total
+			if cfg.Protection.MaxConcurrency > 0 && cfg.Protection.MaxConcurrency < limit {
+				limit = cfg.Protection.MaxConcurrency
+			}
+			group.SetLimit(limit)
+			for index := 0; index < total; index++ {
+				index := index
+				group.Go(func() error {
+					if err := groupCtx.Err(); err != nil {
+						return &moderationChunkFailure{Index: index + 1, Err: err}
+					}
+					chunk := ContentModerationInput{}
+					if index < len(chunks) {
+						chunk.Text = chunks[index]
+					}
+					if index < len(content.Images) {
+						chunk.Images = content.Images[index : index+1]
+					}
+					part, err := s.callModeration(groupCtx, cfg, chunk.ModerationInput(), track)
+					if err != nil {
+						return &moderationChunkFailure{Index: index + 1, Err: err}
+					}
+					parts[index] = part
+					return nil
+				})
+			}
+			groupErr := group.Wait()
+			for _, part := range parts {
+				if part == nil {
+					continue
+				}
+				mergeProtectedModerationPart(combined, part)
+				combined.EngineMeta.InspectedChunks++
+			}
+			combined.EngineMeta.TotalChunks = total
+			combined.EngineMeta.InspectionComplete = groupErr == nil
+			if groupErr != nil {
+				return incomplete(groupErr)
+			}
+			combined.EngineMeta.FinalAssessment = "complete"
+			return combined, nil
 		}
 		for index := 0; index < total; index++ {
 			if err := ctx.Err(); err != nil {
@@ -873,21 +947,7 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 			if err != nil {
 				return incomplete(err)
 			}
-			for category, value := range part.CategoryScores {
-				if value > combined.CategoryScores[category] {
-					combined.CategoryScores[category] = value
-				}
-			}
-			combined.Flagged = combined.Flagged || part.Flagged
-			combined.requireBlock = combined.requireBlock || part.requireBlock
-			combined.reviewSuggested = combined.reviewSuggested || part.reviewSuggested
-			if part.HighestScore > combined.HighestScore {
-				combined.HighestCategory, combined.HighestScore = part.HighestCategory, part.HighestScore
-			}
-			if part.EngineMeta != nil {
-				meta := *part.EngineMeta
-				combined.EngineMeta = &meta
-			}
+			mergeProtectedModerationPart(combined, part)
 			combined.EngineMeta.InspectedChunks = index + 1
 			combined.EngineMeta.TotalChunks = total
 			combined.EngineMeta.InspectionComplete = index+1 == total
@@ -922,6 +982,32 @@ func (s *ContentModerationService) evaluateProtectedChannel(ctx context.Context,
 		result.EngineMeta.PolicyVersion = moderationProtectionVersion(cfg)
 	}
 	return result, err
+}
+
+func mergeProtectedModerationPart(combined, part *moderationAPIResult) {
+	for category, value := range part.CategoryScores {
+		if value > combined.CategoryScores[category] {
+			combined.CategoryScores[category] = value
+		}
+	}
+	combined.Flagged = combined.Flagged || part.Flagged
+	combined.requireBlock = combined.requireBlock || part.requireBlock
+	combined.reviewSuggested = combined.reviewSuggested || part.reviewSuggested
+	if part.HighestScore > combined.HighestScore {
+		combined.HighestCategory, combined.HighestScore = part.HighestCategory, part.HighestScore
+	}
+	if part.EngineMeta != nil {
+		meta := *combined.EngineMeta
+		if part.EngineMeta.Engine != "" {
+			meta.Engine = part.EngineMeta.Engine
+		}
+		if part.EngineMeta.Model != "" {
+			meta.Model = part.EngineMeta.Model
+		}
+		meta.ReviewSuggested = meta.ReviewSuggested || part.EngineMeta.ReviewSuggested
+		meta.SkippedImages += part.EngineMeta.SkippedImages
+		combined.EngineMeta = &meta
+	}
 }
 
 func protectedModerationResult(cfg *ContentModerationConfig, result *moderationAPIResult) (bool, string, float64) {

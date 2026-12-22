@@ -846,7 +846,7 @@
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.channelMaxConcurrency') }}</label>
-                  <input v-model.number="channel.max_concurrency" type="number" min="0" max="100000" class="input" />
+                  <input v-model.number="channel.max_concurrency" type="number" min="0" class="input" />
                 </div>
                 <div>
                   <label class="input-label">{{ t('admin.riskControl.proxy') }}</label>

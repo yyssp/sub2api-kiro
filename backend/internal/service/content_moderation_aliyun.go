@@ -19,6 +19,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
+const aliyunGuardrailMaxRunes = 2000
 const aliyunGuardrailImageService = "text_img_security_check"
 const aliyunGuardrailRiskCategory = "content_risk"
 
@@ -95,6 +96,10 @@ func (s *ContentModerationService) callAliyunGuardrail(ctx context.Context, cfg 
 	if strings.TrimSpace(text) == "" && imageURL == "" {
 		return nil, errGuardrailInputUnsupported
 	}
+	chunks, err := moderationChunks(text, aliyunGuardrailMaxRunes)
+	if err != nil {
+		return nil, errGuardrailInputUnsupported
+	}
 	client, err := s.moderationHTTPClient(ctx, cfg)
 	if err != nil {
 		return nil, errGuardrailTransport
@@ -108,30 +113,42 @@ func (s *ContentModerationService) callAliyunGuardrail(ctx context.Context, cfg 
 		EngineMeta: &ContentModerationEngineMeta{Engine: cfg.Engine, Model: cfg.Model},
 	}
 	endpoint := strings.TrimRight(cfg.BaseURL, "/") + "/"
-	// Submit the selected text as a single signed form. The protected
-	// caller schedules any additional images separately.
-	params := struct {
-		Content   string   `json:"content,omitempty"`
-		ImageURLs []string `json:"imageUrls,omitempty"`
-	}{Content: text}
-	if imageURL != "" {
-		params.ImageURLs = []string{imageURL}
-	}
-	raw, _ := json.Marshal(params)
-	form := url.Values{"Service": {cfg.Model}, "ServiceParameters": {string(raw)}}
-	suggestion, err := requestAliyunGuardrail(ctx, &signedClient, endpoint, accessID, secret, form.Encode(), httpStatus)
-	if err != nil {
-		return nil, err
-	}
-	switch suggestion {
-	case "watch":
-		result.reviewSuggested = true
-		result.EngineMeta.ReviewSuggested = true
-	case "block", "mask":
-		result.Flagged = true
-		result.HighestCategory, result.HighestScore = aliyunGuardrailRiskCategory, 1
-		result.CategoryScores = map[string]float64{aliyunGuardrailRiskCategory: 1}
-		result.requireBlock = suggestion == "mask"
+	result.EngineMeta.TotalChunks = len(chunks)
+	for index, chunk := range chunks {
+		params := struct {
+			Content   string   `json:"content,omitempty"`
+			ImageURLs []string `json:"imageUrls,omitempty"`
+		}{Content: chunk}
+		if imageURL != "" && index == 0 {
+			params.ImageURLs = []string{imageURL}
+		}
+		raw, _ := json.Marshal(params)
+		form := url.Values{"Service": {cfg.Model}, "ServiceParameters": {string(raw)}}
+		suggestion, err := requestAliyunGuardrail(ctx, &signedClient, endpoint, accessID, secret, form.Encode(), httpStatus)
+		if err != nil {
+			if result.Flagged {
+				result.requireBlock = true
+				if httpStatus != nil {
+					*httpStatus = http.StatusOK
+				}
+				return result, nil
+			}
+			return nil, err
+		}
+		result.EngineMeta.InspectedChunks = index + 1
+		switch suggestion {
+		case "watch":
+			result.reviewSuggested = true
+			result.EngineMeta.ReviewSuggested = true
+		case "block", "mask":
+			result.Flagged = true
+			result.HighestCategory, result.HighestScore = aliyunGuardrailRiskCategory, 1
+			result.CategoryScores = map[string]float64{aliyunGuardrailRiskCategory: 1}
+			result.requireBlock = result.requireBlock || suggestion == "mask"
+			if result.requireBlock {
+				return result, nil
+			}
+		}
 	}
 	return result, nil
 }

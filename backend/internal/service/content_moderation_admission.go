@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
 	"golang.org/x/time/rate"
 )
 
@@ -57,6 +58,14 @@ func moderationRequestFailure(err error) bool {
 	return errors.As(err, &request) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
+func moderationProviderStatus(err error) int {
+	var provider *moderationProviderError
+	if errors.As(err, &provider) {
+		return provider.Status
+	}
+	return 0
+}
+
 func moderationFailureReason(err error) string {
 	var request moderationRequestError
 	if errors.As(err, &request) {
@@ -101,7 +110,7 @@ func moderationFailureReason(err error) string {
 type moderationAdmissionState struct {
 	rpm, concurrency int
 	limiter          *rate.Limiter
-	slots            chan struct{}
+	slots            *semaphore.Weighted
 	pausedUntil      time.Time
 }
 type moderationAdmissionController struct {
@@ -125,13 +134,6 @@ func (c *moderationAdmissionController) stateLocked(cfg *ContentModerationConfig
 	key := moderationProviderIdentity(cfg)
 	state := c.states[key]
 	if state == nil {
-		// Configuration churn must not grow admission state without a bound.
-		if len(c.states) >= maxModerationChannels+2 {
-			for old := range c.states {
-				delete(c.states, old)
-				break
-			}
-		}
 		state = &moderationAdmissionState{rpm: -1, concurrency: -1}
 		c.states[key] = state
 	}
@@ -146,7 +148,7 @@ func (c *moderationAdmissionController) stateLocked(cfg *ContentModerationConfig
 		state.concurrency = cfg.Protection.MaxConcurrency
 		state.slots = nil
 		if state.concurrency > 0 {
-			state.slots = make(chan struct{}, state.concurrency)
+			state.slots = semaphore.NewWeighted(int64(state.concurrency))
 		}
 	}
 	return state
@@ -184,12 +186,10 @@ func (s *ContentModerationService) acquireModerationPermit(ctx context.Context, 
 	defer cancel()
 	release := noop
 	if slots != nil {
-		select {
-		case slots <- struct{}{}:
-			release = func() { <-slots }
-		case <-queueCtx.Done():
+		if err := slots.Acquire(queueCtx, 1); err != nil {
 			return nil, moderationQueueError(ctx)
 		}
+		release = func() { slots.Release(1) }
 	}
 	if limiter != nil {
 		if err := limiter.Wait(queueCtx); err != nil {
