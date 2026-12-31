@@ -2050,6 +2050,16 @@ func (h *GatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotT
 }
 
 func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
+	if failoverErr.IsKiroModerationStop() {
+		if !streamStarted && !c.Writer.Written() {
+			for _, name := range []string{"X-Should-Retry", "X-Error-Source", "X-Error-Code"} {
+				c.Header(name, failoverErr.ResponseHeaders.Get(name))
+			}
+		}
+		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+		h.handleStreamingAwareError(c, failoverErr.StatusCode, "permission_error", "Request blocked by the content risk protection policy.", streamStarted)
+		return
+	}
 	writeFailoverRetryHeaders(c, failoverErr)
 	statusCode := failoverErr.StatusCode
 	responseBody := failoverErr.ResponseBody

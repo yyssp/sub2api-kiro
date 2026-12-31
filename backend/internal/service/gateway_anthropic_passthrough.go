@@ -120,6 +120,10 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 				Passthrough: true,
 			})
 		}
+		if stop := kiroModerationRefusal(account, resp); stop != nil {
+			_ = resp.Body.Close()
+			return nil, stop
+		}
 
 		if upstreamStopsRetry(account, resp) {
 			respBody, _ := s.readUpstreamErrorBody(resp)
@@ -387,6 +391,7 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 	preserveKiroExplicitSessionHeader(c, account, req.Header)
 	filterSonnet55ToolsetBetaHeader(req.Header, body, gjson.GetBytes(body, "model").String())
 
+	setKiroModerationIdentity(c, account, req.Header)
 	return req, body, nil
 }
 

@@ -270,6 +270,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 		logClaudeMimicDebug(req, body, account, tokenType, mimicClaudeCode)
 	}
 
+	setKiroModerationIdentity(c, account, req.Header)
 	return req, body, nil
 }
 

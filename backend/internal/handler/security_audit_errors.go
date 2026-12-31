@@ -84,10 +84,23 @@ func (h *GatewayHandler) responsesSecurityAuditError(c *gin.Context, decision *s
 	}})
 }
 
+func markAnthropicModerationStop(c *gin.Context, decision *securityaudit.Decision) {
+	if decision.Kind != securityaudit.DecisionBlock || c.Writer.Written() {
+		return
+	}
+	switch securityAuditStatus(decision) {
+	case http.StatusBadRequest, http.StatusForbidden:
+		c.Header("X-Should-Retry", "false")
+		c.Header("X-Error-Source", "local")
+		c.Header("X-Error-Code", "content_policy_violation")
+	}
+}
+
 func (h *GatewayHandler) anthropicSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) {
 	if decision == nil {
 		return
 	}
+	markAnthropicModerationStop(c, decision)
 	markSecurityAuditSLAExcluded(c, decision)
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		h.errorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
@@ -106,6 +119,7 @@ func (h *OpenAIGatewayHandler) anthropicSecurityAuditError(c *gin.Context, decis
 	if decision == nil {
 		return
 	}
+	markAnthropicModerationStop(c, decision)
 	markSecurityAuditSLAExcluded(c, decision)
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		h.anthropicErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
