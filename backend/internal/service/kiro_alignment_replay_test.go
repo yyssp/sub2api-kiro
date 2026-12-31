@@ -31,12 +31,20 @@ func TestKiroAlignmentReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer data.Close()
+	defer func() {
+		if err := data.Close(); err != nil {
+			t.Errorf("close replay input: %v", err)
+		}
+	}()
 	out, err := os.OpenFile(filepath.Join(dir, "oracle.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
+	defer func() {
+		if err := out.Close(); err != nil {
+			t.Errorf("close replay output: %v", err)
+		}
+	}()
 	enc, dec := json.NewEncoder(out), json.NewDecoder(data)
 	for i := 0; ; i++ {
 		var input struct{ Body json.RawMessage }

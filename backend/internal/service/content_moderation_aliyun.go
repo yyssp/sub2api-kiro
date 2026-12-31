@@ -230,10 +230,6 @@ func requestAliyunGuardrail(ctx context.Context, client *http.Client, endpoint, 
 	}
 }
 
-func aliyunGuardrailStatusError(status int, retryAfter string) *moderationProviderError {
-	return aliyunGuardrailStatusErrorWithDetail(status, retryAfter, "")
-}
-
 func aliyunGuardrailStatusErrorWithDetail(status int, retryAfter, detail string) *moderationProviderError {
 	detail = trimRunes(strings.TrimSpace(detail), 512)
 	// Green returns user flow control as HTTP 400 with Code=Throttling.User.
